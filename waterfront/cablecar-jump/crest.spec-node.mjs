@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
+import { isLevelled, tileIdAt } from '../road-level/index.mjs';
 import { hydeRoute, lipMetre, HYDE_CREST } from './crest.mjs';
 import { jumpOver } from './jump-sim.mjs';
 import { TRAILER } from './index.js';
@@ -18,7 +19,9 @@ const { route, marks } = hydeRoute(roads);
 const lip = lipMetre(marks);
 
 test('the crest is graded in the world: Hyde St level across Chestnut St, then the lip', () => {
-  assert.ok(world.hydeCrest && world.hydeCrest.changed > 20, 'graded samples: ' + world.hydeCrest?.changed);
+  // (where the streets are laid level, ../road-level, their stations carry the crest and no sample is graded after them)
+  const top = route.at(lip);
+  assert.ok(isLevelled(tileIdAt(top.x, top.z)) || world.hydeCrest?.changed > 20, 'graded samples: ' + world.hydeCrest?.changed);
   assert.ok(world.hydeCrest.maxRaise < 2.5 && world.hydeCrest.maxDrop > -2.5);
   const h = (u) => { const p = route.at(lip + u); return ground(p.x, p.z); };
   // (level over the crossing, about 1 in 3 down the first metres past the lip, the street's own grade on)
@@ -42,6 +45,16 @@ test('the race taxi at 40 m/s flies about 4.5 m over the inbound track and lands
   assert.ok(rows[40].peak >= 4.1 && rows[40].peak <= 5.0, '40 m/s: ' + rows[40].peak + ' m');
   assert.ok(Math.abs(rows[40].peakAt - TRAILER.apex) < 3, 'apex at ' + rows[40].peakAt);
   assert.ok(rows[37].peak > 3.3 && rows[45].peak > rows[40].peak);
+});
+
+test('Hyde St comes into the Lombard St crossing level from side to side, and drops nowhere', () => {
+  // (the bank of the corner house lay on the west lane as a hump of 0.6 to 0.9 m, which fell off onto the crossing: a jolt at 30 mph)
+  const a = [-2270, -641], L = Math.hypot(19, 120), at = (d, o) => [a[0] - 19 / L * d + 120 / L * o, a[1] - 120 / L * d - 19 / L * o];
+  for (let d = 50; d <= 75; d += 1) for (const o of [-6, -4, -2, 2, 4, 6]) {
+    const y = ground(...at(d, o)), where = at(d, o).map((n) => n.toFixed(0)).join(', ');
+    assert.ok(Math.abs(y - ground(...at(d, 0))) < 0.35, `${where}: ${(y - ground(...at(d, 0))).toFixed(2)} m off the middle of the street`);
+    assert.ok(Math.abs(y - ground(...at(d + 1, o))) < 0.16, `${where}: a drop of ${(y - ground(...at(d + 1, o))).toFixed(2)} m in one metre`);
+  }
 });
 
 test('a cable car under the apex: the taxi passes over its roof, never through it', () => {

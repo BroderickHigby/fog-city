@@ -19,9 +19,9 @@ Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: 
 | | |
 | --- | --- |
 | **Pedal to drive** | Your watts become a road bike's speed on the street's real grade (75 kg rider, 7.6 kg bike, CdA 0.30, Crr 0.004), and the car drives at that speed × the gear: **Real** 1×, **Quick** 2× (the default: 250 W on the flat is about 47 mph), **Rocket** 3×. Stop pedalling and the car coasts down with the bike. The controller's brake (left trigger, S, ↓) always wins; its right trigger still adds gas. |
-| **Ride the bike** | **K**, or Menu → Trainer → Ride the bike (on the controller: Start, then the d-pad and A; View stays the race button). The cab is put away and you ride an aero road bike at the bike's own speed. With no trainer, the gas is 300 W and boost (Shift / A) is 700 W. Getting out, or taking another car, puts the bike away. |
+| **Ride the bike** | **K**, or Menu → Trainer → Ride the bike (on the controller: Start, then the d-pad and A; View stays the race button). The cab is put away and you ride an aero road bike at the bike's own speed. With no trainer, the gas is 300 W and boost (Shift / A) is 700 W. Getting out, or taking another car, puts the bike away. A rider thrown off in a crash sits on the bike again within four seconds, without a key: the legs just go on. |
 | **Hills** | The grade under the wheels goes to the trainer as resistance (FTMS indoor bike simulation, or Wahoo's sim grade), at most every 1.2 s. **Hills on the trainer** sets how much of it you feel: off, 25, 50 (default), 75 or 100 %. San Francisco has 30 % blocks; the trainer is asked for at most 20 %. |
-| **Ride card** | Watts in your power zone's colour (set your **FTP**), cadence, heart rate, bike speed, miles, time, calories, average watts, grade, and the car's speed. **Units** switches to kilometres. The bike's computer on the bars shows the same numbers. |
+| **Ride card** | Watts in your power zone's colour (set your **FTP**), cadence, heart rate, bike speed, miles, time, calories, average watts, grade, and the car's speed. **Units** switches to kilometres. The bike's computer on the bars shows the same numbers. While the result of a race is up, the card keeps only the watts and what to do next. |
 | **Totals** | This ride's and every ride's distance and time are kept in this browser (Menu → Trainer). **New ride** zeroes the ride counters. |
 
 ## Strava
@@ -54,7 +54,7 @@ Menu → Trainer → **Try without a trainer** sends steady watts from a simulat
 - `start.mjs`: the start screen: what counts as pedalling, and where the focus (the controller's A) goes after pairing. Pure, tested.
 - `sim-trainer.mjs`: the simulated trainer.
 - `index.js`: wires it into the game (`drive` each tick, `frame` each picture). `main.js` calls it.
-- `hud.js`, `menu.js`: the ride card and Menu → Trainer.
+- `hud.js`, `menu.js`: the ride card and Menu → Trainer. `tests/e2e/waterfront-missions-screen.spec.ts` checks in a browser that a race's result, its button and its words stand clear of the card.
 - `bike-model.js`, `bike-rider.js`, `bike-view.js`: the bike (an original aero race bike modelled in code: deep carbon wheels, integrated bar, dropped stays, discs, 2×12), its rider (the runners' crowd figure, pedal stroke baked from the boarding rig) and their place in the street. `bike-preview.html` is a studio view for working on them (`?view=side|three|close|rear&paint=…&rider=1`).
 - `bike-sound.js`: tyres, air and the freewheel.
 - `trainer.spec-node.mjs`: `node --test waterfront/trainer/trainer.spec-node.mjs`.

@@ -32,6 +32,22 @@ test('the parts fly, tumble and come to rest on the road, never below it, and go
   assert.ok(gone !== null && gone >= PARTS.life && gone < PARTS.life + 3);
 });
 
+test('in a tunnel the parts and the wheels stay between its walls, on the road under the hill', () => {
+  // (a road 12 m wide. Beside it, and for all that was up there before, the floor is the hill, 9 m over the road)
+  const floor = (x, z, y) => (Math.abs(x) < 6 && y < 8 ? 0 : 9), thin = (x, z, r, y) => y < 5 && Math.abs(Math.abs(x) - 5.8) < .2 + r;
+  for (const blocked of [() => false, thin]) for (const side of [-1, 1]) {
+    const parts = createParts({ floor, blocked }), into = { x: side * 4.4, y: 0, z: 0, heading: side * 1.15 };
+    // (into the wall at 80 mph, as fast as the parts fly on, and once more off a car whose front stands in the wall)
+    for (const vx of [32, 4]) parts.crash({ ...hit(35, { x: side * .9 }), ...into, vx: side * vx, vz: -14 });
+    for (const back of [-1.3, 1.3]) parts.shed('wheel', { ...into, vx: side * 20, vz: -9, at: [side * .9, .34, back] });
+    for (let i = 0; i < 6 * HZ; i++) {
+      parts.step(DT);
+      parts.each(({ kind, body }) => assert.ok(body.y > -.01 && body.y < 7 && Math.abs(body.x) < 6, `${kind} at ${body.x.toFixed(2)} m from the middle, ${body.y.toFixed(2)} m high`));
+    }
+    assert.equal(parts.count(), 2 * PARTS.perCrash + 2);
+  }
+});
+
 test('a part never touches a person: it stops short', () => {
   const person = { x: 0, z: -9, r: .3 }, parts = createParts({ floor: () => 0, people: () => [person] });
   parts.crash(hit(30));

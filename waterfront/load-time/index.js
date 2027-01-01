@@ -39,7 +39,7 @@ import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
-import { shareFetch, shareLoad } from './shared-fetch.mjs';
+import { shareFetch, shareLoad, sharedImages, shareSources } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
@@ -284,8 +284,10 @@ if (ON || LEARN) {
       return img;
     } finally { URL.revokeObjectURL(u); }
   };
-  const picture = shareLoad(async (url, init, manager) => element(await file(url, init), manager));
+  const picture = shareLoad(async (url, init, manager) => element(await file(url, init), manager), undefined, { whileUsed: true });
   const priority = (turn) => ({ priority: turn.near ? 'high' : 'low' });
+  // (the pictures that the city asks for while it is built, before the texture gate is there: one <img> for each file too)
+  const early = sharedImages((loader, url, ...then) => imageLoad.call(loader, url, ...then));
   // (one <img> for all who ask for a small copy, and one request for its whole file)
   const copies = new Map();
   const copyOf = (url, key, manager) => {
@@ -302,7 +304,7 @@ if (ON || LEARN) {
       track(p);
       turn?.until(p);
       const loaded = (img) => { settle(); onLoad?.(img); };
-      const plain = () => imageLoad.call(this, url, loaded, onProgress, (e) => { settle(); onError?.(e); });
+      const plain = () => early(this, url, full, loaded, onProgress, (e) => { settle(); onError?.(e); });
       if (!globalThis.__fcBlobImages || typeof full !== 'string' || /^(data|blob):/.test(full)) return plain();
       picture(full, turn ? priority(turn) : undefined, this.manager).then(loaded, plain);
       return undefined;
@@ -315,6 +317,8 @@ if (ON || LEARN) {
     else wait();
     return undefined;
   };
+  // One <img> is one picture on the graphics chip too: three keeps a copy for each Source, and its own loader makes a new Source each time.
+  if (!params.has('noImg')) T.TextureLoader.prototype.load = shareSources(T);
   if (LEARN) {
     const load = GLTFLoader.prototype.load;
     GLTFLoader.prototype.load = function (url, onLoad, onProgress, onError) {

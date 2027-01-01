@@ -33,6 +33,7 @@ const AUTO_STEER_AFTER_DRIFT = 0.5; // s: after a held drift lets go, the race s
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
 const KEY_WATTS = 300, BOOST_WATTS = 700;
 export const BIKE_RIG = Object.freeze({ boom: 0.68, rise: 0.95, aim: 1.15, fast: false });
+const FALL_S = 0.35; // s until a bike that lost its rider lies on its side
 
 function load() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') ?? {}; } catch { return {}; }
@@ -137,7 +138,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   let smoothWatts = 0, target = 0, driftSide = 0, sinceDrift = Infinity, wantNow = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
   /** The hard watts the game's speed is reckoned against (ride.mjs refWatts): from the rider's FTP once set. */
   const refNow = () => refWatts(settings.ftpSet ? settings.ftp : 0);
-  let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
+  let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0, fallen = 0;
   const rider = () => ({ ...RIDER, massKg: settings.massKg });
 
   function ensureView() {
@@ -316,7 +317,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ drawing
   let pedalFor = 0, startFor = 0;
-  function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
+  /** `down`: the rider was thrown off the bike and is not back on it yet (main.js throwOut). */
+  function frame(dt, car, chassis, { visible = true, hud: hudOn = true, down = false } = {}) {
     sim?.tick(dt);
     felt = resistance.frame(car, source() === 'trainer');
     // (the legs are going: a trainer's watts for a second and a half, e.g. for the next race; an easy spin is enough on the start screen)
@@ -330,11 +332,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
     roll += (speed * dt) / 0.3365;
-    if (cadence > 0) crank += (cadence / 60) * Math.PI * 2 * dt; // (coasting, the cranks stand still: a freewheel)
+    if (cadence > 0 && !down) crank += (cadence / 60) * Math.PI * 2 * dt; // (coasting, the cranks stand still: a freewheel)
     const wantLean = Math.max(-0.55, Math.min(0.55, Math.atan(((car.yawRate ?? 0) * speed) / 9.81)));
     lean += (wantLean - lean) * Math.min(1, dt * 6);
     steerShown += (Math.max(-0.5, Math.min(0.5, (car.steer ?? 0) * 0.55)) - steerShown) * Math.min(1, dt * 10);
-    view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible,
+    fallen = down ? Math.min(1, fallen + dt / FALL_S) : 0; // (it falls on its side, and stands again under its rider)
+    view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible, down: fallen,
       screen: { watts, speed: ridden, meters: log.meters, units: settings.units, cadence, color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
   }
 
@@ -524,9 +527,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hud.status(statusLine());
   }
   function stopSim() { if (sim) clearReadings(); sim = null; hud.status(statusLine()); }
-  // (the totals since the last ten-second save are kept when the tab is hidden or closed)
-  globalThis.addEventListener?.('pagehide', () => { persist(); strava?.saveCurrent(); });
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') { persist(); strava?.saveCurrent(); } });
+  // (the totals since the last ten-second save are kept when the tab is hidden or closed. A tab in which nobody rode writes nothing: the
+  // settings may have been changed in another one meanwhile, and here they are written with each change)
+  const leaving = () => { if (unsaved.seconds > 0) persist(); strava?.saveCurrent(); };
+  globalThis.addEventListener?.('pagehide', leaving);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
   if (params.get('trainer') === 'sim') startSim();
   if (globalThis.__fcTrainerChosen) adopt(globalThis.__fcTrainerChosen); // (chosen on the start screen while the game loaded)
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));

@@ -201,6 +201,24 @@ test('a broken or strange record starts fresh and never throws; no storage, or o
   assert.ok(throwing.carried());
 });
 
+test('while the clock of a carried item stands still there is nothing to write', () => {
+  const storage = fakeStorage(), played = createLostFound({ storage, seed: 12345 });
+  untilLeft(played);
+  played.flush();
+  // (this one waits on its start menu: the item lies in the cab, and its clock does not run)
+  const waits = createLostFound({ storage, seed: 1 });
+  waits.step(600, { clock: false });
+  assert.deepEqual([waits.carrying(), waits.dirty(), waits.ticked()], [true, false, false]);
+  played.step(600, away);
+  assert.deepEqual([played.dirty(), played.ticked()], [false, true]);
+  played.flush();
+  assert.equal(played.ticked(), false);
+  played.keep();
+  assert.equal(played.dirty(), true, 'the end of an item is written as before');
+  played.flush();
+  assert.equal(played.ticked(), false);
+});
+
 test('a carried item and its clock survive a reload; a fresh record draws a new key for its lines', () => {
   const storage = fakeStorage();
   const lf = createLostFound({ storage, seed: 12345 });

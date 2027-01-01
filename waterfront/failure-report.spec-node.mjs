@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createGate } from './menu-starts/asked.mjs';
-import { describeError, failureReport, startFailureMessage, NO_WEBGL, START_FAILED } from './failure-report.mjs';
+import { describeError, failureReport, startFailureMessage, GRAPHICS_LOST, NO_WEBGL, START_FAILED } from './failure-report.mjs';
 
 test('an error is reported by name, message and stack frames, without hosts or queries', () => {
   const error = new TypeError('Failed to fetch https://fogcity.fun/assets/x.glb?driver=Sam');
@@ -36,6 +36,13 @@ test('a browser without WebGL is told how to turn it on; any other start failure
   assert.equal(startFailureMessage(undefined), START_FAILED);
 });
 
+test('graphics that never started are not blamed on the internet connection, nor on the settings of the browser (issue 929)', () => {
+  assert.equal(startFailureMessage(Object.assign(new Error('This browser has no working WebGL 2 context (lost)'), { name: 'NoWebGL', reason: 'lost' })), GRAPHICS_LOST);
+  assert.equal(GRAPHICS_LOST, 'The graphics did not start. Quit the browser and open it again.');
+  assert.doesNotMatch(GRAPHICS_LOST, /internet|settings|webgl|gpu|context|driver|error/i);
+  for (const reason of ['no-webgl', 'webgl1-only']) assert.equal(startFailureMessage(Object.assign(new Error('no context'), { name: 'NoWebGL', reason })), NO_WEBGL, reason);
+});
+
 test('a query after a bracket in a URL is dropped too, and a bare object without a prototype is read', () => {
   assert.equal(describeError(new Error('bad https://fogcity.fun/assets/model(1).glb?driver=Sam here')).error_message, 'bad /assets/model(1).glb here');
   assert.equal(describeError(Object.assign(Object.create(null), { message: 'gone' })).error_message, 'gone');
@@ -48,10 +55,11 @@ test('a start that fails behind the start menu is reported at once, for the play
   const code = cut('function showRecovery(message) {', '// (2026-12-05: a failed start') + cut('function failGame(error, message) {', '/** A fault the game carries on through');
   const gate = createGate((run) => run()), page = {}, sent = [], shown = [];
   gate.shut();
-  const failGame = new Function('scope', `let needsReload, failureReported = false; const startDone = false, earlyGrid = null; const { window, whenAsked, isAsked, showGraphicsHelp, browserFamily, navigator, recovery, console, lastLoadMark, browserFacts, failureReport, track, startAnalytics, NO_WEBGL } = scope; ${code}; return failGame;`)({
+  const start = () => new Function('scope', `let needsReload, failureReported = false; const startDone = false, earlyGrid = null; const { window, whenAsked, isAsked, showGraphicsHelp, browserFamily, navigator, recovery, console, lastLoadMark, browserFacts, failureReport, track, startAnalytics, GRAPHICS_LOST, NO_WEBGL } = scope; ${code}; return failGame;`)({
     window: Object.assign(page, { __fcShowFailure: (message) => shown.push(message) }), whenAsked: gate.whenOpen, isAsked: gate.isOpen, showGraphicsHelp: (dialog, reason) => shown.push(`help: ${reason}`), browserFamily: () => 'chrome',
-    navigator: { userAgent: '' }, recovery: {}, console: { error() {} }, lastLoadMark: () => 'got-world', browserFacts: () => ({ ms: 9000 }), failureReport, NO_WEBGL,
+    navigator: { userAgent: '' }, recovery: {}, console: { error() {} }, lastLoadMark: () => 'got-world', browserFacts: () => ({ ms: 9000 }), failureReport, GRAPHICS_LOST, NO_WEBGL,
     track: (kind, report) => sent.push([kind, report.stage, report.seconds, report.graphics ?? null, report.browser_family ?? null, report.pressed]), startAnalytics: ({ soon }) => sent.push(soon ? 'sent at once' : 'later') });
+  const failGame = start();
   failGame(Object.assign(new Error('no context'), { reason: 'blocked' }), NO_WEBGL);
   assert.deepEqual(sent, [['load_failed', 'got-world', 9, 'blocked', 'chrome', false], 'sent at once']);
   assert.equal(page.__waterfrontFailure.message, NO_WEBGL);
@@ -60,6 +68,10 @@ test('a start that fails behind the start menu is reported at once, for the play
   assert.deepEqual(shown, [NO_WEBGL, 'help: blocked']);
   failGame(new Error('another one'), START_FAILED);
   assert.deepEqual([sent.length, shown.at(-1)], [2, START_FAILED], 'one report a page');
+  // (graphics that never started: one sentence and what helps; the steps through the settings of the browser would not)
+  sent.length = shown.length = 0;
+  start()(Object.assign(new Error('no context'), { name: 'NoWebGL', reason: 'lost' }), GRAPHICS_LOST);
+  assert.deepEqual([shown, sent[0].slice(3, 5)], [[GRAPHICS_LOST], ['lost', 'chrome']]);
 });
 
 test('graphics that stop for good send one short report: how far the city was, which chip, how light the game was, and no new context', () => {

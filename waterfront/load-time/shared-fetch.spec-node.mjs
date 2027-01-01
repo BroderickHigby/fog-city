@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SHARED_FILES, shareFetch, shareLoad } from './shared-fetch.mjs';
+import { SHARED_FILES, sharedImages, shareFetch, shareLoad, shareSources } from './shared-fetch.mjs';
 
 const BASE = 'https://fogcity.test/game/';
 function server() {
@@ -85,4 +85,65 @@ test('a picture that does not come fails for everybody who waits, and the next o
   assert.equal(loads, 1);
   await assert.rejects(picture('missing.webp'), /404/);
   assert.equal(loads, 2);
+});
+
+test('a picture that is still in use is given again later; one that nobody holds is loaded again', async () => {
+  let loads = 0;
+  const load = async (url) => ({ url, load: ++loads });
+  const picture = shareLoad(load, 5, { whileUsed: true });
+  const pier = await picture('concrete.webp');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await picture('concrete.webp'), pier);
+  assert.equal(loads, 1);
+  // (nobody holds it any more: the collector takes it, and the next one loads the file)
+  const { setFlagsFromString } = await import('node:v8'), { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc');
+  await (async () => { await picture('brick.webp'); })();
+  assert.equal(loads, 2);
+  await new Promise((r) => setTimeout(r, 30));
+  collect();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await picture('brick.webp')).load, 3);
+});
+
+test('two piers that ask for the same concrete, together or later, get one <img>; a failure reaches both', async () => {
+  const started = [], count = { start: 0, end: 0, error: 0 };
+  const loader = { manager: { itemStart: () => count.start++, itemEnd: () => count.end++, itemError: () => count.error++ } };
+  const load = sharedImages((_, url, onLoad, onProgress, onError) => { const img = { url }; started.push({ img, onLoad, onError }); return img; });
+  const got = [], ask = (file) => load(loader, file, 'https://fogcity.test/' + file, (img) => got.push(img), undefined, (e) => got.push(e));
+  ask('concrete.webp'); ask('concrete.webp');
+  assert.equal(started.length, 1);
+  assert.deepEqual(got, []);
+  started[0].onLoad(started[0].img);
+  assert.deepEqual(got, [started[0].img, started[0].img]);
+  ask('concrete.webp');
+  await null;
+  assert.equal(started.length, 1);
+  assert.equal(got[2], started[0].img);
+  // (three's own load tells the manager of the first one)
+  assert.deepEqual(count, { start: 2, end: 2, error: 0 });
+  got.length = 0;
+  ask('gone.webp'); ask('gone.webp');
+  started[1].onError('404');
+  assert.deepEqual(got, ['404', '404']);
+  assert.deepEqual(count, { start: 3, end: 3, error: 1 });
+  ask('gone.webp');
+  assert.equal(started.length, 3); // (asked again)
+  load(loader, 'a', 'data:image/png;base64,AA', () => {}); load(loader, 'a', 'data:image/png;base64,AA', () => {});
+  assert.equal(started.length, 5);
+});
+
+test('textures of one <img> share one Source, so the graphics chip has one copy; each keeps its own repeat', async () => {
+  const T = await import('three'), pictures = { a: { width: 1 }, b: { width: 1 } };
+  class ImageLoader { setCrossOrigin() {} setPath() {} load(url, onLoad) { onLoad(pictures[url]); } }
+  const load = shareSources({ Texture: T.Texture, ImageLoader }), done = [];
+  const [one, two, other] = ['a', 'a', 'b'].map((url) => load.call({}, url, (t) => done.push(t)));
+  assert.deepEqual(done, [one, two, other]);
+  assert.equal(one.image, pictures.a);
+  assert.equal(two.source, one.source);
+  assert.notEqual(other.source, one.source);
+  one.repeat.set(4, 4);
+  assert.equal(two.repeat.x, 1);
+  assert.ok(one.version > 0 && two.version > 0);
 });

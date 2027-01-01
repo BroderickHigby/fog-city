@@ -116,7 +116,7 @@ test('on a fare\'s calm screen the reveal is a card, not a note: its time runs o
   const card = fakeCard();
   const ctx = { storage: memory(), params: new URLSearchParams('bigtip=1'), on: (fn) => listeners.push(fn), notes: { note: (n) => notes.push(n) },
     meter: { adjust() {} }, hud: { slot: (where, node, o) => slots.push([where, node, o.order]), onScreen: () => onScreen } };
-  const m = attachBigTipper(ctx, { card, now: () => clock });
+  const m = attachBigTipper(ctx, { card, now: () => clock, random: () => 0.99 });
   assert.deepEqual(slots.map((s) => s[0]), ['left'], 'the card stands in the left column');
   for (const fn of listeners) fn({ type: 'fare', cents: 1839, mode: 'drive', tripId: 'z' });
   const frames = (n) => { for (let i = 0; i < n; i++) { clock += 1 / 60; m.frame({ ticks: 1, dt: 1 / 60 }); } };

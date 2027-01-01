@@ -1,7 +1,7 @@
 // The controls row at the bottom middle (bar.mjs, issue 817): which buttons it shows, by what the player does and holds.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { barChips, barNames, firstCap } from './bar.mjs';
+import { barChips, barNames, firstCap, gunLineWaits } from './bar.mjs';
 import { ROWS, row } from '../controls/bindings.mjs';
 import { padY } from '../pad-buttons.mjs';
 
@@ -72,6 +72,18 @@ test('no row on a touch screen, or when it should not show', () => {
   assert.deepEqual(barNames(null), []);
 });
 
+test('the list after a race is up: with a controller A, B and the D-pad are the list\'s, and the row names none of them for something else (issue 891)', () => {
+  assert.equal(text(barChips({ ...drive, list: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · Y Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, gears: true, list: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · Y Get out');
+  assert.equal(text(barChips({ ...drive, gun: true, list: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · LB Shoot · X Reload · Y Get out');
+  const pull = 'Pull a gun D-pad →', reload = 'Reload X';
+  assert.deepEqual([pull, reload, ''].map((gunLine) => gunLineWaits({ ...drive, list: true, gunLine }, 'pad')), [true, false, false], 'the gun\'s own line waits when it names the D-pad');
+  assert.equal(gunLineWaits({ ...drive, gunLine: pull }, 'pad'), false, 'no list, no wait');
+  // (the keyboard has keys of its own for the list: Enter, 1 to 9, Esc, T)
+  assert.equal(text(barChips({ ...drive, list: true }, 'keys')), text(barChips(drive, 'keys')));
+  assert.equal(gunLineWaits({ ...drive, list: true, gunLine: 'Pull a gun 1' }, 'keys'), false);
+});
+
 test('every button the row names is a button of that row in the one list of buttons', () => {
   const states = [drive, { ...drive, trainer: true, gears: true }, { ...drive, race: true, rockets: true }, { ...drive, gun: true }, { ...drive, onFoot: true }, { ...drive, onFoot: true, gun: true }];
   const ids = { 'gun-shoot-car': 'gun-shoot', 'gun-shoot-foot': 'gun-shoot', 'get-in': 'door' };
@@ -83,4 +95,17 @@ test('every button the row names is a button of that row in the one list of butt
     const flat = (t) => (t ?? '').replace(/ /g, '');
     assert.ok(flat(device === 'pad' ? r.pad : r.keys).includes(flat(c.cap)), `${c.id}: "${c.cap}" is in the list's "${device === 'pad' ? r.pad : r.keys}"`);
   }
+});
+
+test('a car held standing (Hawk Hill "Back to the city"): "Steer to start driving" in place of the gas or "Pedal to go", gone once released', () => {
+  assert.equal(text(barChips({ ...drive, trainer: true, held: true }, 'pad')), 'Left stick Steer to start driving · LT Brake · RB Drift · A Boost · Y Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, held: true }, 'keys')), 'A / D Steer to start driving · S Brake · Space Drift · Shift Boost · F Get out');
+  assert.equal(text(barChips({ ...drive, held: true }, 'keys')), 'A / D Steer to start driving · S Brake · Space Drift · Shift Boost · F Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, held: false }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out');
+  assert.equal(text(barChips({ ...drive, held: false }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out');
+});
+
+test('the calm ride (issue 911): its screen hides the Cancel pickup button, so the bar names the way out, E or X', () => {
+  assert.equal(text(barChips({ ...drive, cancel: true }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out · E Cancel');
+  assert.equal(text(barChips({ ...drive, trainer: true, cancel: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out · X Cancel');
 });

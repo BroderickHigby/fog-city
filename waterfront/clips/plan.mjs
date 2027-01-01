@@ -76,3 +76,16 @@ export function clipFile(clip) {
   const d = new Date(clip.at), p = (x) => String(x).padStart(2, '0');
   return `fog-city-${(WHAT[clip.why] ?? 'ride').replace(' ', '-')}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.mp4`;
 }
+
+/** Stores a clip, then lets the oldest beyond `keep` go. Only a full disk costs older clips before that; any other error costs none. */
+export async function keepClip(store, clip, keep = CLIP.keep) {
+  const old = await store.all(); // (newest first)
+  for (;;) {
+    try { await store.put(clip); break; } catch (e) {
+      if (e?.name !== 'QuotaExceededError' || !old.length) throw e;
+      await store.remove(old.pop().id);
+    }
+  }
+  // (the clip is stored: a clean-up that fails is tried again with the next one)
+  try { while (old.length >= keep) await store.remove(old.pop().id); } catch (e) { console.warn('Clips: an old one stayed', e); }
+}

@@ -109,70 +109,102 @@ export function onLattice(ground, { x0, z0, nx, nz, cellSizeM }) {
  * `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
 export function levelHeights(stations, tx, tz, old) {
   if (!stations) return null;
-  const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
-  const surveyed = typeof old === 'function' ? Float64Array.from({ length: n }, (_, j) => old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M)) : latticeOf(old, x0, z0);
-  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9);
-  for (const s of stations) {
-    const ex = Math.abs(s.dx) * CUT + Math.abs(s.dz) * s.wide, ez = Math.abs(s.dz) * CUT + Math.abs(s.dx) * s.wide;
-    const i0 = Math.max(0, Math.ceil((s.x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((s.x + ex - x0) / LEVEL_M));
-    const k0 = Math.max(0, Math.ceil((s.z - ez - z0) / LEVEL_M)), k1 = Math.min(NODES - 1, Math.floor((s.z + ez - z0) / LEVEL_M));
-    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-      const px = x0 + i * LEVEL_M - s.x, pz = z0 + k * LEVEL_M - s.z;
-      const ahead = px * s.dx + pz * s.dz, along = Math.abs(ahead), side = Math.abs(px * s.dz - pz * s.dx);
-      if (along > CUT || side > s.wide) continue;
-      const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - s.half, s.stop ? ahead * s.stop - 1 : -1e9), j = k * NODES + i;
-      const far = .4 + Math.max(0, off + .5), w = (s.sharp ? CREST_WINS * CREST_FADE[Math.round(along * 20)] : FADE[Math.round(along * 20)]) / (far * far * far);
-      weight[j] += w;
-      if (s.own) { sum[j] += w * (s.y + s.gx * px + s.gz * pz); if (off < edge[j]) edge[j] = off; }
-      else kept[j] += w;
-    }
-  }
+  const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE, { sum, weight, kept, edge } = weigh(stations, x0, z0);
   const laid = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
+  const surveyed = typeof old === 'function' ? Float64Array.from({ length: n }, (_, j) => old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M)) : latticeOf(old, x0, z0);
   for (let j = 0; j < n; j++) {
     const ground = base[j] = laid[j] = surveyed[j];
     if (edge[j] > 1e8) continue;
     const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
     const y = road + Math.max(-limit, Math.min(limit, ground - road));
-    const near = 1 - smooth(REACH[0], REACH[1], past);
-    laid[j] = ground + near * (y - ground);
-    share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
+    laid[j] = ground + nearness(edge[j]) * (y - ground);
+    share[j] = shareOf(edge[j], kept[j], weight[j]);
   }
   return { heights: laid, sizes: flatten(laid, base), share };
+}
+const nearness = edge => edge <= WALK + REACH[0] ? 1 : 1 - smooth(REACH[0], REACH[1], edge - WALK);
+const shareOf = (edge, kept, weight) => Math.round(255 * nearness(edge) * (1 - kept / weight));
+/** The `share` of levelHeights alone, for who only asks where the streets decide: a fraction of the work, the ground is not looked at. */
+export function shares(stations, tx, tz) {
+  const { weight, kept, edge } = weigh(stations, tx * TILE, tz * TILE), out = new Uint8Array(edge.length);
+  for (let j = 0; j < out.length; j++) if (edge[j] < 1e8) out[j] = shareOf(edge[j], kept[j], weight[j]);
+  return out;
+}
+/** What the stations say at every node: the sum of their heights, their weights, those of streets that keep their ground, and the distance past the nearest curb. */
+function weigh(stations, x0, z0) {
+  const n = NODES * NODES;
+  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9);
+  for (const { x, z, y, dx, dz, gx, gz, half, own, sharp, wide, stop } of stations) {
+    const ex = Math.abs(dx) * CUT + Math.abs(dz) * wide, ez = Math.abs(dz) * CUT + Math.abs(dx) * wide;
+    const i0 = Math.max(0, Math.ceil((x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((x + ex - x0) / LEVEL_M));
+    const k0 = Math.max(0, Math.ceil((z - ez - z0) / LEVEL_M)), k1 = Math.min(NODES - 1, Math.floor((z + ez - z0) / LEVEL_M));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      const px = x0 + i * LEVEL_M - x, pz = z0 + k * LEVEL_M - z;
+      const ahead = px * dx + pz * dz, along = Math.abs(ahead), side = Math.abs(px * dz - pz * dx);
+      if (along > CUT || side > wide) continue;
+      const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - half, stop ? ahead * stop - 1 : -1e9), j = k * NODES + i;
+      const far = .4 + Math.max(0, off + .5), w = (sharp ? CREST_WINS * CREST_FADE[Math.round(along * 20)] : FADE[Math.round(along * 20)]) / (far * far * far);
+      weight[j] += w;
+      if (own) { sum[j] += w * (y + gx * px + gz * pz); if (off < edge[j]) edge[j] = off; }
+      else kept[j] += w;
+    }
+  }
+  return { sum, weight, kept, edge };
 }
 
 /**
  * Most of a street is flat enough for larger triangles. Cells that lie within FLAT of two 10 m triangles (or
  * else two of 5 m) are put exactly on them, and those that hardly moved go back to the old ground, so
  * that the drawn mesh and the driven ground stay the same with a third of the triangles. Returns the
- * side of each 5 m cell's triangles in lattice steps: 4, 2 or 1. The rim of a tile stays as it is: the next
- * tile has the same heights there.
+ * side of each 5 m cell's triangles in lattice steps: 4, 2 or 1. On the rim of a tile only the rim's own
+ * heights decide (straighten): the next tile has the same ones, and the two must go on meeting.
  */
-const FLAT = .02;
+const FLAT = .02, EVEN = .0005; // (EVEN: flat already. At the rim nothing moves: a race drives over it, and a centimeter there changes who wins)
 export const HALVES = (NODES - 1) / 2;
-export function flatten(h, base) {
-  const sizes = new Uint8Array(HALVES * HALVES).fill(1), FROM = 4, TO = NODES - 5;
-  /** The s by s cells from node (i, k) on two triangles, if they lie within FLAT of them. */
-  const lay = (i, k, s) => {
-    const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s];
-    for (let write = 0; write < 2; write++) for (let q = 0; q <= s; q++) for (let p = 0, at = j + q * NODES; p <= s; p++, at++) {
-      const x = p / s, z = q / s, y = x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
-      if (write) h[at] = y; else if (!(Math.abs(y - h[at]) < FLAT)) return false;
-    }
-    return true;
-  };
-  for (let k = FROM; k < TO; k += 4) next: for (let i = FROM; i < TO; i += 4) {
-    const j = k * NODES + i;
-    for (let q = 0; q <= 4; q++) for (let at = j + q * NODES, end = at + 4; at <= end; at++) if (!(Math.abs(h[at] - base[at]) < FLAT)) continue next;
-    for (let q = 0; q <= 4; q++) for (let at = j + q * NODES, end = at + 4; at <= end; at++) h[at] = base[at];
+const PER = 4; // (lattice steps in a square of 10 m)
+const plane = new Float64Array((PER + 1) * (PER + 1));
+/** Puts the square of `s` steps at node `at` on its two triangles (the corners keep their heights) when no node of it is farther than `flat` from them. */
+function lay(h, at, s, flat = FLAT) {
+  const a = h[at], b = h[at + s], c = h[at + s * NODES], d = h[at + s * NODES + s];
+  let n = 0;
+  for (let q = 0; q <= s; q++) for (let p = 0, j = at + q * NODES, z = q / s; p <= s; p++, j++) {
+    const x = p / s, y = plane[n++] = x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
+    if (!(Math.abs(y - h[j]) < flat)) return false;
   }
-  for (let k = FROM; k < TO; k += 4) for (let i = FROM; i < TO; i += 4) {
-    if (!lay(i, k, 4)) continue;
+  n = 0;
+  for (let q = 0; q <= s; q++) for (let p = 0, j = at + q * NODES; p <= s; p++, j++) h[j] = plane[n++];
+  return true;
+}
+/** The square of PER steps at node `at` goes back to the old ground when no node of it moved farther than FLAT. */
+function giveBack(h, base, at) {
+  for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) if (!(Math.abs(h[j] - base[j]) < FLAT)) return;
+  for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) h[j] = base[j];
+}
+/** The rim of a tile in pieces of 10 m: which are straight already (EVEN), and those exactly so. The next tile has the same heights there, so it finds the same. */
+function straighten(h, straight) {
+  for (let side = 0; side < 4; side++) for (let q = 0; q + PER < NODES; q += PER) {
+    const step = side < 2 ? 1 : NODES, at = (side === 0 ? 0 : side === 1 ? (NODES - 1) * NODES : side === 2 ? 0 : NODES - 1) + q * step, a = h[at], b = h[at + PER * step];
+    let ok = true;
+    for (let p = 1; p < PER; p++) if (!(Math.abs(a + (b - a) * p / PER - h[at + p * step]) < EVEN)) ok = false;
+    if (ok) for (let p = 1; p < PER; p++) h[at + p * step] = a + (b - a) * p / PER;
+    straight[side * (NODES - 1) / PER + q / PER] = ok ? 1 : 0;
+  }
+}
+const straight = new Uint8Array(4 * (NODES - 1) / PER);
+// (the squares one after the other, in this order: neighbors share the nodes of their rims)
+export function flatten(h, base) {
+  const sizes = new Uint8Array(HALVES * HALVES).fill(1), last = NODES - 1 - PER, m = (NODES - 1) / PER;
+  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) giveBack(h, base, k * NODES + i);
+  straighten(h, straight);
+  const onRim = (k, i) => k === 0 || i === 0 || k === last || i === last;
+  const onLine = (k, i) => (k > 0 || straight[i / PER]) && (k < last || straight[m + i / PER]) && (i > 0 || straight[2 * m + k / PER]) && (i < last || straight[3 * m + k / PER]);
+  for (let k = 0; k <= last; k += 4) for (let i = 0; i <= last; i += 4) if (onLine(k, i) && lay(h, k * NODES + i, 4, onRim(k, i) ? EVEN : FLAT)) {
     const c = k / 2 * HALVES + i / 2;
     sizes[c] = sizes[c + 1] = sizes[c + HALVES] = sizes[c + HALVES + 1] = 4;
   }
-  for (let k = FROM; k < TO; k += 4) for (let i = FROM; i < TO; i += 4) for (let part = 0; part < 4; part++) {
-    const p = part % 2 * 2, q = part >> 1 << 1, c = (k + q) / 2 * HALVES + (i + p) / 2;
-    if (sizes[c] === 1 && lay(i + p, k + q, 2)) sizes[c] = 2;
+  for (let k = 0; k <= last; k += 4) for (let i = 0; i <= last; i += 4) if (onLine(k, i)) for (let q = 0; q < 4; q += 2) for (let p = 0; p < 4; p += 2) {
+    const c = (k + q) / 2 * HALVES + (i + p) / 2;
+    if (sizes[c] === 1 && lay(h, (k + q) * NODES + i + p, 2, onRim(k, i) ? EVEN : FLAT)) sizes[c] = 2;
   }
   return sizes;
 }

@@ -2,6 +2,7 @@
 // once for its whole file, and changes for it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, SRGBColorSpace, Texture } from 'three';
 import { phase } from './ready.js';
 import { imageSizeFromBytes, installTextureGate, PHONE_OPEN_MB, uploadKey } from './texture-gate.js';
@@ -64,6 +65,8 @@ function openStreet(t, { playable = true, limit = 16384, ...settings } = {}) {
     },
     /** As TextureLoader makes it: an <img> that keeps its file's bytes. */
     picture(blob, side, colorSpace = '') { const texture = new Texture(new HTMLImageElement(side, blob)); texture.colorSpace = colorSpace; texture.needsUpdate = true; return texture; },
+    /** So long the page is busy (ms). */
+    pass: (ms) => { clock += ms; },
     /** The first draw of a texture that a shader reads through its own uniform. */
     draw: initTexture,
     async run(seconds) {
@@ -192,4 +195,53 @@ for (const [computer, settings, side] of [['a computer it comes whole', {}, 4096
   paths.userData.mostPx = 3072;
   await run(8);
   assert.deepEqual(sizes(paths), [side]);
+});
+
+/** How often does the gate read the whole scene in so many seconds? One reading takes `ms`. The photo stands in front; `built`: does the near city stand? */
+function readings(t, street, ms, built = false) {
+  const { scene } = street, own = scene.traverse.bind(scene), kept = { settling: phase.settling, built: phase.built };
+  let n = 0; scene.traverse = (visit) => { n++; street.pass(ms); own(visit); };
+  Object.assign(phase, { settling: true, built }); t.after(() => Object.assign(phase, kept));
+  return async (seconds) => { const before = n; await street.run(seconds); return n - before; };
+}
+
+test('while the city is built behind the photo the gate rests between two readings of the scene: they take a twenty-fifth of the time', async (t) => {
+  // [ms a reading takes, does the near city stand, seconds, readings: at least, at most], twenty pictures a second
+  for (const [ms, built, seconds, least, most] of [[20, false, 5, 10, 14], [8, false, 5, 24, 26], [1, false, 2, 40, 40], [20, true, 2, 40, 40]]) await t.test(`${ms} ms, built: ${built}`, async (t) => {
+    const read = readings(t, openStreet(t), ms, built);
+    await read(1); const n = await read(seconds);
+    assert.ok(n >= least && n <= most, `${n} readings in ${seconds} s`);
+  });
+});
+
+test('the player is put somewhere else: the next picture reads the scene, whatever a reading costs', async (t) => {
+  const street = openStreet(t), read = readings(t, street, 20);
+  await read(1);
+  for (let i = 1; i < 6; i++) {
+    await read(0.1 * i);
+    street.camera.position.x = 5000 * i;
+    assert.equal(await read(0.05), 1, `place ${i}`);
+  }
+});
+
+test('the near city stands: the photo waits until the scene has been read once more', async (t) => {
+  const street = openStreet(t), { stats } = street, read = readings(t, street, 20);
+  await read(1);
+  for (let i = 0; i < 20 && !stats.wantedNear; i++) await read(0.05); // (a picture without a reading)
+  assert.ok(stats.wantedNear > 0, 'between two readings it waits');
+  phase.built = true;
+  assert.equal(await read(0.05), 1);
+  assert.equal(stats.wantedNear, 0);
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /nearCityBuilt\(airPhase\.built = building === null\)/, 'the gate hears it from main.js');
+});
+
+test('between two readings a far wall that comes goes up small, and the pictures round a new place go on growing', async (t) => {
+  const street = openStreet(t), { scene, picture, run, sizes } = street, walls = [];
+  readings(t, street, 20); await run(1);
+  for (let i = 0; i < 40; i++) { const map = picture(png(1024), 1024); walls.push(map); scene.add(boxAt(map, 5000)); if (i < 6) await run(2.05); }
+  await run(3);
+  assert.deepEqual(walls.map(sizes), Array(40).fill([256]));
+  street.camera.position.x = 5000;
+  await run(1.6);
+  assert.deepEqual(walls.map((map) => sizes(map).at(-1)), Array(40).fill(1024));
 });

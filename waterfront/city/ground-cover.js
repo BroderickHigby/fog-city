@@ -1,9 +1,9 @@
 // Ground cover: land that is not a road, a sidewalk, a plaza or a building footprint grows grass
 // and scrub, never the pipeline's flat grey. Render-only: tile data and the pipeline do not change.
 //
-// - Near tiles (10 m ground lattice): a vertex turns cover green unless one of its triangles
+// - Near tiles: a corner of the survey's 10 m squares turns cover green unless one of its triangles
 //   touches the pavement mask (road + sidewalk widths, junctions, the terminal plaza's paved
-//   areas) or the vertex lies on or within 2.5 m of a building footprint. Freeways and ramps are left out of the mask, so the ground
+//   areas) or it lies on or within 2.5 m of a building footprint. Freeways and ramps are left out of the mask, so the ground
 //   under the Bay Bridge approach and beside the freeways is verge, as the owner asked.
 // - Far cells (100 m lattice): a lattice vertex turns green where no building stands in the
 //   150 m round it and no road passes within about 25 m (hills, parks, open land). It also gets a
@@ -35,12 +35,16 @@ const SHORE_Y = 1.5;
 const COVER_A = new THREE.Color(0x5c7a3a); // Color() already decodes sRGB hex to linear
 const COVER_B = new THREE.Color(0x6a7b40);
 const TINT = 0.92;
+/** Squares on which near land is paved or green (m): the survey's own. */
+const COVER_M = 10;
+/** Ground that climbs faster than this is a bank, not a yard. */
+const STEEP = 0.25;
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
-const _c = new THREE.Color();
+const _c = new THREE.Color(), _sum = new THREE.Color();
 
 const chroma = (r, g, b) => { const hi = Math.max(r, g, b), lo = Math.min(r, g, b); return (hi - lo) / Math.max(hi, 1e-3); };
 const hash = (x, z) => Math.abs(Math.sin(x * 0.0131 + z * 0.0419) * 43758.5453) % 1;
@@ -98,41 +102,82 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     geo.computeBoundingBox();
     const box = geo.boundingBox.clone().applyMatrix4(matrixWorld);
     const feet = footprintMask(box.min.x - 2, box.min.z - 2, box.max.x + 2, box.max.z + 2);
-    const paved = new Uint8Array(pos.count);
-    const index = geo.index, count = index?.count ?? pos.count;
-    // (each vertex is looked up once: one on pavement settles all the triangles around it)
-    const looked = new Uint8Array(pos.count);
-    const onPavement = (i, p) => (looked[i] ||= roadMask.contains(p[0], p[1]) ? 2 : 1) === 2;
-    // (a vertex that keeps its color anyway needs no answer, and a triangle whose three are settled needs no test:
-    // a level street has many small ones side by side)
+    // The answer belongs to the squares of COVER_M, however fine the ground is drawn: beside a level street (../road-level) it has
+    // squares of 2.5 m, and with those the grass came through the paving between a sidewalk and the houses. Finer vertices lie between.
+    const i0 = Math.floor(box.min.x / COVER_M + 1e-3), k0 = Math.floor(box.min.z / COVER_M + 1e-3);
+    const nx = Math.max(2, Math.ceil(box.max.x / COVER_M - 1e-3) - i0 + 1), nz = Math.max(2, Math.ceil(box.max.z / COVER_M - 1e-3) - k0 + 1);
+    const PAVED = 1, kept = new Uint8Array(nx * nz), looked = new Uint8Array(nx * nz), shore = new Uint8Array(nx * nz);
     for (let i = 0; i < pos.count; i++) {
-      if (i % 4000 === 3999) yield;
+      if (i % 2000 === 1999) yield;
+      _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
+      const u = _v.x / COVER_M - i0, v = _v.z / COVER_M - k0, a = Math.round(u), b = Math.round(v);
+      if (_v.y < SHORE_Y) for (let k = Math.max(0, b - 1); k <= Math.min(nz - 1, b + 1); k++) for (let i = Math.max(0, a - 1); i <= Math.min(nx - 1, a + 1); i++) shore[k * nx + i] = 1;
+      if (Math.abs(u - a) > 1e-3 || Math.abs(v - b) > 1e-3 || a < 0 || b < 0 || a >= nx || b >= nz) continue;
       _c.fromBufferAttribute(col, i);
-      if (chroma(_c.r, _c.g, _c.b) > 0.3) paved[i] = 1; // already a park green or a painted surface
+      if (_v.y < SHORE_Y || chroma(_c.r, _c.g, _c.b) > 0.3) kept[b * nx + a] = PAVED; // shore, or already a park green or a painted surface
     }
-    const A = [0, 0], B = [0, 0], D = [0, 0]; // (the mask reads them at once)
+    // (each corner is looked up once: one on pavement settles all the triangles around it)
+    const at = (j) => [(i0 + j % nx) * COVER_M, (k0 + Math.floor(j / nx)) * COVER_M];
+    const onPavement = (j, p) => (looked[j] ||= roadMask.contains(p[0], p[1]) ? 2 : 1) === 2, paved = kept.slice();
+    let asked = 0;
+    for (let k = 0; k + 1 < nz; k++) for (let i = 0; i + 1 < nx; i++) {
+      const j = k * nx + i;
+      for (const [a, b, d] of [[j, j + nx, j + 1], [j + 1, j + nx, j + nx + 1]]) { // (the same diagonal as the city's ground)
+        if (++asked % 500 === 0) yield;
+        if (paved[a] && paved[b] && paved[d]) continue;
+        const A = at(a), B = at(b), D = at(d);
+        if (onPavement(a, A) || onPavement(b, B) || onPavement(d, D) || roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = PAVED;
+      }
+    }
+    // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
+    // the ground under a building, which its walls hide, keeps its colour.
+    if (feet) for (let j = 0; j < paved.length; j++) {
+      if (j % 1000 === 999) yield;
+      if (paved[j]) continue;
+      const [x, z] = at(j);
+      if (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5)) paved[j] = PAVED;
+    }
+    // A steep bank is no paving: it is green up to the pavement, by the triangles that are drawn. The edge of a quay is none: ground
+    // within a square of the shore stays as the squares say.
+    const index = geo.index, count = index?.count ?? pos.count, bank = new Uint8Array(pos.count), STEEP_BANK = 1, NO_BANK = 2;
+    const corner = (i) => index ? index.getX(i) : i, load = (i) => {
+      _a.fromBufferAttribute(pos, corner(i)).applyMatrix4(matrixWorld); _b.fromBufferAttribute(pos, corner(i + 1)).applyMatrix4(matrixWorld); _d.fromBufferAttribute(pos, corner(i + 2)).applyMatrix4(matrixWorld);
+    };
     for (let i = 0; i + 2 < count; i += 3) {
-      if (i % 1500 === 1497) yield;
-      const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
-      if (paved[a] && paved[b] && paved[d]) continue;
-      _a.fromBufferAttribute(pos, a).applyMatrix4(matrixWorld);
-      _b.fromBufferAttribute(pos, b).applyMatrix4(matrixWorld);
-      _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
-      A[0] = _a.x; A[1] = _a.z; B[0] = _b.x; B[1] = _b.z; D[0] = _d.x; D[1] = _d.z;
-      if (onPavement(a, A) || onPavement(b, B) || onPavement(d, D) || roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
+      if (i % 6000 === 5997) yield;
+      load(i);
+      const ux = _b.x - _a.x, uy = _b.y - _a.y, uz = _b.z - _a.z, vx = _d.x - _a.x, vy = _d.y - _a.y, vz = _d.z - _a.z;
+      if (Math.hypot(uy * vz - uz * vy, ux * vy - uy * vx) > STEEP * Math.abs(uz * vx - ux * vz)) for (let k = 0; k < 3; k++) bank[corner(i + k)] = STEEP_BANK;
+    }
+    for (let i = 0; i + 2 < count; i += 3) {
+      if (i % 3000 === 2997) yield;
+      if (![0, 1, 2].some((k) => bank[corner(i + k)] === STEEP_BANK)) continue;
+      load(i);
+      if (roadMask.intersectsTriangle([_a.x, _a.z], [_b.x, _b.z], [_d.x, _d.z])) for (let k = 0; k < 3; k++) bank[corner(i + k)] = NO_BANK;
     }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
       if (i % 1000 === 999) yield;
-      if (paved[i]) continue;
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
-      if (_v.y < SHORE_Y) continue;
-      // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
-      // the ground under a building, which its walls hide, keeps its colour.
-      const { x, z } = _v;
-      if (feet && (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5))) continue;
-      _c.fromBufferAttribute(col, i).lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
-      col.setXYZ(i, _c.r, _c.g, _c.b);
+      _c.fromBufferAttribute(col, i);
+      if (_v.y < SHORE_Y || chroma(_c.r, _c.g, _c.b) > 0.3) continue;
+      const u = Math.max(0, Math.min(nx - 1, _v.x / COVER_M - i0)), v = Math.max(0, Math.min(nz - 1, _v.z / COVER_M - k0));
+      const cx = Math.min(nx - 2, Math.floor(u + 1e-3)), cz = Math.min(nz - 2, Math.floor(v + 1e-3)), s = Math.max(0, u - cx), t = Math.max(0, v - cz), j = cz * nx + cx;
+      const corners = s + t <= 1 ? [[j, 1 - s - t], [j + 1, s], [j + nx, t]] : [[j + nx + 1, s + t - 1], [j + nx, 1 - s], [j + 1, 1 - t]];
+      let green = 0;
+      _sum.setRGB(0, 0, 0);
+      for (const [q, w] of corners) {
+        if (paved[q] || w < 1e-3) continue;
+        const [x, z] = at(q), of = hash(x, z) < 0.5 ? COVER_A : COVER_B;
+        green += w; _sum.r += of.r * w; _sum.g += of.g * w; _sum.b += of.b * w;
+      }
+      if (green < 1 && bank[i] === STEEP_BANK && !shore[Math.round(v) * nx + Math.round(u)] && !feet?.contains(_v.x, _v.z) && ![[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([x, z]) => feet?.contains(_v.x + x, _v.z + z))) {
+        const of = hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B;
+        green = 1; _sum.setRGB(of.r, of.g, of.b);
+      }
+      if (!green) continue;
+      const rest = 1 - TINT * green;
+      col.setXYZ(i, _c.r * rest + _sum.r * TINT, _c.g * rest + _sum.g * TINT, _c.b * rest + _sum.b * TINT);
       n++;
     }
     if (n) col.needsUpdate = true;

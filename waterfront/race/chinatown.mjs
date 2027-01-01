@@ -13,7 +13,7 @@ export const CHINATOWN_GRADE = Object.freeze({
   // [from, to, sigma]: the crossing where the hill gives way under a car at 120 mph, softer
   crests: Object.freeze([Object.freeze([500, 575, 24])]),
   // [s, half, ramp, lift]
-  tables: Object.freeze([[320, 6, 20, .8], [440, 6, 20, 1.25], [1388, 6, 20, 1.6]].map((t) => Object.freeze(t))),
+  tables: Object.freeze([[320, 6, 20, .8], [440, 6, 20, 1.35], [1388, 6, 20, 1.6]].map((t) => Object.freeze(t))),
 });
 
 /** The jumps, by route metre (the lip): the drivers plan no braking in the air (courses.mjs airSpans). */
