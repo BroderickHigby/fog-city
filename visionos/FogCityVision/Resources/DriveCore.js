@@ -115902,7 +115902,7 @@ var FogCityDriveCore = (function(exports) {
 		throw Error("the drive core loads no glTF models (visionos/core/no-gltf-loader.mjs)");
 	}
 	//#endregion
-	//#region ../fog-city-sync/node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
+	//#region node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
 	/**
 	* Clones the given 3D object and its descendants, ensuring that any `SkinnedMesh` instances are
 	* correctly associated with their bones. Bones are also cloned, and must be descendants of the
