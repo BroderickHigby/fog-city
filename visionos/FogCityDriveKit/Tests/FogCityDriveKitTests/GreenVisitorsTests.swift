@@ -78,7 +78,9 @@ final class GreenVisitorsTests: XCTestCase {
         }
         // (three.js's sums in another order and its float32 keys read the same: within a hundredth of a millimetre)
         XCTAssertLessThan(worst, 1e-5, "the bones where the game's pose puts them")
-        XCTAssertLessThan(skinned, 1e-9, "the joints the app skins with carry the pivot")
+        // (a joint is a place, a turn and a scale: the top one's matrix, the pivot's and chain's scales through its turns, has a
+        // shear it cannot hold, some 7e-8 m at the hands on CI's Mac; float skinning is coarser than that)
+        XCTAssertLessThan(skinned, 1e-6, "the joints the app skins with carry the pivot")
         XCTAssertGreaterThan(moved, 0.3, "the pose moves the body well away from the clips' (a push-up lays it down)")
         XCTAssertGreaterThan(compared, ref.samples.count * 5)
         XCTAssertTrue(kinds.isSuperset(of: ["dance", "pushup", "laugh", "hug", "kiss"]), "every activity: \(kinds)")
