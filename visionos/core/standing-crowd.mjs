@@ -11,11 +11,12 @@
 // game's `far` group does: `if (far) { figures.group.visible = here; far.visible = !here; }`).
 //
 // Word for word (the drift guard pins the lines): standingCrowd's cast and people(t), and livingCrowd's step. The
-// eye is the cab's, as everywhere here. Not carried, as for every crowd here: the real bodies near the camera and the
-// contact shadows (a computer's).
+// eye is the cab's, as everywhere here. The nearest are chosen for the game's skinned bodies as near-crowd.js chooses
+// them on a computer (core/crowd-bodies.mjs: bodies()). Not carried: the contact shadows (the bodies cast the system's).
 import { stand } from '../../waterfront/park-life/moves.mjs';
 import { crowdMember, alive, rand, crowdIds, createCrowdMeeting, drawFigure, restLayout, packFigures, NEAR_CROWD } from './near-crowd.mjs';
 import { partRecorder } from './park-life.mjs';
+import { createCrowdBodies } from './crowd-bodies.mjs';
 
 /** near-crowd.js standingCrowd: `}, { centre, radius: 110, far, on });` */
 export const STANDING_RADIUS_M = 110;
@@ -29,7 +30,7 @@ const LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;
  * counter); `lazy`: the headset's spacing of far figures' poses (see step).
  */
 export function createStandingCrowd({ spots, centre, group, standInM = 0, floorAt = null, ids = crowdIds(), lazy = true }) {
-  const recorder = partRecorder(), meeting = createCrowdMeeting({ ids, floorAt });
+  const recorder = partRecorder(), meeting = createCrowdMeeting({ ids, floorAt }), bodies = createCrowdBodies({ group: group.id });
   const radius = STANDING_RADIUS_M;
   // (near-crowd.js standingCrowd: the cast, and people(t))
   const cast = spots.map((p, slot) => {
@@ -61,7 +62,7 @@ export function createStandingCrowd({ spots, centre, group, standInM = 0, floorA
     if (drawn !== shown) { shown = drawn; version++; }
     if (here) {
       // (near-crowd.js draw with a camera: each entry's distance from the eye, then meet(), then its figure)
-      meeting.begin();
+      meeting.begin(); bodies.begin();
       const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
@@ -72,13 +73,16 @@ export function createStandingCrowd({ spots, centre, group, standInM = 0, floorA
           continue;
         }
         posedAt[i] = frame;
-        parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+        const met = meeting.meet(e, 0);
+        parts[i] = drawFigure(recorder, met);
+        bodies.add(met, i);
       }
+      bodies.end(eye);
       drawnParts = parts;
     } else if (close) {
       // (`else if (close) { crowd.rest(); if (!far) crowd.draw(people(t), null, 0); }`: with a far group the figures go
       // and the far ones stand in their places again; a stand-in here draws the figures as they stand now)
-      meeting.rest();
+      meeting.rest(); bodies.clear();
       drawnParts = standInM > 0 ? people(seconds).map((e) => drawFigure(recorder, e)) : cast.map(() => null);
     }
     close = here;
@@ -101,5 +105,9 @@ export function createStandingCrowd({ spots, centre, group, standInM = 0, floorA
     packed: (out = [], from = 0) => (shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out),
     /** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each (null for one not drawn): for tests. */
     parts: () => drawnParts,
+    /** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+    bodies: (bodyOf) => bodies.rows(bodyOf),
+    /** The files of those bodies, nearest first: for tests. */
+    bodyFiles: () => bodies.files(),
   };
 }

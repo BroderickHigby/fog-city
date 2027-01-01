@@ -149,6 +149,7 @@ export function createBridge(sliceText, options = {}) {
      * FAN_BODY_ROW numbers a body), none while they do not cheer or without the near bodies.
      */
     fanBodies: () => core.fanBodiesPacked(),
+    crowdBodies: () => core.crowdBodiesPacked(),
     /**
      * Where everyone on the pavements stands and how fast each walks, as one number (the game's
      * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.

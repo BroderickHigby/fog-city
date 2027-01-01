@@ -1630,6 +1630,24 @@ Only rendering, head tracking, comfort and native input live in Swift.
   posed otherwise: toes pointed, down, a runner, the jaw open; the game skins the shoes from its
   parsed file, the mirror from the scene's skin) with the same lift; the kit's `FigureBodiesTests`
   holds the Swift pose to the game's bones (`reference-fan-bodies.json`, 177 samples).
+- **The places' crowds' nearest in bodies** (Jan 1, CORE_VERSION 92). On a computer the game
+  draws the nearest of each place's crowd in its skinned crowd bodies (`park-life/near-crowd.js`
+  `createNearCrowd`: each crowd its own pool of the park's `createNearBodies`, everybody within
+  12 m and up to 8 more within 45 m, 14 at most, each in the crowd file `outfitOf` deals them),
+  and draws no figure where a body stands. Jefferson Street's crowd, the cove's people (the
+  sitting and lying ones too), the turnaround's queue and the cable car line's now do the same
+  on the headset: `core/crowd-bodies.mjs` takes the game's `nearestInView` word for word, looking
+  all round the cab (the headset sees behind it), and each crowd hands over whom it draws with
+  the joints its figure takes (`crowdBodiesPacked`, one row a person). The app poses them in the
+  near people's bodies with the fans' `CrowdBodyPose` and leaves their figures out
+  (`ParkLifeInfo.hiding`). A person in a printed look stays the figure, as the fans do.
+  `-crowdBodies NO` keeps them all figures. `crowd-bodies.spec` holds the chooser to the game's
+  own `nearestInView` and pool's `choose`, and at each place holds the core's rows to the
+  crowd's figures (10,146 chosen, 135 of them lying down) and the JavaScript pose to the game's
+  pose (1,469 posed both ways, worst bone 2.7e-7 m); the kit's `CrowdBodiesTests` holds the
+  Swift pose to the game's bones (`reference-crowd-bodies.json`, 76 samples at the four
+  places). The Powell Street line at Market is a kilometre from the drive's streets, so the cab
+  never comes near it.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -1667,9 +1685,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `jefferson-crowd.spec` checks the figures against the game's own `crowd.js` made in Node (five
   eyes by five times, every part), the far ones held no longer than their spacing, the cab driven
   along the sidewalk into a walker (thrown, in the air, on the ground with the head low, up again),
-  and the drive core's and the bundle's park lists alike. Not carried, all three a computer's only:
-  skinned bodies for the nearest of them, the phones a computer puts in the two photographers'
-  hands (their arms held round it before the face), contact shadows.
+  and the drive core's and the bundle's park lists alike. The nearest are in the game's skinned
+  bodies since Jan 1 ("The places' crowds' nearest in bodies", below). Not carried, both a
+  computer's only: the phones a computer puts in the two photographers' hands (their arms held round
+  it before the face), contact shadows.
 - **Aquatic Park's people** (Dec 30, CORE_VERSION 67). The game seats 39 people round the cove
   (`aquatic-park/life.js`): ten on the bleachers, eleven walking the upper and lower promenades
   there and back, four on the beach steps, seven sitting or lying on towels, three at the water's
@@ -1688,8 +1707,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   its `people(t)` and figures) at six times, the made/live/left/shown rules, the far poses held no
   longer than their spacing, the cab driven along the upper promenade into a walker (the beach's
   barrier keeps cars above the steps, so the sand's people are out of reach, as in the game), and the
-  drive core's and the bundle's park lists alike. Not carried: the computer's skinned bodies near
-  the camera and contact shadows.
+  drive core's and the bundle's park lists alike. The nearest are in the game's skinned bodies since
+  Jan 1 (below). Not carried: the computer's contact shadows.
 - **The Presidio's Lombard Gate site** (Dec 30, CORE_VERSION 68). The park ride passes the
   Presidio's store and lot (`presidio-frontages/site.mjs`), which `main.js` makes once on the
   route's kerbs (`createPresidioSite({ world, roads, routeCurbs })`): its beach kerb, the curb-cut
@@ -1725,8 +1744,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   a load hook hands out its `people(t)` and figures) at six times, the made/live/left/shown rules,
   the far poses, and the drive core's and the bundle's park lists alike with the cab by the queue.
   A live frame with all 29 within 70 m costs some 4 ms without a JIT (0.37 ms with one); a whole
-  tick by the queue took 10.8 ms without a JIT, against 12.4 ms 600 m east of it. Not carried: the
-  computer's skinned bodies near the camera and contact shadows. `core/standing-crowd.mjs` holds
+  tick by the queue took 10.8 ms without a JIT, against 12.4 ms 600 m east of it. The nearest are in
+  the game's skinned bodies since Jan 1 (below). Not carried: the computer's contact shadows.
+  `core/standing-crowd.mjs` holds
   the standing crowd the queues share.
 - **The cable car line's waiting lines** (Dec 30, CORE_VERSION 70). `cable-car/index.js` lays out
   two lines of people waiting for a car (eleven along the Hyde and Beach queue rail, ahead of the
@@ -3079,6 +3099,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     with the same lift, also in poses no fan of that race takes; the bundle hands the app the same
     rows. The drift guard pins `near-bodies.js`'s `makeBody`, `pose`, `rotate` and `aim` (by a hash
     of their lines), `fans-view.js`'s swap and the app's lines that draw them.
+  - the places' crowds' nearest in bodies (`crowd-bodies.spec-node.mjs`): the chooser keeps
+    `near-crowd.js`'s numbers and `nearestInView` word for word and takes whom the game's own
+    `nearestInView` and pool's `choose` take; at Jefferson Street, the cove, the turnaround and
+    the cable car line, stopped and rolling by, each crowd's rows are its nearest within 45 m,
+    nearest first, each in the body `outfitOf` gives and with its figure's joints, and the
+    JavaScript pose puts each bone where the game's `pose` puts it; the bundle hands the app the
+    same rows. The drift guard pins `near-crowd.js`'s chooser and draw lines, the places'
+    `createNearCrowd` lines, and the core's, the kit's and the app's lines.
   - the walkers of the side streets and the market (`walkers.spec-node.mjs`): every square the
     record keeps lays out the game's own walks on the slice (with `main.js`'s extra walkers on a
     main street), every square with walks within 100 m of the course or the Fort Point ride is kept (or passes a station left out, or its kerbs
@@ -5453,6 +5481,13 @@ The cloud cannot measure or judge these:
     whether a fan swaps between body and figure with a visible pop as the cab passes, whether any
     body's feet float or sink, whether an arm passes through the body, and whether the signs stay
     in the hands.
+113. **The places' crowds' nearest in bodies** (Jan 1) have never been seen on the headset. Drive
+    Jefferson Street, then Beach Street past the cove to the Hyde Street turnaround: the nearest
+    people should wear clothes and skin like the pavement's, the rest the simple figures, and
+    nobody should be drawn twice. Say whether anyone pops between body and figure as the cab
+    passes, whether the cove's sitting and lying people sit on their steps and lie on the sand,
+    and the frame time at Hyde and Beach, where three crowds meet, with and without
+    `-crowdBodies NO`.
 
 ## Street scenery from the running game
 

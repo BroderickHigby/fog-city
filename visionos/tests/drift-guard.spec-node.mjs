@@ -9063,6 +9063,65 @@ test('the nearest fans still wear the crowd\'s skinned bodies, chosen, dealt, po
   // -- the app: the fans in bodies drawn with the near people, their figures not drawn, their cards lifted
   inOrder(read('visionos/FogCityVision/Sources/RaceFans.swift'), ['for fan in fans where fan.fan >= 0 && fan.fan < looks.count && lifts[fan.fan] == nil { seen.insert(fan.fan) }',
     'let at = fan.cardAt + SIMD3(0, lifts[fan.fan] ?? 0, 0)'], 'RaceFans.swift');
-  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['nearPeople?.update(out.fanBodies.isEmpty ? out.near : out.near + out.fanBodies)'], 'DriveSession.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['nearPeople?.update(out.fanBodies.isEmpty && crowdBodies.isEmpty ? out.near : out.near + out.fanBodies + crowdBodies)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the mirror or the app that have moved');
+});
+
+test('the nearest of each place\'s crowd still wear the crowd\'s skinned bodies, chosen and drawn as near-crowd.js has them on a computer', () => {
+  const game = read('waterfront/park-life/near-crowd.js'), bodies = read('waterfront/park-life/near-bodies.js');
+  const mine = read('visionos/core/crowd-bodies.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- near-crowd.js: each crowd's own pool, the nearest handed to choose, drawn in a body and not as a figure
+  const NEAREST = [
+    'export function nearestInView(entries, eye, dir, reach = CROWD_NEAR_M) {', 'const l = Math.hypot(dir.x, dir.z);',
+    'if (e.dist < 5 || l < 0.3) return true;', 'const dx = e.wx - eye.x, dz = e.wz - eye.z;',
+    'return (dx * dir.x + dz * dir.z) / l > 0.5 * Math.hypot(dx, dz);',
+    'return entries.filter((e) => e.dist < reach && seen(e)).sort((a, b) => a.dist - b.dist)', '.filter((e, i) => e.dist < CLOSE_M || i < FAR_BODIES);',
+  ];
+  inOrder(game, ['export const CROWD_NEAR_MAX = 14, FAR_BODIES = 8, CROWD_NEAR_M = 45;', ...NEAREST,
+    'const near = on ? bodies ?? createNearBodies(parent, max, { shoeContact: true }) : null;',
+    'for (const e of entries) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);',
+    'chosen = near.choose(nearestInView(entries, eye, dir, reach));',
+    'const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);',
+    'if (body) { near.draw(e, j); shown.add(e.m); }', 'if (!body || near.coming?.(e.m)) figures.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);',
+  ], 'near-crowd.js');
+  // (every place's crowd the drive carries has its own pool: none hands `bodies` over)
+  inOrder(read('waterfront/wharf-west/crowd.js'), ['const crowd = createNearCrowd(parent, figures), phones = bodiesHere() ? createPhones(parent, 8) : null;'], 'wharf-west/crowd.js');
+  inOrder(game, ['const crowd = createNearCrowd(parent, figures, { on, bodies, after: drawn, shade, max, knock });'], 'near-crowd.js livingCrowd');
+  inOrder(read('waterfront/aquatic-park/life.js'), ["livingCrowd(group, figures, people, { centre: [-2660, -1240], radius: 230 });"], 'aquatic-park/life.js');
+  inOrder(bodies, ['export const CLOSE_M = 12;', 'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];',
+    "const upright = (e.m.role === 'dancer' || e.m.role === 'visitor') && !e.pose.ground;",
+    'if (chosen.size >= max) break;', 'if (outfitFor(e)) chosen.add(e);'], 'near-bodies.js');
+  // -- the core: the same numbers and nearestInView, handed no direction; each crowd adds whom it draws after the figure
+  inOrder(mine, ['export const CROWD_BODIES = Object.freeze({ max: 14, far: 8, reach: 45, close: 12, firstId: 10e6 });',
+    'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];', ...NEAREST,
+    "const upright = (e.m.role === 'dancer' || e.m.role === 'visitor') && !p.ground;",
+    'const chosen = nearestInView(list.map((a) => a.e), eye, ROUND, CROWD_NEAR_M).slice(0, CROWD_NEAR_MAX);'], 'core/crowd-bodies.mjs');
+  inOrder(read('visionos/core/jefferson-crowd.mjs'), ['for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);',
+    'bodies.begin();', 'for (const e of entries) { parts[e.i] = drawFigure(recorder, e); bodies.add(e, e.i); }', 'bodies.end(eye);'], 'jefferson-crowd.mjs');
+  for (const file of ['standing-crowd.mjs', 'aquatic-life.mjs']) {
+    inOrder(read(`visionos/core/${file}`), ['meeting.begin(); bodies.begin();', 'e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);',
+      'const met = meeting.meet(e, 0);', 'parts[i] = drawFigure(recorder, met);', 'bodies.add(met, i);', 'bodies.end(eye);', 'meeting.rest(); bodies.clear();'], file);
+  }
+  inOrder(driveCore, ['const rows = placeCrowds.map((c) => c.bodies(nearBodyOf)), size = rows.reduce((n, r) => n + r.length, 0);'], 'drive-core.mjs');
+  // -- the kit and the app: posed as the fans' bodies are, their figures not drawn
+  inOrder(kit('CrowdBodies.swift'), ['guard !c.print, heights.indices.contains(c.body), let height = heights[c.body] else { return nil }',
+    'return figure(id: c.id, body: c.body, c.figure(height: height))?.pose', 'if hidden.contains(i), at + size <= out.count {'], 'CrowdBodies.swift');
+  inOrder(kit('DriveLoop.swift'), ['crowdBodies = core.crowdBodies().compactMap { person in', 'guard let pose = poser.crowd(person) else { return nil }',
+    'hidden[person.group, default: []].insert(person.member)'], 'DriveLoop.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['let crowdBodies = model.crowdBodies ? out.crowdBodies : []',
+    'nearPeople?.update(out.fanBodies.isEmpty && crowdBodies.isEmpty ? out.near : out.near + out.fanBodies + crowdBodies)',
+    'let hidden = model.crowdBodies && nearPeople != nil ? out.crowdHidden : [:]',
+    'parkLife?.update(out.parkLife, poses: hidden.isEmpty ? out.parkPoses : (out.parkLife?.hiding(hidden, in: out.parkPoses) ?? out.parkPoses), read: out.parkRead)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });

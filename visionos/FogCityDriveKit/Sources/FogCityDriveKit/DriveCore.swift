@@ -205,6 +205,12 @@ public final class DriveCore {
         FanSkinned.bodies(packed: numbers("fanBodies"))
     }
 
+    /// The places' crowds' people the last tick chose for the game's skinned bodies (core/crowd-bodies.mjs:
+    /// near-crowd.js's nearest of each crowd); none without the near bodies.
+    public func crowdBodies() -> [CrowdSkinned] {
+        CrowdSkinned.bodies(packed: numbers("crowdBodies"))
+    }
+
     /// Where everyone on the pavements stands and how fast each walks, as one number (the game's
     /// own crowdDigest: every person's place and pace to the millimetre); 0 for empty pavements.
     /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.

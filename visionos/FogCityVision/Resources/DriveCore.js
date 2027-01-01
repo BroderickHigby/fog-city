@@ -28829,7 +28829,7 @@ var FogCityDriveCore = (function(exports) {
 		return cap;
 	}
 	/** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
-	var ROUND = Object.freeze({
+	var ROUND$1 = Object.freeze({
 		closing: 8,
 		spare: 1.4
 	});
@@ -29665,7 +29665,7 @@ var FogCityDriveCore = (function(exports) {
 			if (t > MEET$1.seconds) continue;
 			const slip = wrap$9(P.heading - ctx.route.at(P.s).heading), drift = (P.speed ?? 0) * Math.sin(slip) + (P.lateral ?? 0) * Math.cos(slip);
 			const half = ctx.route.street(P.s).width / 2, his = clamp$25(P.d + clamp$25(drift, -MEET$1.across, MEET$1.across) * Math.min(t, MEET$1.lead), -half, half);
-			const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp$25(lane - near.d, -reach, reach);
+			const reach = acrossRate(v) * t / ROUND$1.spare, mine = near.d + clamp$25(lane - near.d, -reach, reach);
 			if (Math.abs(mine - his) > 2 * CAR.halfWidth + .25 + MEET$1.spare) continue;
 			const air = ctx.route.air?.(near.s, P.s) ?? 0;
 			cap = Math.min(cap, Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5 - air)));
@@ -29685,7 +29685,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const P of carsOf(ctx)) {
 			if (!(P.s > near.s && P.s - near.s < 120 && Math.abs(P.d - near.d) < across)) continue;
 			const gap = P.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, P.speed ?? 0);
-			if (round && (v - bv < ROUND.closing || gap / (v - bv) > ROUND.spare * (across - Math.abs(P.d - near.d)) / acrossRate(v))) continue;
+			if (round && (v - bv < ROUND$1.closing || gap / (v - bv) > ROUND$1.spare * (across - Math.abs(P.d - near.d)) / acrossRate(v))) continue;
 			cap = Math.min(cap, Math.max(0, bv + 1.5 * (gap - 1.5 - DAX_DRIVE.follow * Math.max(0, v - bv))), Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5)));
 		}
 		if (block) {
@@ -136226,15 +136226,15 @@ var FogCityDriveCore = (function(exports) {
 		"headset",
 		"taco"
 	]);
-	var outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+	var outfitOf$1 = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 	function parkPrint(m) {
 		if (m.kind !== "adult" || m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater") return null;
-		return discoLook(m.seed, outfitOf(m), m.role === "dancer" || m.hippie === true);
+		return discoLook(m.seed, outfitOf$1(m), m.role === "dancer" || m.hippie === true);
 	}
 	/** near-bodies.js: the figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
 	function lookLike(m) {
 		const plain = m.kind === "adult" && !(m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater");
-		const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;
+		const body = plain ? outfitLook(outfitOf$1(m)) : null, print = plain ? parkPrint(m) : null;
 		if (!body) return lookFor(m, print);
 		return print ? {
 			...lookFor(m, print),
@@ -137148,6 +137148,755 @@ var FogCityDriveCore = (function(exports) {
 		return out;
 	}
 	//#endregion
+	//#region waterfront/race/pickups.mjs
+	var PICKUPS = Object.freeze({
+		radius: 2.2,
+		types: Object.freeze({
+			boost: Object.freeze({
+				units: 25,
+				respawn: 480,
+				colour: "#5ad1ff"
+			}),
+			gold: Object.freeze({
+				units: 100,
+				respawn: 1200,
+				colour: "#ffcf3a"
+			})
+		}),
+		rows: Object.freeze([
+			420,
+			800,
+			1240,
+			1730,
+			2097,
+			2427,
+			2737,
+			3027,
+			3497,
+			3877,
+			4277,
+			4577,
+			4977,
+			5377,
+			5777
+		]),
+		offsets: Object.freeze([
+			-3.2,
+			0,
+			3.2
+		]),
+		gold: Object.freeze([
+			1580,
+			3288,
+			4807
+		]),
+		kerb: 1.2,
+		crosswalk: 6,
+		cell: .6,
+		goldReach: 5.5,
+		slide: 45
+	});
+	function createPickups(cells) {
+		return {
+			cells,
+			ready: cells.map(() => 0),
+			taken: {
+				player: 0,
+				dax: 0
+			},
+			gold: {
+				player: 0,
+				dax: 0
+			}
+		};
+	}
+	/**
+	* One tick. `cars`: [{ who, x, z }] in priority order (the player first). Returns { pickups, taken }
+	* where taken is [{ id, type, who, units, x, z }].
+	*/
+	function stepPickups(p, cars, tick) {
+		let ready = p.ready, counts = p.taken, golds = p.gold;
+		const taken = [];
+		const r2 = PICKUPS.radius * PICKUPS.radius;
+		for (const car of cars) {
+			if (!car) continue;
+			for (let i = 0; i < p.cells.length; i++) {
+				const c = p.cells[i];
+				if (ready[i] > tick) continue;
+				const dx = c.x - car.x, dz = c.z - car.z;
+				if (dx * dx + dz * dz > r2) continue;
+				if (ready === p.ready) ready = p.ready.slice();
+				const type = PICKUPS.types[c.type];
+				ready[i] = tick + type.respawn;
+				counts = {
+					...counts,
+					[car.who]: (counts[car.who] ?? 0) + 1
+				};
+				if (c.type === "gold") golds = {
+					...golds,
+					[car.who]: (golds[car.who] ?? 0) + 1
+				};
+				taken.push({
+					id: c.id,
+					type: c.type,
+					who: car.who,
+					units: type.units,
+					x: c.x,
+					z: c.z
+				});
+			}
+		}
+		return {
+			pickups: ready === p.ready && counts === p.taken ? p : {
+				...p,
+				ready,
+				taken: counts,
+				gold: golds
+			},
+			taken
+		};
+	}
+	//#endregion
+	//#region waterfront/race/fans.mjs
+	function furnitureBlocksFans(items) {
+		const grid = /* @__PURE__ */ new Map();
+		for (const { kind, x, z } of items) {
+			const [width, , depth] = FURNITURE_KINDS[kind].size;
+			const r = Math.hypot(width, depth) / 2 + .48;
+			insertCurbCell(grid, [
+				x - r,
+				z - r,
+				x + r,
+				z + r
+			], {
+				x,
+				z,
+				r
+			});
+		}
+		return (x, z) => grid.get(curbCellKey(x, z))?.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r ** 2) ?? false;
+	}
+	var SIGNS = [
+		"BEAT THE\nFERRY!",
+		"HONK FOR\nSOURDOUGH",
+		"GO FOG\nOR GO HOME",
+		"KARL IS\nWATCHING",
+		"I PAID $9\nFOR TOAST",
+		"MY OTHER\nCAR IS MUNI",
+		"FERRY\nFAST!",
+		"LET KARL\nCOOK",
+		"FEAR THE\nSEA LIONS",
+		"CLAM DOWN\nAND DRIVE",
+		"BRAKE FOR\nCRABS",
+		"ALCATRAZ\nOR BUST",
+		"WHAT\nHILL?",
+		"I WALKED\nUP THAT",
+		"IN FOG\nWE TRUST",
+		"NO MORE\nHILLS!"
+	];
+	SIGNS.filter((text) => !/FERRY|SEA LIONS|CLAM|ALCATRAZ/.test(text));
+	function fanPose(f, d, time, car) {
+		const dx = car.x - f.x, dz = car.z - f.z;
+		const turn = Math.atan2(dx, -dz) - f.heading;
+		const energy = smooth$5((51 - Math.hypot(dx, dz)) / 37);
+		const look = clamp$10(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.12, 1.12) * energy;
+		const t = time * (.81 + .37 * rand$1(f.seed, 8)) + 17 * rand$1(f.seed, 9);
+		const beat = Math.sin(t * 8), sway = Math.sin(t * 2.3);
+		const base = stand(d, {
+			hipY: d.hipY * (.98 - .014 * beat * energy),
+			cLean: .045 * sway,
+			hNod: .04 * beat
+		});
+		let pose;
+		switch (f.action) {
+			case "sign":
+				pose = {
+					...base,
+					handL: side$1(-1, .095, .48 + .045 * sway, -.19),
+					handR: side$1(1, .095, .48 - .045 * sway, -.19)
+				};
+				break;
+			case "clap": {
+				const gap = .075 * (1 + beat);
+				pose = {
+					...base,
+					handL: side$1(-1, gap - d.shoulderHalf + .041, -.14, -.37),
+					handR: side$1(1, gap - d.shoulderHalf + .041, -.14, -.37)
+				};
+				break;
+			}
+			case "wave":
+				pose = wave(d, t * .74, base, f.seed % 2 ? 1 : -1);
+				break;
+			default: pose = dance(d, f.action === "cheer" ? "armsUp" : f.action, t * 1.93);
+		}
+		pose.hTurn = (pose.hTurn ?? 0) * (1 - energy) + look * .71;
+		pose.cTurn = (pose.cTurn ?? 0) + look * .29;
+		if (f.action === "cheer") pose.mouth = .3 + energy * .6;
+		return pose;
+	}
+	/** planFans's actions, in the order the record numbers them. */
+	var FAN_ACTIONS = Object.freeze([
+		"wave",
+		"cheer",
+		"clap",
+		"airGuitar",
+		"point",
+		"raiseRoof",
+		"sign"
+	]);
+	/** The colours of a look (figures.js lookFor) the record keeps for each fan, as places in its palette. */
+	var FAN_LOOK = Object.freeze([
+		"skin",
+		"hair",
+		"torso",
+		"sleeve",
+		"pants",
+		"shoes"
+	]);
+	/** The look's switches, as bits of a fan's `flags` (print: the look comes from a print, near-bodies.js parkPrint). */
+	var FAN_FLAGS = Object.freeze({
+		skirt: 1,
+		shorts: 2,
+		shortSleeve: 4,
+		skates: 8,
+		print: 16
+	});
+	/** A fan's numbers in the record, in order. */
+	var FAN_COLUMNS = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"s",
+		"heading",
+		"side",
+		"seed",
+		"action",
+		"sign",
+		"height",
+		"build",
+		"style",
+		"flags",
+		...FAN_LOOK
+	]);
+	/**
+	* fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
+	* reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
+	* it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), the skinned bodies'
+	* distance (`visible.filter(f => f.distance < (light ? 25 : 32))`) and how many there are at most
+	* (`createNearBodies(root, light ? 4 : 14, { shoeContact: true })`).
+	*/
+	var FAN_VIEW = Object.freeze({
+		full: Object.freeze({
+			budget: 60,
+			reach: 132,
+			skinned: 32,
+			bodies: 14
+		}),
+		light: Object.freeze({
+			budget: 32,
+			reach: 83,
+			skinned: 25,
+			bodies: 4
+		}),
+		centre: 1.25
+	});
+	/**
+	* race/index.js drawFans: the fans cheer in the race's phases (ACTIVE) on the opening course, and
+	* after a paid finish while the viewer is within finishM of the line (`atFinish`).
+	*/
+	var FAN_CHEER = Object.freeze({
+		phases: Object.freeze([
+			"grid",
+			"countdown",
+			"racing",
+			"banner",
+			"result"
+		]),
+		finishM: 172
+	});
+	/**
+	* fans-view.js makeCard and holdCard: a card for each slogan, drawn on a 512 x 256 canvas (its
+	* paper by the slogan's place in SIGNS, a border, the two lines in heavy type), on a plane
+	* 1.06 x .53 m lifted .21 m so its lower edge is at the hands, with a plain cardboard back; held
+	* between the wrists, .043 m in front of them.
+	*/
+	var FAN_CARD = Object.freeze({
+		canvas: Object.freeze([512, 256]),
+		paper: Object.freeze([
+			"#ffe065",
+			"#fc9882",
+			"#80e2d1",
+			"#fff1d7"
+		]),
+		ink: "#191c2c",
+		line: 7,
+		border: Object.freeze([
+			12,
+			12,
+			488,
+			232
+		]),
+		font: Object.freeze({
+			weight: 900,
+			px: 98,
+			family: "sans-serif"
+		}),
+		centre: 256,
+		baseline: 111,
+		leading: 106,
+		maxWidth: 451,
+		size: Object.freeze([1.06, .53]),
+		lift: .21,
+		back: "#b89564",
+		ahead: .043
+	});
+	/**
+	* The parts Figures.person draws, as the kit's FanFigure numbers them (figures.js `this.m`, its
+	* shapes in the scene's fans file).
+	*/
+	var FAN_PARTS = Object.freeze([
+		"torso",
+		"hips",
+		"skirt",
+		"head",
+		"hair0",
+		"hair1",
+		"hair2",
+		"limb",
+		"ball",
+		"shoe",
+		"skate"
+	]);
+	/**
+	* fansPacked(): for each fan drawn, the nearest first, a row of FAN_ROW numbers: FAN_HEAD, the
+	* numbers of its body that person reads (FAN_BODY: bodyDims's), then its joints as solvePose gives
+	* them (FAN_JOINTS: P, the pelvis's, chest's and head's turns as nine numbers each, row by row, and
+	* the other joints' places, in the fan's own frame). `card` is the slogan's place in SIGNS when this
+	* fan holds the card (-1 otherwise), then where its centre is and how it turns (holdCard's YXZ
+	* angles: yaw about the vertical, then roll); `y` is where the fan stands (the view's wy).
+	*/
+	var FAN_HEAD = Object.freeze([
+		"fan",
+		"x",
+		"y",
+		"z",
+		"heading",
+		"card",
+		"cardX",
+		"cardY",
+		"cardZ",
+		"cardYaw",
+		"cardRoll",
+		"distance"
+	]);
+	var FAN_BODY = Object.freeze([
+		"H",
+		"girth",
+		"torso",
+		"headR",
+		"ankleY",
+		"footLen"
+	]);
+	var FAN_JOINTS = Object.freeze([
+		["P", 3],
+		["Rp", 9],
+		["Rc", 9],
+		["Rh", 9],
+		...[
+			"hipL",
+			"hipR",
+			"neck",
+			"shL",
+			"shR",
+			"head",
+			"elL",
+			"elR",
+			"wrL",
+			"wrR",
+			"knL",
+			"knR",
+			"anL",
+			"anR",
+			"toL",
+			"toR"
+		].map((k) => [k, 3])
+	]);
+	var FAN_ROW = FAN_HEAD.length + FAN_BODY.length + FAN_JOINTS.reduce((n, [, k]) => n + k, 0);
+	/**
+	* fanBodiesPacked(): for each fan of the last drawing (packed) that the view gives a skinned body
+	* (near-bodies.js choose: of those within the view's `skinned` metres, the nearest first, as many
+	* as its `bodies`; every outfit is loaded here), a row of FAN_BODY_ROW numbers: the fan (its
+	* slot), its body (the near bodies record's place of the file fanOutfit picks; -1 for one the
+	* record lacks), solvePose's `mouth`, and FAN_BODY_FLAGS.
+	*/
+	var FAN_BODY_ROW = Object.freeze([
+		"fan",
+		"body",
+		"mouth",
+		"flags"
+	]);
+	/**
+	* A skinned fan's switches, as bits: upright (near-bodies.js pose: `(e.m.role === 'dancer' ||
+	* e.m.role === 'visitor') && !e.pose.ground`, its shoes turned with the step), pointL and pointR
+	* (the pose's toes pointed: that shoe aimed at its toe), ground (the pose is down: no standing on
+	* the ground) and print (the look is a print, which the headset does not fit to a body: drawn as
+	* the figure).
+	*/
+	var FAN_BODY_FLAGS = Object.freeze({
+		upright: 1,
+		pointL: 2,
+		pointR: 4,
+		ground: 8,
+		print: 16
+	});
+	/** fans-view.js member's role (`const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';`). */
+	var fanRole = (f) => [
+		"airGuitar",
+		"raiseRoof",
+		"robot"
+	].includes(f.action) ? "dancer" : "visitor";
+	/**
+	* The crowd file a fan's skinned body wears: near-bodies.js outfitOf (`CROWD_FILES[(m.seed >>> 3) %
+	* CROWD_FILES.length]`) of the seed fans-view.js member deals (`const seed = f.seed + 8 *
+	* (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);`).
+	*/
+	function fanOutfit(f) {
+		return CROWD_FILES[(f.seed + 8 * (characterFor$1(f.slot) - (f.seed >>> 3) % CROWD_FILES.length) >>> 3) % CROWD_FILES.length];
+	}
+	/** The record (or its JSON text) back as the game's cast: planFans's fans with their slot and look. */
+	function restoreFans(given) {
+		let record = given;
+		if (typeof record === "string") try {
+			record = JSON.parse(record);
+		} catch {
+			record = null;
+		}
+		if (!record || record.format !== "fog-city-vision-fans" || record.formatVersion !== 1 || !Array.isArray(record.fans)) return null;
+		const col = Object.fromEntries((record.columns ?? FAN_COLUMNS).map((k, i) => [k, i]));
+		const palette = (record.colours ?? []).map((c) => Object.freeze([
+			c[0],
+			c[1],
+			c[2]
+		]));
+		return {
+			fans: record.fans.map((row, slot) => {
+				const at = (k) => row[col[k]];
+				const flags = at("flags") | 0;
+				const look = {
+					...Object.fromEntries(FAN_LOOK.map((k) => [k, palette[at(k)]])),
+					style: at("style"),
+					skirt: Boolean(flags & FAN_FLAGS.skirt),
+					shorts: Boolean(flags & FAN_FLAGS.shorts),
+					shortSleeve: Boolean(flags & FAN_FLAGS.shortSleeve),
+					skates: Boolean(flags & FAN_FLAGS.skates),
+					print: flags & FAN_FLAGS.print ? true : null
+				};
+				return {
+					x: at("x"),
+					y: at("y"),
+					z: at("z"),
+					s: at("s"),
+					heading: at("heading"),
+					side: at("side"),
+					seed: at("seed"),
+					action: FAN_ACTIONS[at("action")],
+					sign: at("sign") >= 0 ? SIGNS[at("sign")] : null,
+					slot,
+					height: at("height"),
+					build: at("build"),
+					look,
+					d: null
+				};
+			}),
+			palette,
+			signs: record.signs ?? SIGNS
+		};
+	}
+	/**
+	* fans-view.js holdCard (FANS_VIEW_LINES holds it): the card's lower edge follows both wrists,
+	* including the tilt when one arm dips. `e`: where the fan stands (wx, wy, wz) and faces (wh).
+	* Returns the card's place and its YXZ turn ([0, yaw, roll]: the view sets x to 0).
+	*/
+	function holdCard(e, { wrL: l, wrR: r }) {
+		const x = (l[0] + r[0]) / 2, z = (l[2] + r[2]) / 2 - FAN_CARD.ahead;
+		const c = Math.cos(e.wh), s = Math.sin(e.wh);
+		const position = [
+			e.wx + c * x - s * z,
+			e.wy + (l[1] + r[1]) / 2,
+			e.wz + s * x + c * z
+		];
+		const dx = r[0] - l[0], dz = r[2] - l[2];
+		return {
+			position,
+			yaw: Math.PI - e.wh - Math.atan2(dz, dx),
+			roll: Math.atan2(l[1] - r[1], Math.hypot(dx, dz))
+		};
+	}
+	/**
+	* The fans of a restored record, as createFans keeps them: their clock (it runs only while they
+	* cheer), the furniture that hides those standing where it is (the game's furnitureBlocksFans over
+	* the street furniture the app draws), and each tick's drawing. `light`: the view's light setting.
+	* `bodyOf(file)`: a crowd file's place among the near bodies (-1 for one it lacks), or null for
+	* no skinned bodies (every fan a figure).
+	*/
+	/** The side of the square cells the stand keeps the cast in, metres. */
+	var CELL_M = 32;
+	function createFanStand(restored, { light = false, bodyOf = null } = {}) {
+		const { fans, palette } = restored;
+		const view = light ? FAN_VIEW.light : FAN_VIEW.full;
+		const out = new Float64Array(view.budget * FAN_ROW);
+		const bodiesOut = new Float64Array(view.bodies * FAN_BODY_ROW.length);
+		let bodyCount = 0;
+		let time = 0, ticks = 0, occupied = null;
+		const stats = {
+			total: fans.length,
+			budget: view.budget,
+			drawn: 0,
+			signs: 0,
+			posed: 0,
+			bodies: 0
+		};
+		const cells = /* @__PURE__ */ new Map(), key = (i, j) => i * 65536 + j;
+		for (const f of fans) {
+			const k = key(Math.floor(f.x / CELL_M), Math.floor(f.z / CELL_M));
+			if (!cells.has(k)) cells.set(k, []);
+			cells.get(k).push(f);
+		}
+		/**
+		* createFans frame's choice: those within reach of the eye, not where furniture stands, the
+		* nearest first, as many as the budget. (The view's sort keeps the cast's order between fans at
+		* the same distance; so does the slot here.)
+		*/
+		function visibleFrom(eye) {
+			const { reach } = view, visible = [];
+			for (let i = Math.floor((eye.x - reach) / CELL_M); i <= Math.floor((eye.x + reach) / CELL_M); i++) for (let j = Math.floor((eye.z - reach) / CELL_M); j <= Math.floor((eye.z + reach) / CELL_M); j++) for (const f of cells.get(key(i, j)) ?? []) {
+				if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;
+				const distance = Math.hypot(f.x - eye.x, f.y + FAN_VIEW.centre - eye.y, f.z - eye.z);
+				if (distance > reach || occupied?.(f.x, f.z)) continue;
+				f.distance = distance;
+				visible.push(f);
+			}
+			visible.sort((a, b) => a.distance - b.distance || a.slot - b.slot);
+			if (visible.length > view.budget) visible.length = view.budget;
+			return visible;
+		}
+		/**
+		* A fan posed as createFans frame poses the fans it draws (fanPose and solvePose at the view's
+		* clock, turned to the viewer), into its own row; the card as holdCard holds it.
+		*/
+		function pose(f, viewer, joints) {
+			f.d ??= bodyDims({
+				height: f.height,
+				build: f.build
+			});
+			f.pose = fanPose(f, f.d, time, viewer);
+			f.wx = f.x;
+			f.wz = f.z;
+			f.wh = f.heading;
+			f.wy = f.y;
+			const j = solvePose(f.d, f.pose);
+			joints?.(f, j);
+			const upright = (fanRole(f) === "dancer" || fanRole(f) === "visitor") && !f.pose.ground;
+			f.mouth = j.mouth;
+			f.bodyFlags = (upright ? FAN_BODY_FLAGS.upright : 0) | (f.pose.pointL ? FAN_BODY_FLAGS.pointL : 0) | (f.pose.pointR ? FAN_BODY_FLAGS.pointR : 0) | (f.pose.ground ? FAN_BODY_FLAGS.ground : 0) | (f.look.print ? FAN_BODY_FLAGS.print : 0);
+			const row = f.row ??= new Float64Array(FAN_ROW);
+			let n = 0;
+			row[n++] = f.slot;
+			row[n++] = f.x;
+			row[n++] = f.wy;
+			row[n++] = f.z;
+			row[n++] = f.heading;
+			if (f.sign) {
+				const card = holdCard(f, j);
+				row[n++] = SIGNS.indexOf(f.sign);
+				row[n++] = card.position[0];
+				row[n++] = card.position[1];
+				row[n++] = card.position[2];
+				row[n++] = card.yaw;
+				row[n++] = card.roll;
+			} else for (let i = 0; i < 6; i++) row[n++] = i ? 0 : -1;
+			n++;
+			for (const k of FAN_BODY) row[n++] = f.d[k];
+			for (const [k, size] of FAN_JOINTS) for (let i = 0; i < size; i++) row[n++] = j[k][i];
+			f.posedAt = ticks;
+		}
+		return {
+			fans,
+			view,
+			stats,
+			palette,
+			signs: restored.signs,
+			/** The street furniture drawn round the course ({ kind, x, z } each; none: no spot is taken). */
+			occupy(items) {
+				occupied = Array.isArray(items) && items.length ? furnitureBlocksFans(items) : null;
+			},
+			/** The clock, which createFans runs while the fans cheer, a tick at a time. */
+			tick(dt) {
+				time += dt;
+				ticks++;
+			},
+			time: () => time,
+			/**
+			* This tick's drawing (FAN_ROW numbers a fan), round `viewer` (the car: fanPose turns heads to
+			* it) seen from `eye` ({ x, y, z }, the viewer's own place lifted to the sphere's height by
+			* default). The game poses every fan it draws each frame; here half are posed on one tick and
+			* half on the next (by their place in the cast; one just come into view at once), so each is at
+			* most a tick behind the game's pose of it, which is out of sight at the headset's 90 Hz.
+			* `every`: pose each fan drawn every tick (the game's own way, for tests). `joints(f, joints)`,
+			* when given, is handed each fan's solved joints as it is posed (for tests).
+			*/
+			packed(viewer, eye = {
+				x: viewer.x,
+				y: (viewer.y ?? 0) + FAN_VIEW.centre,
+				z: viewer.z
+			}, { every = false, joints = null } = {}) {
+				const visible = visibleFrom(eye);
+				const holder = /* @__PURE__ */ new Map();
+				let n = 0;
+				stats.posed = 0;
+				for (const f of visible) {
+					if (every || f.posedAt === void 0 || f.posedAt < ticks - 1 || (f.slot & 1) === (ticks & 1)) {
+						pose(f, viewer, joints);
+						stats.posed++;
+					}
+					out.set(f.row, n);
+					out[n + 11] = f.distance;
+					if (f.sign) {
+						if (holder.has(f.sign)) out[holder.get(f.sign) + 5] = -1;
+						holder.set(f.sign, n);
+					}
+					n += FAN_ROW;
+				}
+				stats.drawn = visible.length;
+				stats.signs = holder.size;
+				bodyCount = 0;
+				if (bodyOf) for (const f of visible.filter((f) => f.distance < view.skinned)) {
+					if (bodyCount >= view.bodies) break;
+					const at = bodyCount++ * FAN_BODY_ROW.length;
+					bodiesOut[at] = f.slot;
+					bodiesOut[at + 1] = bodyOf(fanOutfit(f)) ?? -1;
+					bodiesOut[at + 2] = f.mouth;
+					bodiesOut[at + 3] = f.bodyFlags;
+				}
+				stats.bodies = bodyCount;
+				return out.slice(0, n);
+			},
+			/** The skinned bodies of the last drawing (packed): FAN_BODY_ROW numbers each, in the drawing's order. */
+			bodies: () => bodiesOut.slice(0, bodyCount * FAN_BODY_ROW.length)
+		};
+	}
+	//#endregion
+	//#region visionos/core/crowd-bodies.mjs
+	/** near-crowd.js: `export const CROWD_NEAR_MAX = 14, FAR_BODIES = 8, CROWD_NEAR_M = 45;`; near-bodies.js: `export const CLOSE_M = 12;` */
+	var CROWD_BODIES = Object.freeze({
+		max: 14,
+		far: 8,
+		reach: 45,
+		close: 12,
+		firstId: 1e7
+	});
+	var CROWD_NEAR_MAX = CROWD_BODIES.max;
+	var FAR_BODIES = CROWD_BODIES.far;
+	var CROWD_NEAR_M = CROWD_BODIES.reach;
+	var CLOSE_M = CROWD_BODIES.close;
+	var CROWD_BODY_ROW = Object.freeze([
+		"group",
+		"member",
+		"body",
+		"x",
+		"y",
+		"z",
+		"heading",
+		"H",
+		"mouth",
+		"flags"
+	]).length + FAN_JOINTS.reduce((n, [, k]) => n + k, 0);
+	/** near-bodies.js outfitOf, word for word: the crowd file a member's body wears. */
+	var outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+	/** near-crowd.js nearestInView, word for word: the nearest people the camera can see, nearest first (those beside the player always count). */
+	function nearestInView(entries, eye, dir, reach = CROWD_NEAR_M) {
+		const l = Math.hypot(dir.x, dir.z);
+		const seen = (e) => {
+			if (e.dist < 5 || l < .3) return true;
+			const dx = e.wx - eye.x, dz = e.wz - eye.z;
+			return (dx * dir.x + dz * dir.z) / l > .5 * Math.hypot(dx, dz);
+		};
+		return entries.filter((e) => e.dist < reach && seen(e)).sort((a, b) => a.dist - b.dist).filter((e, i) => e.dist < CLOSE_M || i < FAR_BODIES);
+	}
+	/** No direction: everybody round the eye is seen (nearestInView's `l < 0.3`). */
+	var ROUND = Object.freeze({
+		x: 0,
+		z: 0
+	});
+	/** The switches near-bodies.js pose reads of an entry (FAN_BODY_FLAGS), and whether its look is a print. */
+	function bodyFlags(e) {
+		const F = FAN_BODY_FLAGS, p = e.pose ?? {};
+		return ((e.m.role === "dancer" || e.m.role === "visitor") && !p.ground ? F.upright : 0) | (p.pointL ? F.pointL : 0) | (p.pointR ? F.pointR : 0) | (p.ground ? F.ground : 0) | (e.m.look?.print ? F.print : 0);
+	}
+	/** One crowd's bodies. `group`: its park group's id. */
+	function createCrowdBodies({ group }) {
+		let list = [], out = /* @__PURE__ */ new Float64Array(0), files = [], count = 0;
+		const flat = Float64Array.of();
+		return {
+			/** A new frame: nobody added yet. */
+			begin() {
+				list = [];
+			},
+			/** Somebody drawn this frame (after their figure: their joints are `e.m.drawn.j`), `member` their place in the cast. */
+			add(e, member) {
+				if (e.m.drawn) list.push({
+					e,
+					member
+				});
+			},
+			/** Chooses this frame's bodies round `eye` ({ x, y, z }: the entries' `dist` is from it). */
+			end(eye) {
+				const byEntry = new Map(list.map((a) => [a.e, a]));
+				const chosen = nearestInView(list.map((a) => a.e), eye, ROUND, CROWD_NEAR_M).slice(0, CROWD_NEAR_MAX);
+				if (out.length < chosen.length * CROWD_BODY_ROW) out = new Float64Array(CROWD_NEAR_MAX * CROWD_BODY_ROW);
+				count = 0;
+				for (const e of chosen) {
+					const { member } = byEntry.get(e), j = e.m.drawn.j;
+					let n = count * CROWD_BODY_ROW;
+					files[count] = outfitOf(e.m);
+					out[n++] = group;
+					out[n++] = member;
+					out[n++] = -1;
+					out[n++] = e.wx;
+					out[n++] = e.wy;
+					out[n++] = e.wz;
+					out[n++] = e.wh;
+					out[n++] = e.m.d.H;
+					out[n++] = j.mouth ?? 0;
+					out[n++] = bodyFlags(e);
+					for (const [k, size] of FAN_JOINTS) for (let i = 0; i < size; i++) out[n++] = j[k][i];
+					count++;
+				}
+				list = [];
+			},
+			/** Nobody is drawn now: no bodies. */
+			clear() {
+				list = [];
+				count = 0;
+			},
+			/** How many are in bodies now. */
+			count: () => count,
+			/**
+			* The chosen people, CROWD_BODY_ROW numbers each, nearest first: `bodyOf(file)` the scene's near
+			* body of a crowd file (-1 where it has none; the drive core's near record may come after the crowd).
+			*/
+			rows(bodyOf = () => -1) {
+				if (!count) return flat;
+				const rows = out.slice(0, count * CROWD_BODY_ROW);
+				for (let k = 0; k < count; k++) rows[k * CROWD_BODY_ROW + 2] = bodyOf(files[k]);
+				return rows;
+			},
+			/** The files their bodies are, nearest first: for tests. */
+			files: () => files.slice(0, count)
+		};
+	}
+	//#endregion
 	//#region visionos/core/jefferson-crowd.mjs
 	/** crowd.js: `export const LIVE_M = 230; const LIFT = .02;`; near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
 	var JEFFERSON_CROWD = Object.freeze({
@@ -137232,6 +137981,7 @@ var FogCityDriveCore = (function(exports) {
 			ids,
 			floorAt
 		});
+		const bodies = createCrowdBodies({ group: JEFFERSON_CROWD.group });
 		let plan, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
 		function start() {
 			plan = crowdPlan().map((p, slot) => {
@@ -137248,6 +137998,7 @@ var FogCityDriveCore = (function(exports) {
 				};
 			});
 			meeting.begin();
+			bodies.clear();
 			drawnParts = plan.map(() => null);
 			posedAt = plan.map(() => 0);
 			live = false;
@@ -137318,7 +138069,12 @@ var FogCityDriveCore = (function(exports) {
 			meeting.begin();
 			for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
 			const entries = here.map((e) => meeting.meet(e, 0));
-			for (const e of entries) parts[e.i] = drawFigure(recorder, e);
+			bodies.begin();
+			for (const e of entries) {
+				parts[e.i] = drawFigure(recorder, e);
+				bodies.add(e, e.i);
+			}
+			bodies.end(eye);
 			for (let i = 0; i < plan.length; i++) if (plan[i].m.person && !(shown[i] && parts[i] && here.includes(plan[i].entry))) plan[i].m.person.fall = null;
 			drawnParts = parts;
 			drawn = shown.filter(Boolean).length;
@@ -137356,7 +138112,11 @@ var FogCityDriveCore = (function(exports) {
 				return live ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out;
 			},
 			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P] each, by plan index (null: not drawn): for tests. */
-			parts: () => drawnParts
+			parts: () => drawnParts,
+			/** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+			bodies: (bodyOf) => bodies.rows(bodyOf),
+			/** The files of those bodies, nearest first: for tests. */
+			bodyFiles: () => bodies.files()
 		};
 	}
 	//#endregion
@@ -137617,7 +138377,7 @@ var FogCityDriveCore = (function(exports) {
 		const recorder = partRecorder(), meeting = createCrowdMeeting({
 			ids,
 			floorAt
-		});
+		}), bodies = createCrowdBodies({ group: AQUATIC_LIFE.group });
 		const { centre, radius, site } = AQUATIC_LIFE;
 		const cast = lifeSpots().map((p, slot) => {
 			const m = crowdMember(p.seed, {
@@ -137674,6 +138434,7 @@ var FogCityDriveCore = (function(exports) {
 			here = here && detail;
 			if (here) {
 				meeting.begin();
+				bodies.begin();
 				const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
 				for (let i = 0; i < entries.length; i++) {
 					const e = entries[i];
@@ -137684,11 +138445,15 @@ var FogCityDriveCore = (function(exports) {
 						continue;
 					}
 					posedAt[i] = frame;
-					parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+					const met = meeting.meet(e, 0);
+					parts[i] = drawFigure(recorder, met);
+					bodies.add(met, i);
 				}
+				bodies.end(eye);
 				drawnParts = parts;
 			} else if (close) {
 				meeting.rest();
+				bodies.clear();
 				drawnParts = people(seconds).map((e) => drawFigure(recorder, e));
 			}
 			close = here;
@@ -137718,7 +138483,11 @@ var FogCityDriveCore = (function(exports) {
 			/** This frame's parts, as core/park-life.mjs packed() writes a group's. */
 			packed: (out = [], from = 0) => shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out,
 			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each, in the cast's order: for tests. */
-			parts: () => drawnParts
+			parts: () => drawnParts,
+			/** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+			bodies: (bodyOf) => bodies.rows(bodyOf),
+			/** The files of those bodies, nearest first: for tests. */
+			bodyFiles: () => bodies.files()
 		};
 	}
 	//#endregion
@@ -138133,7 +138902,7 @@ var FogCityDriveCore = (function(exports) {
 		const recorder = partRecorder(), meeting = createCrowdMeeting({
 			ids,
 			floorAt
-		});
+		}), bodies = createCrowdBodies({ group: group.id });
 		const radius = 110;
 		const cast = spots.map((p, slot) => {
 			const m = crowdMember(p.seed, {
@@ -138181,6 +138950,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			if (here) {
 				meeting.begin();
+				bodies.begin();
 				const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
 				for (let i = 0; i < entries.length; i++) {
 					const e = entries[i];
@@ -138191,11 +138961,15 @@ var FogCityDriveCore = (function(exports) {
 						continue;
 					}
 					posedAt[i] = frame;
-					parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+					const met = meeting.meet(e, 0);
+					parts[i] = drawFigure(recorder, met);
+					bodies.add(met, i);
 				}
+				bodies.end(eye);
 				drawnParts = parts;
 			} else if (close) {
 				meeting.rest();
+				bodies.clear();
 				drawnParts = standInM > 0 ? people(seconds).map((e) => drawFigure(recorder, e)) : cast.map(() => null);
 			}
 			close = here;
@@ -138226,7 +139000,11 @@ var FogCityDriveCore = (function(exports) {
 			/** This frame's parts, as core/park-life.mjs packed() writes a group's. */
 			packed: (out = [], from = 0) => shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out,
 			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each (null for one not drawn): for tests. */
-			parts: () => drawnParts
+			parts: () => drawnParts,
+			/** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+			bodies: (bodyOf) => bodies.rows(bodyOf),
+			/** The files of those bodies, nearest first: for tests. */
+			bodyFiles: () => bodies.files()
 		};
 	}
 	//#endregion
@@ -145327,115 +146105,6 @@ var FogCityDriveCore = (function(exports) {
 	/** An exact short length: "82 ft". */
 	var feetText = (m) => feet(m) + " ft";
 	//#endregion
-	//#region waterfront/race/pickups.mjs
-	var PICKUPS = Object.freeze({
-		radius: 2.2,
-		types: Object.freeze({
-			boost: Object.freeze({
-				units: 25,
-				respawn: 480,
-				colour: "#5ad1ff"
-			}),
-			gold: Object.freeze({
-				units: 100,
-				respawn: 1200,
-				colour: "#ffcf3a"
-			})
-		}),
-		rows: Object.freeze([
-			420,
-			800,
-			1240,
-			1730,
-			2097,
-			2427,
-			2737,
-			3027,
-			3497,
-			3877,
-			4277,
-			4577,
-			4977,
-			5377,
-			5777
-		]),
-		offsets: Object.freeze([
-			-3.2,
-			0,
-			3.2
-		]),
-		gold: Object.freeze([
-			1580,
-			3288,
-			4807
-		]),
-		kerb: 1.2,
-		crosswalk: 6,
-		cell: .6,
-		goldReach: 5.5,
-		slide: 45
-	});
-	function createPickups(cells) {
-		return {
-			cells,
-			ready: cells.map(() => 0),
-			taken: {
-				player: 0,
-				dax: 0
-			},
-			gold: {
-				player: 0,
-				dax: 0
-			}
-		};
-	}
-	/**
-	* One tick. `cars`: [{ who, x, z }] in priority order (the player first). Returns { pickups, taken }
-	* where taken is [{ id, type, who, units, x, z }].
-	*/
-	function stepPickups(p, cars, tick) {
-		let ready = p.ready, counts = p.taken, golds = p.gold;
-		const taken = [];
-		const r2 = PICKUPS.radius * PICKUPS.radius;
-		for (const car of cars) {
-			if (!car) continue;
-			for (let i = 0; i < p.cells.length; i++) {
-				const c = p.cells[i];
-				if (ready[i] > tick) continue;
-				const dx = c.x - car.x, dz = c.z - car.z;
-				if (dx * dx + dz * dz > r2) continue;
-				if (ready === p.ready) ready = p.ready.slice();
-				const type = PICKUPS.types[c.type];
-				ready[i] = tick + type.respawn;
-				counts = {
-					...counts,
-					[car.who]: (counts[car.who] ?? 0) + 1
-				};
-				if (c.type === "gold") golds = {
-					...golds,
-					[car.who]: (golds[car.who] ?? 0) + 1
-				};
-				taken.push({
-					id: c.id,
-					type: c.type,
-					who: car.who,
-					units: type.units,
-					x: c.x,
-					z: c.z
-				});
-			}
-		}
-		return {
-			pickups: ready === p.ready && counts === p.taken ? p : {
-				...p,
-				ready,
-				taken: counts,
-				gold: golds
-			},
-			taken
-		};
-	}
-	//#endregion
 	//#region waterfront/race/hills.mjs
 	var HILLS_GRADE = Object.freeze({
 		kerb: 5,
@@ -147888,536 +148557,6 @@ var FogCityDriveCore = (function(exports) {
 					chars: current.run.data.length
 				}
 			} : null
-		};
-	}
-	//#endregion
-	//#region waterfront/race/fans.mjs
-	function furnitureBlocksFans(items) {
-		const grid = /* @__PURE__ */ new Map();
-		for (const { kind, x, z } of items) {
-			const [width, , depth] = FURNITURE_KINDS[kind].size;
-			const r = Math.hypot(width, depth) / 2 + .48;
-			insertCurbCell(grid, [
-				x - r,
-				z - r,
-				x + r,
-				z + r
-			], {
-				x,
-				z,
-				r
-			});
-		}
-		return (x, z) => grid.get(curbCellKey(x, z))?.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r ** 2) ?? false;
-	}
-	var SIGNS = [
-		"BEAT THE\nFERRY!",
-		"HONK FOR\nSOURDOUGH",
-		"GO FOG\nOR GO HOME",
-		"KARL IS\nWATCHING",
-		"I PAID $9\nFOR TOAST",
-		"MY OTHER\nCAR IS MUNI",
-		"FERRY\nFAST!",
-		"LET KARL\nCOOK",
-		"FEAR THE\nSEA LIONS",
-		"CLAM DOWN\nAND DRIVE",
-		"BRAKE FOR\nCRABS",
-		"ALCATRAZ\nOR BUST",
-		"WHAT\nHILL?",
-		"I WALKED\nUP THAT",
-		"IN FOG\nWE TRUST",
-		"NO MORE\nHILLS!"
-	];
-	SIGNS.filter((text) => !/FERRY|SEA LIONS|CLAM|ALCATRAZ/.test(text));
-	function fanPose(f, d, time, car) {
-		const dx = car.x - f.x, dz = car.z - f.z;
-		const turn = Math.atan2(dx, -dz) - f.heading;
-		const energy = smooth$5((51 - Math.hypot(dx, dz)) / 37);
-		const look = clamp$10(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.12, 1.12) * energy;
-		const t = time * (.81 + .37 * rand$1(f.seed, 8)) + 17 * rand$1(f.seed, 9);
-		const beat = Math.sin(t * 8), sway = Math.sin(t * 2.3);
-		const base = stand(d, {
-			hipY: d.hipY * (.98 - .014 * beat * energy),
-			cLean: .045 * sway,
-			hNod: .04 * beat
-		});
-		let pose;
-		switch (f.action) {
-			case "sign":
-				pose = {
-					...base,
-					handL: side$1(-1, .095, .48 + .045 * sway, -.19),
-					handR: side$1(1, .095, .48 - .045 * sway, -.19)
-				};
-				break;
-			case "clap": {
-				const gap = .075 * (1 + beat);
-				pose = {
-					...base,
-					handL: side$1(-1, gap - d.shoulderHalf + .041, -.14, -.37),
-					handR: side$1(1, gap - d.shoulderHalf + .041, -.14, -.37)
-				};
-				break;
-			}
-			case "wave":
-				pose = wave(d, t * .74, base, f.seed % 2 ? 1 : -1);
-				break;
-			default: pose = dance(d, f.action === "cheer" ? "armsUp" : f.action, t * 1.93);
-		}
-		pose.hTurn = (pose.hTurn ?? 0) * (1 - energy) + look * .71;
-		pose.cTurn = (pose.cTurn ?? 0) + look * .29;
-		if (f.action === "cheer") pose.mouth = .3 + energy * .6;
-		return pose;
-	}
-	/** planFans's actions, in the order the record numbers them. */
-	var FAN_ACTIONS = Object.freeze([
-		"wave",
-		"cheer",
-		"clap",
-		"airGuitar",
-		"point",
-		"raiseRoof",
-		"sign"
-	]);
-	/** The colours of a look (figures.js lookFor) the record keeps for each fan, as places in its palette. */
-	var FAN_LOOK = Object.freeze([
-		"skin",
-		"hair",
-		"torso",
-		"sleeve",
-		"pants",
-		"shoes"
-	]);
-	/** The look's switches, as bits of a fan's `flags` (print: the look comes from a print, near-bodies.js parkPrint). */
-	var FAN_FLAGS = Object.freeze({
-		skirt: 1,
-		shorts: 2,
-		shortSleeve: 4,
-		skates: 8,
-		print: 16
-	});
-	/** A fan's numbers in the record, in order. */
-	var FAN_COLUMNS = Object.freeze([
-		"x",
-		"y",
-		"z",
-		"s",
-		"heading",
-		"side",
-		"seed",
-		"action",
-		"sign",
-		"height",
-		"build",
-		"style",
-		"flags",
-		...FAN_LOOK
-	]);
-	/**
-	* fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
-	* reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
-	* it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), the skinned bodies'
-	* distance (`visible.filter(f => f.distance < (light ? 25 : 32))`) and how many there are at most
-	* (`createNearBodies(root, light ? 4 : 14, { shoeContact: true })`).
-	*/
-	var FAN_VIEW = Object.freeze({
-		full: Object.freeze({
-			budget: 60,
-			reach: 132,
-			skinned: 32,
-			bodies: 14
-		}),
-		light: Object.freeze({
-			budget: 32,
-			reach: 83,
-			skinned: 25,
-			bodies: 4
-		}),
-		centre: 1.25
-	});
-	/**
-	* race/index.js drawFans: the fans cheer in the race's phases (ACTIVE) on the opening course, and
-	* after a paid finish while the viewer is within finishM of the line (`atFinish`).
-	*/
-	var FAN_CHEER = Object.freeze({
-		phases: Object.freeze([
-			"grid",
-			"countdown",
-			"racing",
-			"banner",
-			"result"
-		]),
-		finishM: 172
-	});
-	/**
-	* fans-view.js makeCard and holdCard: a card for each slogan, drawn on a 512 x 256 canvas (its
-	* paper by the slogan's place in SIGNS, a border, the two lines in heavy type), on a plane
-	* 1.06 x .53 m lifted .21 m so its lower edge is at the hands, with a plain cardboard back; held
-	* between the wrists, .043 m in front of them.
-	*/
-	var FAN_CARD = Object.freeze({
-		canvas: Object.freeze([512, 256]),
-		paper: Object.freeze([
-			"#ffe065",
-			"#fc9882",
-			"#80e2d1",
-			"#fff1d7"
-		]),
-		ink: "#191c2c",
-		line: 7,
-		border: Object.freeze([
-			12,
-			12,
-			488,
-			232
-		]),
-		font: Object.freeze({
-			weight: 900,
-			px: 98,
-			family: "sans-serif"
-		}),
-		centre: 256,
-		baseline: 111,
-		leading: 106,
-		maxWidth: 451,
-		size: Object.freeze([1.06, .53]),
-		lift: .21,
-		back: "#b89564",
-		ahead: .043
-	});
-	/**
-	* The parts Figures.person draws, as the kit's FanFigure numbers them (figures.js `this.m`, its
-	* shapes in the scene's fans file).
-	*/
-	var FAN_PARTS = Object.freeze([
-		"torso",
-		"hips",
-		"skirt",
-		"head",
-		"hair0",
-		"hair1",
-		"hair2",
-		"limb",
-		"ball",
-		"shoe",
-		"skate"
-	]);
-	/**
-	* fansPacked(): for each fan drawn, the nearest first, a row of FAN_ROW numbers: FAN_HEAD, the
-	* numbers of its body that person reads (FAN_BODY: bodyDims's), then its joints as solvePose gives
-	* them (FAN_JOINTS: P, the pelvis's, chest's and head's turns as nine numbers each, row by row, and
-	* the other joints' places, in the fan's own frame). `card` is the slogan's place in SIGNS when this
-	* fan holds the card (-1 otherwise), then where its centre is and how it turns (holdCard's YXZ
-	* angles: yaw about the vertical, then roll); `y` is where the fan stands (the view's wy).
-	*/
-	var FAN_HEAD = Object.freeze([
-		"fan",
-		"x",
-		"y",
-		"z",
-		"heading",
-		"card",
-		"cardX",
-		"cardY",
-		"cardZ",
-		"cardYaw",
-		"cardRoll",
-		"distance"
-	]);
-	var FAN_BODY = Object.freeze([
-		"H",
-		"girth",
-		"torso",
-		"headR",
-		"ankleY",
-		"footLen"
-	]);
-	var FAN_JOINTS = Object.freeze([
-		["P", 3],
-		["Rp", 9],
-		["Rc", 9],
-		["Rh", 9],
-		...[
-			"hipL",
-			"hipR",
-			"neck",
-			"shL",
-			"shR",
-			"head",
-			"elL",
-			"elR",
-			"wrL",
-			"wrR",
-			"knL",
-			"knR",
-			"anL",
-			"anR",
-			"toL",
-			"toR"
-		].map((k) => [k, 3])
-	]);
-	var FAN_ROW = FAN_HEAD.length + FAN_BODY.length + FAN_JOINTS.reduce((n, [, k]) => n + k, 0);
-	/**
-	* fanBodiesPacked(): for each fan of the last drawing (packed) that the view gives a skinned body
-	* (near-bodies.js choose: of those within the view's `skinned` metres, the nearest first, as many
-	* as its `bodies`; every outfit is loaded here), a row of FAN_BODY_ROW numbers: the fan (its
-	* slot), its body (the near bodies record's place of the file fanOutfit picks; -1 for one the
-	* record lacks), solvePose's `mouth`, and FAN_BODY_FLAGS.
-	*/
-	var FAN_BODY_ROW = Object.freeze([
-		"fan",
-		"body",
-		"mouth",
-		"flags"
-	]);
-	/**
-	* A skinned fan's switches, as bits: upright (near-bodies.js pose: `(e.m.role === 'dancer' ||
-	* e.m.role === 'visitor') && !e.pose.ground`, its shoes turned with the step), pointL and pointR
-	* (the pose's toes pointed: that shoe aimed at its toe), ground (the pose is down: no standing on
-	* the ground) and print (the look is a print, which the headset does not fit to a body: drawn as
-	* the figure).
-	*/
-	var FAN_BODY_FLAGS = Object.freeze({
-		upright: 1,
-		pointL: 2,
-		pointR: 4,
-		ground: 8,
-		print: 16
-	});
-	/** fans-view.js member's role (`const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';`). */
-	var fanRole = (f) => [
-		"airGuitar",
-		"raiseRoof",
-		"robot"
-	].includes(f.action) ? "dancer" : "visitor";
-	/**
-	* The crowd file a fan's skinned body wears: near-bodies.js outfitOf (`CROWD_FILES[(m.seed >>> 3) %
-	* CROWD_FILES.length]`) of the seed fans-view.js member deals (`const seed = f.seed + 8 *
-	* (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);`).
-	*/
-	function fanOutfit(f) {
-		return CROWD_FILES[(f.seed + 8 * (characterFor$1(f.slot) - (f.seed >>> 3) % CROWD_FILES.length) >>> 3) % CROWD_FILES.length];
-	}
-	/** The record (or its JSON text) back as the game's cast: planFans's fans with their slot and look. */
-	function restoreFans(given) {
-		let record = given;
-		if (typeof record === "string") try {
-			record = JSON.parse(record);
-		} catch {
-			record = null;
-		}
-		if (!record || record.format !== "fog-city-vision-fans" || record.formatVersion !== 1 || !Array.isArray(record.fans)) return null;
-		const col = Object.fromEntries((record.columns ?? FAN_COLUMNS).map((k, i) => [k, i]));
-		const palette = (record.colours ?? []).map((c) => Object.freeze([
-			c[0],
-			c[1],
-			c[2]
-		]));
-		return {
-			fans: record.fans.map((row, slot) => {
-				const at = (k) => row[col[k]];
-				const flags = at("flags") | 0;
-				const look = {
-					...Object.fromEntries(FAN_LOOK.map((k) => [k, palette[at(k)]])),
-					style: at("style"),
-					skirt: Boolean(flags & FAN_FLAGS.skirt),
-					shorts: Boolean(flags & FAN_FLAGS.shorts),
-					shortSleeve: Boolean(flags & FAN_FLAGS.shortSleeve),
-					skates: Boolean(flags & FAN_FLAGS.skates),
-					print: flags & FAN_FLAGS.print ? true : null
-				};
-				return {
-					x: at("x"),
-					y: at("y"),
-					z: at("z"),
-					s: at("s"),
-					heading: at("heading"),
-					side: at("side"),
-					seed: at("seed"),
-					action: FAN_ACTIONS[at("action")],
-					sign: at("sign") >= 0 ? SIGNS[at("sign")] : null,
-					slot,
-					height: at("height"),
-					build: at("build"),
-					look,
-					d: null
-				};
-			}),
-			palette,
-			signs: record.signs ?? SIGNS
-		};
-	}
-	/**
-	* fans-view.js holdCard (FANS_VIEW_LINES holds it): the card's lower edge follows both wrists,
-	* including the tilt when one arm dips. `e`: where the fan stands (wx, wy, wz) and faces (wh).
-	* Returns the card's place and its YXZ turn ([0, yaw, roll]: the view sets x to 0).
-	*/
-	function holdCard(e, { wrL: l, wrR: r }) {
-		const x = (l[0] + r[0]) / 2, z = (l[2] + r[2]) / 2 - FAN_CARD.ahead;
-		const c = Math.cos(e.wh), s = Math.sin(e.wh);
-		const position = [
-			e.wx + c * x - s * z,
-			e.wy + (l[1] + r[1]) / 2,
-			e.wz + s * x + c * z
-		];
-		const dx = r[0] - l[0], dz = r[2] - l[2];
-		return {
-			position,
-			yaw: Math.PI - e.wh - Math.atan2(dz, dx),
-			roll: Math.atan2(l[1] - r[1], Math.hypot(dx, dz))
-		};
-	}
-	/**
-	* The fans of a restored record, as createFans keeps them: their clock (it runs only while they
-	* cheer), the furniture that hides those standing where it is (the game's furnitureBlocksFans over
-	* the street furniture the app draws), and each tick's drawing. `light`: the view's light setting.
-	* `bodyOf(file)`: a crowd file's place among the near bodies (-1 for one it lacks), or null for
-	* no skinned bodies (every fan a figure).
-	*/
-	/** The side of the square cells the stand keeps the cast in, metres. */
-	var CELL_M = 32;
-	function createFanStand(restored, { light = false, bodyOf = null } = {}) {
-		const { fans, palette } = restored;
-		const view = light ? FAN_VIEW.light : FAN_VIEW.full;
-		const out = new Float64Array(view.budget * FAN_ROW);
-		const bodiesOut = new Float64Array(view.bodies * FAN_BODY_ROW.length);
-		let bodyCount = 0;
-		let time = 0, ticks = 0, occupied = null;
-		const stats = {
-			total: fans.length,
-			budget: view.budget,
-			drawn: 0,
-			signs: 0,
-			posed: 0,
-			bodies: 0
-		};
-		const cells = /* @__PURE__ */ new Map(), key = (i, j) => i * 65536 + j;
-		for (const f of fans) {
-			const k = key(Math.floor(f.x / CELL_M), Math.floor(f.z / CELL_M));
-			if (!cells.has(k)) cells.set(k, []);
-			cells.get(k).push(f);
-		}
-		/**
-		* createFans frame's choice: those within reach of the eye, not where furniture stands, the
-		* nearest first, as many as the budget. (The view's sort keeps the cast's order between fans at
-		* the same distance; so does the slot here.)
-		*/
-		function visibleFrom(eye) {
-			const { reach } = view, visible = [];
-			for (let i = Math.floor((eye.x - reach) / CELL_M); i <= Math.floor((eye.x + reach) / CELL_M); i++) for (let j = Math.floor((eye.z - reach) / CELL_M); j <= Math.floor((eye.z + reach) / CELL_M); j++) for (const f of cells.get(key(i, j)) ?? []) {
-				if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;
-				const distance = Math.hypot(f.x - eye.x, f.y + FAN_VIEW.centre - eye.y, f.z - eye.z);
-				if (distance > reach || occupied?.(f.x, f.z)) continue;
-				f.distance = distance;
-				visible.push(f);
-			}
-			visible.sort((a, b) => a.distance - b.distance || a.slot - b.slot);
-			if (visible.length > view.budget) visible.length = view.budget;
-			return visible;
-		}
-		/**
-		* A fan posed as createFans frame poses the fans it draws (fanPose and solvePose at the view's
-		* clock, turned to the viewer), into its own row; the card as holdCard holds it.
-		*/
-		function pose(f, viewer, joints) {
-			f.d ??= bodyDims({
-				height: f.height,
-				build: f.build
-			});
-			f.pose = fanPose(f, f.d, time, viewer);
-			f.wx = f.x;
-			f.wz = f.z;
-			f.wh = f.heading;
-			f.wy = f.y;
-			const j = solvePose(f.d, f.pose);
-			joints?.(f, j);
-			const upright = (fanRole(f) === "dancer" || fanRole(f) === "visitor") && !f.pose.ground;
-			f.mouth = j.mouth;
-			f.bodyFlags = (upright ? FAN_BODY_FLAGS.upright : 0) | (f.pose.pointL ? FAN_BODY_FLAGS.pointL : 0) | (f.pose.pointR ? FAN_BODY_FLAGS.pointR : 0) | (f.pose.ground ? FAN_BODY_FLAGS.ground : 0) | (f.look.print ? FAN_BODY_FLAGS.print : 0);
-			const row = f.row ??= new Float64Array(FAN_ROW);
-			let n = 0;
-			row[n++] = f.slot;
-			row[n++] = f.x;
-			row[n++] = f.wy;
-			row[n++] = f.z;
-			row[n++] = f.heading;
-			if (f.sign) {
-				const card = holdCard(f, j);
-				row[n++] = SIGNS.indexOf(f.sign);
-				row[n++] = card.position[0];
-				row[n++] = card.position[1];
-				row[n++] = card.position[2];
-				row[n++] = card.yaw;
-				row[n++] = card.roll;
-			} else for (let i = 0; i < 6; i++) row[n++] = i ? 0 : -1;
-			n++;
-			for (const k of FAN_BODY) row[n++] = f.d[k];
-			for (const [k, size] of FAN_JOINTS) for (let i = 0; i < size; i++) row[n++] = j[k][i];
-			f.posedAt = ticks;
-		}
-		return {
-			fans,
-			view,
-			stats,
-			palette,
-			signs: restored.signs,
-			/** The street furniture drawn round the course ({ kind, x, z } each; none: no spot is taken). */
-			occupy(items) {
-				occupied = Array.isArray(items) && items.length ? furnitureBlocksFans(items) : null;
-			},
-			/** The clock, which createFans runs while the fans cheer, a tick at a time. */
-			tick(dt) {
-				time += dt;
-				ticks++;
-			},
-			time: () => time,
-			/**
-			* This tick's drawing (FAN_ROW numbers a fan), round `viewer` (the car: fanPose turns heads to
-			* it) seen from `eye` ({ x, y, z }, the viewer's own place lifted to the sphere's height by
-			* default). The game poses every fan it draws each frame; here half are posed on one tick and
-			* half on the next (by their place in the cast; one just come into view at once), so each is at
-			* most a tick behind the game's pose of it, which is out of sight at the headset's 90 Hz.
-			* `every`: pose each fan drawn every tick (the game's own way, for tests). `joints(f, joints)`,
-			* when given, is handed each fan's solved joints as it is posed (for tests).
-			*/
-			packed(viewer, eye = {
-				x: viewer.x,
-				y: (viewer.y ?? 0) + FAN_VIEW.centre,
-				z: viewer.z
-			}, { every = false, joints = null } = {}) {
-				const visible = visibleFrom(eye);
-				const holder = /* @__PURE__ */ new Map();
-				let n = 0;
-				stats.posed = 0;
-				for (const f of visible) {
-					if (every || f.posedAt === void 0 || f.posedAt < ticks - 1 || (f.slot & 1) === (ticks & 1)) {
-						pose(f, viewer, joints);
-						stats.posed++;
-					}
-					out.set(f.row, n);
-					out[n + 11] = f.distance;
-					if (f.sign) {
-						if (holder.has(f.sign)) out[holder.get(f.sign) + 5] = -1;
-						holder.set(f.sign, n);
-					}
-					n += FAN_ROW;
-				}
-				stats.drawn = visible.length;
-				stats.signs = holder.size;
-				bodyCount = 0;
-				if (bodyOf) for (const f of visible.filter((f) => f.distance < view.skinned)) {
-					if (bodyCount >= view.bodies) break;
-					const at = bodyCount++ * FAN_BODY_ROW.length;
-					bodiesOut[at] = f.slot;
-					bodiesOut[at + 1] = bodyOf(fanOutfit(f)) ?? -1;
-					bodiesOut[at + 2] = f.mouth;
-					bodiesOut[at + 3] = f.bodyFlags;
-				}
-				stats.bodies = bodyCount;
-				return out.slice(0, n);
-			},
-			/** The skinned bodies of the last drawing (packed): FAN_BODY_ROW numbers each, in the drawing's order. */
-			bodies: () => bodiesOut.slice(0, bodyCount * FAN_BODY_ROW.length)
 		};
 	}
 	//#endregion
@@ -172938,7 +173077,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 91;
+	var CORE_VERSION = 92;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -174379,6 +174518,23 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function fanBodiesPacked() {
 			return cheering() ? stand.bodies() : noFans;
+		}
+		/**
+		* The people of the places' crowds the last step chose for the game's skinned bodies (near-crowd.js
+		* createNearCrowd on a computer; core/crowd-bodies.mjs: CROWD_BODY_ROW numbers each, each crowd's nearest
+		* first, the crowds in placeCrowds's order), none without the near bodies' record.
+		*/
+		function crowdBodiesPacked() {
+			if (!nearRecord?.bodies) return noFans;
+			const rows = placeCrowds.map((c) => c.bodies(nearBodyOf)), size = rows.reduce((n, r) => n + r.length, 0);
+			if (!size) return noFans;
+			const out = new Float64Array(size);
+			let at = 0;
+			for (const r of rows) {
+				out.set(r, at);
+				at += r.length;
+			}
+			return out;
 		}
 		/**
 		* The fans as the app draws them: { count, view: { budget, reach }, palette: the looks' colours
@@ -178048,7 +178204,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 91,
+				coreVersion: 92,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -178162,6 +178318,7 @@ var FogCityDriveCore = (function(exports) {
 			fansInfo,
 			fansPacked,
 			fanBodiesPacked,
+			crowdBodiesPacked,
 			peopleInfo,
 			peoplePacked,
 			nearPeople,
@@ -179050,6 +179207,7 @@ var FogCityDriveCore = (function(exports) {
 			* FAN_BODY_ROW numbers a body), none while they do not cheer or without the near bodies.
 			*/
 			fanBodies: () => core.fanBodiesPacked(),
+			crowdBodies: () => core.crowdBodiesPacked(),
 			/**
 			* Where everyone on the pavements stands and how fast each walks, as one number (the game's
 			* own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
