@@ -1,12 +1,12 @@
-// The site, the application and the mounted volume use one drawing.
+// Regenerate the Mac catalog from the approved desktop artwork.
 import AppKit
 import Foundation
 
-let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let artwork = root.appendingPathComponent("waterfront/mac/app-icon.png") // scripts/icons/make-icons.sh
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let artwork = root.appendingPathComponent("Artwork/fog-city-icon-bold-fog-1024.png")
 // Existing packaging scripts pass the legacy loading logo before the output path.
 let output = URL(fileURLWithPath: CommandLine.arguments.last!, isDirectory: true)
-guard let bridge = NSImage(contentsOf: artwork) else { fatalError("Missing the Mac icon (scripts/icons/make-icons.sh)") }
+guard let icon = NSImage(contentsOf: artwork) else { fatalError("Missing desktop icon: \(artwork.path)") }
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
@@ -18,7 +18,7 @@ for size in [16, 32, 128, 256, 512] {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         context.imageInterpolation = .high
-        bridge.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        icon.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
         NSGraphicsContext.restoreGraphicsState()
         let suffix = scale == 2 ? "@2x" : ""
         let filename = "icon_\(size)x\(size)\(suffix).png"
