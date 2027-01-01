@@ -1,7 +1,7 @@
 // The web game's own skinned bodies for the figure crowds' nearest people (waterfront/park-life/
 // near-bodies.js createNearBodies: the race's fans, the park's groups, the places' crowds) run in
 // Node, for the tests and the reference fixtures that hold the app's pose of them (FogCityDriveKit
-// FigurePose.swift, tools/near-pose.mjs nearFigure) to the game's: the module on a page that
+// CrowdBodyPose.swift, tools/near-pose.mjs nearFigure) to the game's: the module on a page that
 // draws nothing (game-crowd.mjs withoutPage), its outfits fetched from the repository as the page
 // fetches them (the asset root's URL is the public folder's), without their pictures (three.js
 // parses none in Node: the crowd's compaction of them into one atlas then keeps the authored

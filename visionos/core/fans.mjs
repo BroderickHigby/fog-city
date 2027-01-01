@@ -16,7 +16,7 @@
 // The nearest few within 32 m wear the game's skinned crowd bodies in place of the figure, as the
 // view swaps them in (park-life/near-bodies.js createNearBodies, 14 of them): which fans, in which
 // of the crowd's files and with what mouth and feet, is the view's choice here (fanBodiesPacked),
-// and the kit poses each body as near-bodies.js pose does (FigurePose, a Swift copy of it under a
+// and the kit poses each body as near-bodies.js pose does (CrowdBodyPose, a Swift copy of it under a
 // drift guard, held to the game's own module by a fixture). A fan whose look is a print (the
 // view's parkPrint: a 1970s print fitted to the body, with its flares and pressed hair) keeps the
 // figure in the print's colours (the headset has no print on a body yet).

@@ -1619,7 +1619,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   what `draw` returns, the sign card with them). The core picks them as the view does
   (`core/fans.mjs`: the nearest fans the view draws within the reach, as many as the view's
   bodies, each row the fan, the body, the mouth and what its pose needs to know:
-  `fanBodiesPacked`), and the app poses them in the near people's bodies (the kit's `FigurePose`,
+  `fanBodiesPacked`), and the app poses them in the near people's bodies (the kit's `CrowdBodyPose`,
   `tools/near-pose.mjs nearFigure` in JavaScript), hiding those fans' figures and lifting their
   cards. The scene's near bodies now carry each crowd body's height as the game measures it when
   made, and each body's `Bip01` node. A fan in a printed look (about 1 in 8 of the nearest) stays

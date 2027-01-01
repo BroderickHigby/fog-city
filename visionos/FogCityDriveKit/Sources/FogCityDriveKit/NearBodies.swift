@@ -387,8 +387,8 @@ public final class NearPoser {
     private var greens: [GreenPose.Actor?] = []
     /// Each body's own height (the scene's; nil for a runner's body), which scales a figure crowd's person wearing it.
     public let heights: [Double?]
-    /// Each body as park-life/near-bodies.js makeBody measures it (FigurePose.actor; nil for one short of a limb bone).
-    private var figures: [FigurePose.Actor?] = []
+    /// Each body as park-life/near-bodies.js makeBody measures it (CrowdBodyPose.actor; nil for one short of a limb bone).
+    private var figures: [CrowdBodyPose.Actor?] = []
 
     /// A body's shoes: their vertices before skinning with their joints and weights, and each joint's inverse bind.
     struct Feet {
@@ -434,7 +434,7 @@ public final class NearPoser {
         // (makeBody: `mixer.clipAction(idle).play(); mixer.update(0);` with the file's own idle clip, whose first
         // frame is the file's rest, to 5e-8 m: the clips file's idle is the crowd's bank's)
         figures = file.header.bodies.enumerated().map { b, body in
-            FigurePose.actor(body: body, names: body.skeleton.map { file.header.bones[$0] }, creation: self.locals(body: b, plays: []))
+            CrowdBodyPose.actor(body: body, names: body.skeleton.map { file.header.bones[$0] }, creation: self.locals(body: b, plays: []))
         }
     }
 
@@ -627,14 +627,14 @@ public final class NearPoser {
     }
 
     /// A figure crowd's person (`figure`, its `height` the body's own) in body `b`, posed as
-    /// park-life/near-bodies.js poses them (FigurePose, with the body's shoes), as a near body the
+    /// park-life/near-bodies.js poses them (CrowdBodyPose, with the body's shoes), as a near body the
     /// app draws: the root where the anchor stands, the top joint carrying the scale (the person's
     /// height over the body's), the lift HumanFeet gives the shoes; with each bone's place in the
     /// world. Nil for a body the file lacks or one short of a limb bone.
-    public func figure(id: Int, body b: Int, _ figure: FigurePose.Figure) -> (pose: NearPose, world: [simd_double4x4])? {
+    public func figure(id: Int, body b: Int, _ figure: CrowdBodyPose.Figure) -> (pose: NearPose, world: [simd_double4x4])? {
         guard file.header.bodies.indices.contains(b), figures.indices.contains(b), let actor = figures[b], figure.height > 0 else { return nil }
         let body = file.header.bodies[b]
-        let posed = FigurePose.pose(body: body, actor: actor, creation: locals(body: b, plays: []), figure: figure, feet: feet[b],
+        let posed = CrowdBodyPose.pose(body: body, actor: actor, creation: locals(body: b, plays: []), figure: figure, feet: feet[b],
                                     clearance: clearance, most: most)
         var joints = posed.locals
         if let top = body.parents.firstIndex(of: -1) { joints[top] = Self.decompose(posed.top) }
@@ -647,7 +647,7 @@ public final class NearPoser {
     /// nil for one whose body the scene lacks or has no height for, or whose look is a print (drawn as the figure).
     public func fan(_ fan: FanInSight, skinned: FanSkinned) -> NearPose? {
         guard !skinned.print, heights.indices.contains(skinned.body), let height = heights[skinned.body] else { return nil }
-        let figure = FigurePose.Figure(position: SIMD3(fan.x, fan.y, fan.z), heading: fan.heading, H: fan.body.H, height: height,
+        let figure = CrowdBodyPose.Figure(position: SIMD3(fan.x, fan.y, fan.z), heading: fan.heading, H: fan.body.H, height: height,
                                        joints: fan.joints, mouth: skinned.mouth, upright: skinned.upright, ground: skinned.ground,
                                        pointL: skinned.pointL, pointR: skinned.pointR)
         return self.figure(id: skinned.id, body: skinned.body, figure)?.pose

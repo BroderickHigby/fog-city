@@ -5,7 +5,7 @@ import simd
 /// The race's nearest fans in the game's skinned crowd bodies, as the web game's race view draws
 /// them (waterfront/race/fans-view.js createFans: park-life/near-bodies.js createNearBodies, the
 /// nearest within 32 m): the core says which fans wear which body (DriveCore.fanBodies, FanSkinned)
-/// and NearPoser poses each from the fan's solved joints (FigurePose). Here: each bone is where the
+/// and NearPoser poses each from the fan's solved joints (CrowdBodyPose). Here: each bone is where the
 /// game's own pose() put it on the game's own body through a race, with the lift its feet take
 /// (Fixtures/reference-fan-bodies.json, export-reference.mjs exportFanBodiesReference, beside the
 /// game's module run in Node), also in poses no fan takes (toes pointed, down, not upright, the jaw
@@ -44,7 +44,7 @@ final class FigureBodiesTests: XCTestCase {
         let ref = try reference()
         XCTAssertEqual(ref.row, FanInSight.width)
         XCTAssertEqual(ref.skinnedRow.count, FanSkinned.width)
-        XCTAssertEqual(ref.bones, FigurePose.boneNames)
+        XCTAssertEqual(ref.bones, CrowdBodyPose.boneNames)
         let poser = try poser()
         XCTAssertGreaterThan(ref.samples.count, 100)
         var worst = 0.0, worstLift = 0.0, skinnedApart = 0.0, compared = 0, prints = 0, lifted = 0
@@ -54,7 +54,7 @@ final class FigureBodiesTests: XCTestCase {
             let skinned = try XCTUnwrap(FanSkinned.bodies(packed: s.skinned).first, "tick \(s.tick)")
             XCTAssertEqual(skinned.fan, fan.fan)
             let height = try XCTUnwrap(poser.heights[skinned.body], "tick \(s.tick): body \(skinned.body) has its height")
-            let figure = FigurePose.Figure(position: SIMD3(fan.x, fan.y, fan.z), heading: fan.heading, H: fan.body.H, height: height,
+            let figure = CrowdBodyPose.Figure(position: SIMD3(fan.x, fan.y, fan.z), heading: fan.heading, H: fan.body.H, height: height,
                                            joints: fan.joints, mouth: skinned.mouth, upright: skinned.upright, ground: skinned.ground,
                                            pointL: skinned.pointL, pointR: skinned.pointR)
             let (pose, world) = try XCTUnwrap(poser.figure(id: skinned.id, body: skinned.body, figure), "tick \(s.tick)")
@@ -119,6 +119,6 @@ final class FigureBodiesTests: XCTestCase {
             XCTAssertNotNil(body.root, "\(body.file): its Bip01")
         }
         XCTAssertEqual(crowd, 14)
-        XCTAssertNil(FigurePose.actor(body: header.bodies[0], names: header.bodies[0].skeleton.map { _ in "nobody" }, creation: poser.locals(body: 0, plays: [])))
+        XCTAssertNil(CrowdBodyPose.actor(body: header.bodies[0], names: header.bodies[0].skeleton.map { _ in "nobody" }, creation: poser.locals(body: 0, plays: [])))
     }
 }

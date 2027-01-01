@@ -4188,7 +4188,7 @@ async function exportNearBodies(rider, riderFiles) {
     if (t.some((v) => v !== 0) || r.join() !== '0,0,0,1' || s.join() !== '1,1,1') throw new Error(`${body.file}: its scene is moved within the body`);
   }
   // (each crowd body's own height as near-bodies.js load() measures it, which scales a figure crowd's person
-  // in that body to their own height: the kit's FigurePose)
+  // in that body to their own height: the kit's CrowdBodyPose)
   const heights = await gameFigureHeights();
   for (const [i, b] of bodies.entries()) {
     const height = heights.get(header.bodies[i].file);
