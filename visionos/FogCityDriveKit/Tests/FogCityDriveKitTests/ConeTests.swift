@@ -14,9 +14,9 @@ final class ConeTests: XCTestCase {
 
     /// Where the three stand at the start of a drive (Node's numbers).
     static let home: [ConePose] = [
-        ConePose(index: 0, x: 79.07310038587258, y: 3.280258980631749, z: 137.68581264275184, heading: 0),
-        ConePose(index: 1, x: 76.47792513774448, y: 3.3576163876615026, z: 134.64195564356424, heading: -2.4),
-        ConePose(index: 2, x: 73.88274988961638, y: 3.355934567499319, z: 131.59809864437665, heading: -4.8),
+        ConePose(index: 0, x: 79.07310038587258, y: 3.28362549708884, z: 137.68581264275184, heading: 0),
+        ConePose(index: 1, x: 76.47792513774448, y: 3.3075111376103954, z: 134.64195564356424, heading: -2.4),
+        ConePose(index: 2, x: 73.88274988961638, y: 3.323514695195101, z: 131.59809864437665, heading: -4.8),
     ]
 
     static func assertStanding(_ events: [DriveEvent], _ message: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -87,11 +87,11 @@ final class ConeTests: XCTestCase {
 
     /// The cab driven along the kerb by hand (the car's own controls, steered by its distance from
     /// the route's line) passes the first cone and strikes the other two: each is thrown, tumbles
-    /// (the game's knockables are rigid bodies since Dec 24: one goes over its tip and rolls back)
+    /// (the game's knockables are rigid bodies since Dec 24: one tips up almost onto its top and rolls back)
     /// and lies still on its side, and a new drive stands them up again. A light thing knocked
     /// makes no sound of its own in today's game: knocks.mjs hands only a heavy blow to the car's
     /// contacts, which the impact tracker hears. Node's numbers, through the same calls
-    /// (visionos/.scratch/kit/cones.mjs replayed them on Dec 30).
+    /// (visionos/.scratch/kit/cones.mjs replayed them on Jan 1, on the street heights of main 00232d1e).
     func testTheCabSendsTheConesTumblingAndANewDriveStandsThemUp() throws {
         let core = try makeCore()
         Self.assertStanding(core.takeEvents(), "at the start")
@@ -121,7 +121,7 @@ final class ConeTests: XCTestCase {
                 if event.type == "sound", event.kind == "cone", let clip = event.layers?.first?.clip { knocks.append(clip) }
             }
         }
-        print("JSC cones: struck at ticks \(struck.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }), lying since \(lies.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.tick)" }); \(told) events (Node: struck 134 and 160; lying since 270 and 292; 270 events)")
+        print("JSC cones: struck at ticks \(struck.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }), lying since \(lies.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.tick)" }); \(told) events (Node: struck 134 and 160; lying since 223 and 294; 225 events)")
         XCTAssertEqual(Set(struck.keys), [1, 2], "the first is passed by, the other two struck")
         XCTAssertLessThanOrEqual(abs((struck[1] ?? -99) - 134), 3, "the second is touched at tick 134 in Node")
         XCTAssertLessThanOrEqual(abs((struck[2] ?? -99) - 160), 3, "the third at tick 160")
@@ -131,13 +131,13 @@ final class ConeTests: XCTestCase {
             XCTAssertEqual(lastTold[index], end.pose)
             XCTAssertEqual(end.pose.tilt, Double.pi / 2, accuracy: 1e-3, "cone \(index) lies on its side")
         }
-        XCTAssertGreaterThan(most[1] ?? 0, 3, "the second goes over its tip (Node: 3.135 rad) and rolls back onto its side")
+        XCTAssertEqual(most[1] ?? 0, 2.870, accuracy: 0.05, "the second tips up almost onto its top (Node: 2.870 rad) and rolls back onto its side")
         // (where they lie: Node's places)
         let second = try XCTUnwrap(lies[1]).pose, third = try XCTUnwrap(lies[2]).pose
-        XCTAssertEqual(second.x, 76.623, accuracy: 0.5)
-        XCTAssertEqual(second.z, 132.196, accuracy: 0.5)
-        XCTAssertEqual(third.x, 73.663, accuracy: 0.5)
-        XCTAssertEqual(third.z, 120.985, accuracy: 0.5)
+        XCTAssertEqual(second.x, 76.575, accuracy: 0.5)
+        XCTAssertEqual(second.z, 132.290, accuracy: 0.5)
+        XCTAssertEqual(third.x, 73.242, accuracy: 0.5)
+        XCTAssertEqual(third.z, 120.677, accuracy: 0.5)
         XCTAssertTrue(knocks.isEmpty, "a light thing knocked is not heard: \(knocks)")
         XCTAssertEqual(frame[.routeD], 6.7, accuracy: 0.2, "the cab along the kerb")
         core.reset()

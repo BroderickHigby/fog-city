@@ -66,7 +66,7 @@ final class HopTests: XCTestCase {
                 stage = step.hud?.playground?.stage
             }
         }
-        print("start now: cover \(loads) + \(fades) ticks, the trial from tick \(start) (Node 42 + 21, 63)")
+        print("start now: cover \(loads) + \(fades) ticks, the trial from tick \(start) (Node 42 + 21, 63; Apple's engine 42 + 22, 64 on Jan 1)")
         XCTAssertTrue((41...43).contains(loads), "the cover stands HOP.least: \(loads) ticks")
         XCTAssertTrue((20...22).contains(fades), "it fades HOP.fade: \(fades) ticks")
         XCTAssertEqual(start, loads + fades, "the challenge begins once the cover has gone")
@@ -100,6 +100,19 @@ final class HopTests: XCTestCase {
         cover.update(nil, dt: 0.1)
         XCTAssertFalse(cover.on)
         XCTAssertNil(cover.name)
+
+        // (hop.mjs sums its steps' seconds, so its fade may last a tick past HOP.fade, as it did in the wharf's Start now on
+        // Jan 1: 22 ticks; once gone the picture stays gone until the next hop)
+        var late = HopCover(fade: 0.35, seconds: 1.1, travel: 1.78)
+        late.update(PlaygroundText.Hop(name: "Pier 39 to Ghirardelli", phase: "load"), dt: 1.0 / 60)
+        for _ in 0..<22 { late.update(PlaygroundText.Hop(name: "Pier 39 to Ghirardelli", phase: "fade"), dt: 1.0 / 60) }
+        XCTAssertFalse(late.on, "gone at the end of its fade")
+        late.update(PlaygroundText.Hop(name: "Pier 39 to Ghirardelli", phase: "fade"), dt: 1.0 / 60)
+        XCTAssertFalse(late.on, "a tick more of the fade does not bring it back")
+        XCTAssertEqual(late.opacity, 0)
+        late.update(PlaygroundText.Hop(name: "Embarcadero speed trap", phase: "load"), dt: 1.0 / 60)
+        XCTAssertEqual(late.opacity, 1, "the next hop stands it whole again")
+        XCTAssertEqual(late.name, "Embarcadero speed trap")
 
         var still = HopCover(fade: 0.35, seconds: 1.1, travel: 1.78)
         still.update(PlaygroundText.Hop(name: "Embarcadero speed trap", line: "Run ended", phase: "load"), dt: 0.5, reduceMotion: true)

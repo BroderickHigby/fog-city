@@ -347,11 +347,11 @@ final class TrafficTests: XCTestCase {
                 }
             }
         }
-        // (Node: the hatch in sight ahead, traffic-0, brakes from tick 226, its lamps full eight
+        // (Node: the hatch in sight ahead, traffic-0, brakes from tick 227, its lamps full eight
         // ticks on; at tick 299 it is still braking, at 4.6 m/s, it stands from about tick 340, lit,
         // and drives on again from about tick 500)
-        XCTAssertEqual(firstLit, 226)
-        XCTAssertEqual(firstFull, 234)
+        XCTAssertEqual(firstLit, 227)
+        XCTAssertEqual(firstFull, 235)
         XCTAssertEqual(braking, 2.2, accuracy: 1e-9)
         XCTAssertEqual(standing, 2.2, accuracy: 1e-9)
         XCTAssertEqual(stoodAt, 0, accuracy: 1e-3)

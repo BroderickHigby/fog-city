@@ -200,17 +200,17 @@ final class FurnishingsTests: XCTestCase {
         }
         let lines = run()
         let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
-        print("spill: the bin's trash came out on tick \(firstTick), \(lines.count) piece lines until tick \(lastTick) (Node: 64, 1,580, 347)")
+        print("spill: the bin's trash came out on tick \(firstTick), \(lines.count) piece lines until tick \(lastTick) (Node: 64, 1,622, 346)")
         XCTAssertEqual(firstTick, 64, "with the blow that throws the bin")
         let out = lines.filter { $0.tick == firstTick }.map(\.event)
         XCTAssertEqual(out.compactMap(\.index), Array(0..<7))
         XCTAssertEqual(out.compactMap(\.kind), ["spill-bag", "spill-cup", "spill-paper", "spill-box", "spill-cup", "spill-paper", "spill-cup"], "the game's SPILL kinds, in order")
-        XCTAssertTrue((1500...1660).contains(lines.count), "\(lines.count) lines (Node: 1,580)")
-        XCTAssertTrue((330...365).contains(lastTick), "the last piece stops on tick \(lastTick) (Node: 347)")
+        XCTAssertTrue((1540...1700).contains(lines.count), "\(lines.count) lines (Node: 1,622)")
+        XCTAssertTrue((330...365).contains(lastTick), "the last piece stops on tick \(lastTick) (Node: 346)")
         XCTAssertTrue(lines.allSatisfy { $0.event.hide == nil }, "one bin's seven are far under the game's most")
         let first = try XCTUnwrap(out.first)
         XCTAssertEqual(first.x ?? 0, 75.13794351814968, accuracy: 1e-6)
-        XCTAssertEqual(first.y ?? 0, 3.5725839984998613, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.571392280800972, accuracy: 1e-6)
         XCTAssertEqual(first.z ?? 0, 141.0335913064109, accuracy: 1e-6)
         let q0 = try XCTUnwrap(first.q)
         XCTAssertEqual(q0[1], 0.16129644009140812, accuracy: 1e-9, "the bag's own turn as it leaves the bin")
@@ -226,7 +226,7 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(pieces.pieces.count, 7)
         XCTAssertTrue(pieces.pieces.values.allSatisfy(\.rest), "and every piece lies still")
         let bx = street.x + street.fx * 12, bz = street.z + street.fz * 12
-        // (Node: each piece lies 29.5 to 48.1 m on, thrown with the bin)
+        // (Node: each piece lies 29.8 to 47.7 m on, thrown with the bin)
         for (index, piece) in pieces.pieces {
             let off: Double = ((piece.x - bx) * (piece.x - bx) + (piece.z - bz) * (piece.z - bz)).squareRoot()
             XCTAssertTrue((27.0...51.0).contains(off), "piece \(index) lies \(off) m off")
@@ -256,7 +256,7 @@ final class FurnishingsTests: XCTestCase {
     /// against it: the post is a solid thing 0.16 m round.
     /// The Ferry Plaza market's stalls come apart as the game's knocks take them (ferry-stalls.js stallSource, a source of the
     /// knocks since Dec 24): the cab driven from 9 m in front of the first stall's table takes it apart, each part told as a
-    /// knocked thing by its knock key. Node's numbers from the same bridge calls (visionos/.scratch/kit/stall.mjs).
+    /// knocked thing by its knock key. Node's numbers from the same bridge calls (visionos/.scratch/kit/stall.mjs, Jan 1).
     func testTheCabTakesAMarketStallApart() throws {
         let core = try makeCore()
         let walking = try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
@@ -269,14 +269,14 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(tx, 40.86715014350846, accuracy: 1e-9)
         XCTAssertEqual(tz, 81.34094083251227, accuracy: 1e-9)
         // (Node's own numbers for the start, 9 m in front of the table, so that the two engines start from the same bits)
-        let x = 33.63781425920156, y = 3.1645362974378353, z = 86.70160335424151, heading = 0.9327476353728983
+        let x = 33.63781425920156, y = 3.1217951918904303, z = 86.70160335424151, heading = 0.9327476353728983
         XCTAssertEqual(((x - tx) * (x - tx) + (z - tz) * (z - tz)).squareRoot(), 9, accuracy: 1e-9)
         XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
         func run() -> [(tick: Int, event: DriveEvent)] {
             game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
             _ = core.takeEvents()
             var lines: [(tick: Int, event: DriveEvent)] = []
-            for tick in 0..<300 {
+            for tick in 0..<600 {
                 core.step(.raw(throttle: 0.5, steer: 0, handbrake: 0, kickdown: false))
                 for event in core.takeEvents() where event.type == "knock" { lines.append((tick, event)) }
             }
@@ -284,31 +284,31 @@ final class FurnishingsTests: XCTestCase {
         }
         let lines = run()
         let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
-        print("market: the stall struck on tick \(firstTick), \(lines.count) part lines until tick \(lastTick) (Node: 79, 1,321, 233)")
-        XCTAssertEqual(firstTick, 79)
+        print("market: the stall struck on tick \(firstTick), \(lines.count) part lines until tick \(lastTick) (Node: 78, 1,541, 453)")
+        XCTAssertEqual(firstTick, 78)
         let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
         XCTAssertEqual(struck, ["stall:0:table"] + (0..<5).map { "stall:0:tray-\($0)" }, "the table and the trays on it")
         var ids: [String] = []
         for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
         XCTAssertEqual(Set(ids), Set(["table", "tray-0", "tray-1", "tray-2", "tray-3", "tray-4", "crate-left-0", "crate-left-1", "crate-right-0", "crate-right-1", "canopy"].map { "stall:0:" + $0 }))
-        XCTAssertTrue((1250...1400).contains(lines.count), "\(lines.count) lines (Node: 1,321)")
-        XCTAssertTrue((215...250).contains(lastTick), "the last part stops on tick \(lastTick) (Node: 233)")
+        XCTAssertTrue((1450...1650).contains(lines.count), "\(lines.count) lines (Node: 1,541)")
+        XCTAssertTrue((430...480).contains(lastTick), "the last part, the canopy, stops on tick \(lastTick) (Node: 453; the rest by 221)")
         let first = try XCTUnwrap(lines.first?.event)
         XCTAssertEqual(first.kind, "stall-table")
-        XCTAssertEqual(first.x ?? 0, 40.93641396970733, accuracy: 1e-6)
-        XCTAssertEqual(first.y ?? 0, 3.0624004203508353, accuracy: 1e-6)
-        XCTAssertEqual(first.z ?? 0, 81.28957003778109, accuracy: 1e-6)
+        XCTAssertEqual(first.x ?? 0, 40.870902361848515, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.0605487340474498, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, 81.33816286940032, accuracy: 1e-6)
         XCTAssertEqual(first.q ?? [], [0, 0, 0, 1], "the drawn table stands at its stall's turn already: no turn past it as it comes loose")
         var lastOf: [String: DriveEvent] = [:]
         for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
         XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "every part lies still at the end")
-        // (Node: the table lies 13.4 m from where it stood, the crates 3 to 7.5 m)
+        // (Node: the table lies 14.7 m from where it stood, the crates 4.2 to 6.3 m)
         let tableOff: Double = {
             let e = lastOf["stall:0:table"]
             let dx = (e?.x ?? 0) - tx, dz = (e?.z ?? 0) - tz
             return (dx * dx + dz * dz).squareRoot()
         }()
-        XCTAssertEqual(tableOff, 13.446, accuracy: 0.5)
+        XCTAssertEqual(tableOff, 14.702, accuracy: 0.5)
         // a new drive stands the stall again, struck the same way
         core.reset()
         _ = core.takeEvents()
@@ -329,7 +329,7 @@ final class FurnishingsTests: XCTestCase {
         let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
         let station = "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d"
         // (9 m in front of the row, heading at it: Node's own numbers, so that the two engines start from the same bits)
-        let x = -755.2597210950792, y = 3.36534504106078, z = -997.0785807413265, heading = 0.736323
+        let x = -755.2597210950792, y = 3.279772155399045, z = -997.0785807413265, heading = 0.736323
         XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
         func run() -> [(tick: Int, event: DriveEvent)] {
             game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
@@ -351,7 +351,7 @@ final class FurnishingsTests: XCTestCase {
         }
         let lines = run()
         let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
-        print("bike share: the station struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 92, 898, 233)")
+        print("bike share: the station struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 92, 809, 214)")
         XCTAssertEqual(firstTick, 92)
         let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
         XCTAssertEqual(struck, ["bike_04", "bike_05", "bike_06"].map { station + "/" + $0 }, "the three bikes the cab meets first")
@@ -365,17 +365,17 @@ final class FurnishingsTests: XCTestCase {
             every.insert(bike)
         }
         XCTAssertEqual(Set(ids), every, "the row and every bike in it")
-        XCTAssertTrue((850...950).contains(lines.count), "\(lines.count) lines (Node: 898)")
-        XCTAssertTrue((215...250).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 233)")
+        XCTAssertTrue((760...860).contains(lines.count), "\(lines.count) lines (Node: 809)")
+        XCTAssertTrue((200...230).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 214)")
         let first = try XCTUnwrap(lines.first?.event)
         XCTAssertEqual(first.kind, "share-bike")
-        XCTAssertEqual(first.x ?? 0, -749.4832692200648, accuracy: 1e-6)
-        XCTAssertEqual(first.y ?? 0, 3.9311740003756452, accuracy: 1e-6)
-        XCTAssertEqual(first.z ?? 0, -1004.0475659384614, accuracy: 1e-6)
+        XCTAssertEqual(first.x ?? 0, -749.5159380926101, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.734901626736201, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1004.0113671715944, accuracy: 1e-6)
         // (the drawn bike stands at its whole turn already, the station's yaw and its kerb's tilt: barely turned past it as it comes loose)
         let q = first.q ?? []
         XCTAssertEqual(q.count, 4)
-        XCTAssertEqual(q.last ?? 0, 0.9999964831379538, accuracy: 1e-9)
+        XCTAssertEqual(q.last ?? 0, 0.9999998943543156, accuracy: 1e-9)
         var lastOf: [String: DriveEvent] = [:]
         for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
         XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "everything lies still at the end")
@@ -396,7 +396,7 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(walking, 1656)
         let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
         // (8 m in from course metre 1754, heading at the fifth table: Node's own numbers, so that the two engines start from the same bits)
-        let x = -970.6067235570096, y = 3.414067034195514, z = -1178.602417096858, heading = -2.581575
+        let x = -970.6067235570096, y = 3.3704864271376738, z = -1178.602417096858, heading = -2.581575
         XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
         func run() -> [(tick: Int, event: DriveEvent)] {
             game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
@@ -418,20 +418,20 @@ final class FurnishingsTests: XCTestCase {
         }
         let lines = run()
         let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
-        print("patios: Hillstone's table struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 195, 219, 349)")
-        XCTAssertEqual(firstTick, 195)
+        print("patios: Hillstone's table struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 196, 220, 351)")
+        XCTAssertEqual(firstTick, 196)
         let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
         XCTAssertEqual(struck, ["hillstone-table-4"], "the table the cab was driven at")
         var ids: [String] = []
         for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
         XCTAssertEqual(ids, ["hillstone-table-4", "hillstone-table-5"], "and the one beside it")
-        XCTAssertTrue((200...240).contains(lines.count), "\(lines.count) lines (Node: 219)")
-        XCTAssertTrue((330...370).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 349)")
+        XCTAssertTrue((200...240).contains(lines.count), "\(lines.count) lines (Node: 220)")
+        XCTAssertTrue((330...370).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 351)")
         let first = try XCTUnwrap(lines.first?.event)
         XCTAssertEqual(first.kind, "bistro-set")
-        XCTAssertEqual(first.x ?? 0, -984.3293904236209, accuracy: 1e-6)
+        XCTAssertEqual(first.x ?? 0, -984.3296894789362, accuracy: 1e-6)
         XCTAssertEqual(first.y ?? 0, 3.64, accuracy: 1e-6)
-        XCTAssertEqual(first.z ?? 0, -1156.7163544513392, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1156.7161315619876, accuracy: 1e-6)
         var lastOf: [String: DriveEvent] = [:]
         for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
         XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "both lie still at the end")
@@ -457,8 +457,8 @@ final class FurnishingsTests: XCTestCase {
             }
         }
         XCTAssertEqual(toppled, 0)
-        XCTAssertEqual(hits.map(\.tick), [178])
-        XCTAssertEqual(hits.first?.speed ?? 0, 5.209, accuracy: 1e-2)
+        XCTAssertEqual(hits.map(\.tick), [175])
+        XCTAssertEqual(hits.first?.speed ?? 0, 5.220, accuracy: 1e-2)
         XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "held against the post")
         XCTAssertEqual(street.along(core.frame), 7.64, accuracy: 0.01, "its nose at the post")
     }
