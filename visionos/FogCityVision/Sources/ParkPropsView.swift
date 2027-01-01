@@ -81,9 +81,11 @@ final class ParkPropsView {
         guard made.count >= first + shapes.materials, let picture = Self.palettePicture(palette) else {
             throw ParkPropShapes.ShapeError.missing("materials")
         }
-        // (a coloured material over the palette in the file's finish; the others as the file makes them)
+        // (a coloured material over the palette in the file's finish; the others as the file makes them. The closure reads
+        // a copy: a stored property read inside it would capture self before `entity` is set, which Xcode 26 refuses)
+        let coloured = shapes.coloured, finishes = file.header.materials
         let materials: [RealityKit.Material] = (0..<shapes.materials).map { m in
-            shapes.coloured[m] ? Self.paletteLook(picture, finish: file.header.materials[first + m]) : made[first + m]
+            coloured[m] ? Self.paletteLook(picture, finish: finishes[first + m]) : made[first + m]
         }
         entity = ModelEntity(mesh: try MeshResource(from: low), materials: materials)
         entity.name = label

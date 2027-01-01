@@ -58,9 +58,11 @@ final class CarVoiceTests: XCTestCase {
                     for (k, (g, w)) in zip(packed, want).enumerated() {
                         // (a loop's rate follows the car's speed, the physics' own sum over the drive, where
                         // JavaScriptCore's transcendentals differ from V8's in the last bits: the motor's and the
-                        // road's rates by about 4e-7 of themselves round frame 2,450, the first CI run's)
+                        // road's rates by about 4e-7 of themselves round frame 2,450 on an Intel Mac with macOS 26,
+                        // and by up to 1e-5 with macOS 15 or on Apple silicon, the headset's kind of chip, whose
+                        // system maths JavaScriptCore calls: under a fiftieth of a cent of pitch)
                         let rate = k < CarVoice.clips.count * CarVoice.stride && k % CarVoice.stride == 2
-                        XCTAssertEqual(g, w, accuracy: (rate ? 1e-6 : 1e-9) * max(1, abs(w)), "frame \(frame): number \(k)")
+                        XCTAssertEqual(g, w, accuracy: (rate ? 5e-5 : 1e-9) * max(1, abs(w)), "frame \(frame): number \(k)")
                     }
                 }
                 for (k, loop) in got.loops.enumerated() where loop.level > 0 { played.insert(k) }

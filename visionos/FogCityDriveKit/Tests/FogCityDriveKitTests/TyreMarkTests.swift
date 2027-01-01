@@ -125,11 +125,13 @@ final class TyreMarkTests: XCTestCase {
         for (a, b) in zip(laid, ref.first.quads) { XCTAssertEqual(a, b, accuracy: 1e-6 * max(1, abs(b))) }
         XCTAssertEqual(rumbles.map(\.tick), ref.rumbles.map(\.tick), "the controller pulses on the same ticks")
         // (a pulse's strength comes from the sliding car's own numbers, which the two engines' sines and
-        // exponentials, apart in their last bits, carry to a few parts in a hundred thousand by then)
+        // exponentials, apart in their last bits, carry to a few parts in a hundred thousand by then on an
+        // Intel Mac with macOS 26, and to about 3 in ten thousand with macOS 15 or on Apple silicon, the
+        // headset's kind of chip, whose system maths JavaScriptCore calls: nothing a hand feels in a rumble)
         for (got, want) in zip(rumbles, ref.rumbles) {
             XCTAssertEqual(got.pulse.duration, want.duration)
-            XCTAssertEqual(got.pulse.strong, want.strongMagnitude, accuracy: 1e-4 * max(1, abs(want.strongMagnitude)))
-            XCTAssertEqual(got.pulse.weak, want.weakMagnitude, accuracy: 1e-4 * max(1, abs(want.weakMagnitude)))
+            XCTAssertEqual(got.pulse.strong, want.strongMagnitude, accuracy: 1e-3 * max(1, abs(want.strongMagnitude)))
+            XCTAssertEqual(got.pulse.weak, want.weakMagnitude, accuracy: 1e-3 * max(1, abs(want.weakMagnitude)))
         }
     }
 
