@@ -301,7 +301,8 @@ function runClubOf(k, club) {
  * Header: { format, version, source, bones: [names], tracks (rows in the table), keys (floats),
  * bodies: [{ file, skeleton: [the place in `bones` of each of the body's own bones, in its
  * skeleton's order], parents: [in that order, -1 for the top], content: {t, r, s}, chain (16,
- * column-major), rest: [[px, py, pz, qx, qy, qz, qw, sx, sy, sz] a bone, in its skeleton's order],
+ * column-major), root (the node `Bip01` the top bone hangs from, its own {t, r, s}: the last of the
+ * chain's nodes, absent for a body without one), rest: [[px, py, pz, qx, qy, qz, qw, sx, sy, sz] a bone, in its skeleton's order],
  * clips: [{ name, duration, tracks: [row ...] }] }]: RIDER_FILES' bodies, then the runners'
  * (RUNNER_FILES, their own clips only) }. Two of the bodies list the same 80 bones in another order
  * and one runner has one more (`neutral_bone`, moved by no clip), so `bones` is every body's, in
@@ -356,12 +357,16 @@ export function writeNearClips(near) {
     // (the scene's own nodes above the top bone, in the scene's frame)
     const chain = new T.Matrix4().copy(scene.matrixWorld).invert().multiply(top.parent.matrixWorld);
     const clips = [...clipsOf(k, bank), ...Object.values(club).map((c) => c.clip)].map((c) => ({ name: c.name, duration: c.duration, tracks: c.tracks.map((t) => track(t, boneOf)) }));
+    // (the node park-life/near-bodies.js moves to stand a figure's pelvis on its hips, `bones.root = byName.get('Bip01')`: the top bone's parent)
+    const node = scene.getObjectByName('Bip01');
+    if (node && node !== top.parent) throw new Error(`${file}: its Bip01 is not the node its top bone hangs from`);
     return {
       file,
       skeleton: own.map((b) => named.get(b.name)),
       parents: own.map((b) => own.indexOf(b.parent)),
       content: { t: scene.position.toArray(), r: scene.quaternion.toArray(), s: scene.scale.toArray() },
       chain: chain.elements.slice(),
+      ...(node ? { root: { t: node.position.toArray(), r: node.quaternion.toArray(), s: node.scale.toArray() } } : {}),
       rest: own.map((b) => [...b.position.toArray(), ...b.quaternion.toArray(), ...b.scale.toArray()]),
       clips,
     };

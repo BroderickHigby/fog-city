@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "8120f32a50cde877"
  },
- "sceneVersion": "8bb942b4e1333230",
+ "sceneVersion": "c0c5f5eda00fa468",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -49810,7 +49810,7 @@
   }
  },
  "nearBodies": {
-  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js",
+  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js, waterfront/park-life/near-bodies.js",
   "file": "near-clips.fcclip",
   "core": "near-bodies.json",
   "node": "rider",
@@ -49825,67 +49825,80 @@
    {
     "file": "rider-Female_Adult_01.fcm",
     "skin": "rider-Female_Adult_01.skin",
-    "source": "public/models/crowd/Female_Adult_01.glb"
+    "source": "public/models/crowd/Female_Adult_01.glb",
+    "height": 1.743347429978446
    },
    {
     "file": "rider-Female_Adult_03.fcm",
     "skin": "rider-Female_Adult_03.skin",
-    "source": "public/models/crowd/Female_Adult_03.glb"
+    "source": "public/models/crowd/Female_Adult_03.glb",
+    "height": 1.738893394790502
    },
    {
     "file": "rider-Female_Adult_05.fcm",
     "skin": "rider-Female_Adult_05.skin",
-    "source": "public/models/crowd/Female_Adult_05.glb"
+    "source": "public/models/crowd/Female_Adult_05.glb",
+    "height": 1.7361786389041358
    },
    {
     "file": "rider-Female_Adult_07.fcm",
     "skin": "rider-Female_Adult_07.skin",
-    "source": "public/models/crowd/Female_Adult_07.glb"
+    "source": "public/models/crowd/Female_Adult_07.glb",
+    "height": 1.7225715636178742
    },
    {
     "file": "rider-Female_Adult_09.fcm",
     "skin": "rider-Female_Adult_09.skin",
-    "source": "public/models/crowd/Female_Adult_09.glb"
+    "source": "public/models/crowd/Female_Adult_09.glb",
+    "height": 1.7354099320921703
    },
    {
     "file": "rider-Female_Adult_11.fcm",
     "skin": "rider-Female_Adult_11.skin",
-    "source": "public/models/crowd/Female_Adult_11.glb"
+    "source": "public/models/crowd/Female_Adult_11.glb",
+    "height": 1.736420725944143
    },
    {
     "file": "rider-Male_Adult_02.fcm",
     "skin": "rider-Male_Adult_02.skin",
-    "source": "public/models/crowd/Male_Adult_02.glb"
+    "source": "public/models/crowd/Male_Adult_02.glb",
+    "height": 1.8227447634956842
    },
    {
     "file": "rider-Male_Adult_04.fcm",
     "skin": "rider-Male_Adult_04.skin",
-    "source": "public/models/crowd/Male_Adult_04.glb"
+    "source": "public/models/crowd/Male_Adult_04.glb",
+    "height": 1.8685748579288732
    },
    {
     "file": "rider-Male_Adult_06.fcm",
     "skin": "rider-Male_Adult_06.skin",
-    "source": "public/models/crowd/Male_Adult_06.glb"
+    "source": "public/models/crowd/Male_Adult_06.glb",
+    "height": 1.8313207925743946
    },
    {
     "file": "rider-Male_Adult_08.fcm",
     "skin": "rider-Male_Adult_08.skin",
-    "source": "public/models/crowd/Male_Adult_08.glb"
+    "source": "public/models/crowd/Male_Adult_08.glb",
+    "height": 1.8257215348087574
    },
    {
     "file": "rider-Male_Adult_12.fcm",
     "skin": "rider-Male_Adult_12.skin",
-    "source": "public/models/crowd/Male_Adult_12.glb"
+    "source": "public/models/crowd/Male_Adult_12.glb",
+    "height": 1.8068528385711722
    },
    {
     "file": "rider-Female_Adult_02.fcm",
     "skin": "rider-Female_Adult_02.skin",
-    "source": "public/models/crowd/Female_Adult_02.glb"
+    "source": "public/models/crowd/Female_Adult_02.glb",
+    "height": 1.7351621821467347
    },
    {
     "file": "rider-Male_Adult_03.fcm",
     "skin": "rider-Male_Adult_03.skin",
-    "source": "public/models/crowd/Male_Adult_03.glb"
+    "source": "public/models/crowd/Male_Adult_03.glb",
+    "height": 1.8072465621791332
    },
    {
     "file": "runner-singlet-blue.fcm",
@@ -49951,7 +49964,8 @@
     "file": "visitor-Male_Adult_10.fcm",
     "skin": "visitor-Male_Adult_10.skin",
     "source": "public/models/crowd/Male_Adult_10.glb",
-    "node": "runner"
+    "node": "runner",
+    "height": 1.8313009302464025
    }
   ],
   "runners": {
@@ -52663,7 +52677,7 @@
   "rider-Female_Adult_02.skin": "9257d11a586d243547a8d001a75ba27ce5fec177f97484986b526d12dab9f475",
   "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
   "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
-  "near-clips.fcclip": "01fd2efc60a6b8968e7f5af9d99b6af80d709ff8af24d5e4fcfc624d008e82b6",
+  "near-clips.fcclip": "ab3b9537aacc5d92a6eb6d6f42ab2e9eb2457d32b31fed0dd32c5752ae1f7fc2",
   "runner-singlet-blue.fcm": "cb86017a7637488ab2ef0ac2f6c889880d83f92941f24d05a4d6bf58d12026a3",
   "runner-singlet-blue.skin": "7e6edc78e345a9f5bc2540fe154c7b52c0e2c3df526359d6b9381abe40c4254b",
   "runner-tee-orange.fcm": "f11dbb8e413a4f34f1029da7e6b6e53773b570f5b21193f0eeb0ab1793182586",

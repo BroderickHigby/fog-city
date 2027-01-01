@@ -199,6 +199,12 @@ public final class DriveCore {
         FanInSight.fans(packed: numbers("fanPoses"))
     }
 
+    /// The fans of the last fanPoses() the view gives the game's skinned crowd bodies (the nearest
+    /// within 32 m), with the body each wears; none while they do not cheer or without near bodies.
+    public func fanBodies() -> [FanSkinned] {
+        FanSkinned.bodies(packed: numbers("fanBodies"))
+    }
+
     /// Where everyone on the pavements stands and how fast each walks, as one number (the game's
     /// own crowdDigest: every person's place and pace to the millimetre); 0 for empty pavements.
     /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.

@@ -13,13 +13,23 @@
 // holdCard, the cheering rule of race/index.js drawFans) are page code, copied here under a drift
 // guard (FANS_VIEW_LINES in visionos/tests/drift-guard.spec-node.mjs).
 //
+// The nearest few within 32 m wear the game's skinned crowd bodies in place of the figure, as the
+// view swaps them in (park-life/near-bodies.js createNearBodies, 14 of them): which fans, in which
+// of the crowd's files and with what mouth and feet, is the view's choice here (fanBodiesPacked),
+// and the kit poses each body as near-bodies.js pose does (FigurePose, a Swift copy of it under a
+// drift guard, held to the game's own module by a fixture). A fan whose look is a print (the
+// view's parkPrint: a 1970s print fitted to the body, with its flares and pressed hair) keeps the
+// figure in the print's colours (the headset has no print on a body yet).
+//
 // What the drive leaves out of the view: its camera's frustum (the headset looks all round, so the
 // nearest are drawn whichever way the rider looks; nearness is from the cab, not the camera), the
-// skinned bodies it swaps in for the nearest few within 32 m (all are figures here), their contact
-// shadows, and main.js footSupportHeight under their feet (a fan stands on the stone top the plan
-// found under them, which on this course is where the game's floor puts them too).
+// bodies' contact shadows (the system's grounding shadow under each body stands in), the bodies'
+// held poses further than 12 m (near-bodies.js POSE_EVERY: the headset poses every body it draws),
+// and main.js footSupportHeight under their feet (a fan stands on the stone top the plan found
+// under them, which on this course is where the game's floor puts them too).
 import { fanPose, furnitureBlocksFans, SIGNS } from '../../waterfront/race/fans.mjs';
 import { bodyDims, solvePose } from '../../waterfront/park-life/rig.mjs';
+import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 
 export const FANS_FORMAT = 'fog-city-vision-fans';
 export const FANS_FORMAT_VERSION = 1;
@@ -37,12 +47,13 @@ export const FAN_COLUMNS = Object.freeze(['x', 'y', 'z', 's', 'heading', 'side',
 /**
  * fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
  * reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
- * it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), and the skinned bodies'
- * distance (`visible.filter(f => f.distance < (light ? 25 : 32))`, not carried).
+ * it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), the skinned bodies'
+ * distance (`visible.filter(f => f.distance < (light ? 25 : 32))`) and how many there are at most
+ * (`createNearBodies(root, light ? 4 : 14, { shoeContact: true })`).
  */
 export const FAN_VIEW = Object.freeze({
-  full: Object.freeze({ budget: 60, reach: 132, skinned: 32 }),
-  light: Object.freeze({ budget: 32, reach: 83, skinned: 25 }),
+  full: Object.freeze({ budget: 60, reach: 132, skinned: 32, bodies: 14 }),
+  light: Object.freeze({ budget: 32, reach: 83, skinned: 25, bodies: 4 }),
   centre: 1.25,
 });
 
@@ -92,6 +103,34 @@ export const FAN_HEAD = Object.freeze(['fan', 'x', 'y', 'z', 'heading', 'card', 
 export const FAN_BODY = Object.freeze(['H', 'girth', 'torso', 'headR', 'ankleY', 'footLen']);
 export const FAN_JOINTS = Object.freeze([['P', 3], ['Rp', 9], ['Rc', 9], ['Rh', 9], ...['hipL', 'hipR', 'neck', 'shL', 'shR', 'head', 'elL', 'elR', 'wrL', 'wrR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR'].map((k) => [k, 3])]);
 export const FAN_ROW = FAN_HEAD.length + FAN_BODY.length + FAN_JOINTS.reduce((n, [, k]) => n + k, 0);
+/**
+ * fanBodiesPacked(): for each fan of the last drawing (packed) that the view gives a skinned body
+ * (near-bodies.js choose: of those within the view's `skinned` metres, the nearest first, as many
+ * as its `bodies`; every outfit is loaded here), a row of FAN_BODY_ROW numbers: the fan (its
+ * slot), its body (the near bodies record's place of the file fanOutfit picks; -1 for one the
+ * record lacks), solvePose's `mouth`, and FAN_BODY_FLAGS.
+ */
+export const FAN_BODY_ROW = Object.freeze(['fan', 'body', 'mouth', 'flags']);
+/**
+ * A skinned fan's switches, as bits: upright (near-bodies.js pose: `(e.m.role === 'dancer' ||
+ * e.m.role === 'visitor') && !e.pose.ground`, its shoes turned with the step), pointL and pointR
+ * (the pose's toes pointed: that shoe aimed at its toe), ground (the pose is down: no standing on
+ * the ground) and print (the look is a print, which the headset does not fit to a body: drawn as
+ * the figure).
+ */
+export const FAN_BODY_FLAGS = Object.freeze({ upright: 1, pointL: 2, pointR: 4, ground: 8, print: 16 });
+
+/** fans-view.js member's role (`const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';`). */
+export const fanRole = (f) => (['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor');
+/**
+ * The crowd file a fan's skinned body wears: near-bodies.js outfitOf (`CROWD_FILES[(m.seed >>> 3) %
+ * CROWD_FILES.length]`) of the seed fans-view.js member deals (`const seed = f.seed + 8 *
+ * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);`).
+ */
+export function fanOutfit(f) {
+  const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
+  return CROWD_FILES[(seed >>> 3) % CROWD_FILES.length];
+}
 
 /** The record (or its JSON text) back as the game's cast: planFans's fans with their slot and look. */
 export function restoreFans(given) {
@@ -136,16 +175,20 @@ export function holdCard(e, { wrL: l, wrR: r }) {
  * The fans of a restored record, as createFans keeps them: their clock (it runs only while they
  * cheer), the furniture that hides those standing where it is (the game's furnitureBlocksFans over
  * the street furniture the app draws), and each tick's drawing. `light`: the view's light setting.
+ * `bodyOf(file)`: a crowd file's place among the near bodies (-1 for one it lacks), or null for
+ * no skinned bodies (every fan a figure).
  */
 /** The side of the square cells the stand keeps the cast in, metres. */
 const CELL_M = 32;
 
-export function createFanStand(restored, { light = false } = {}) {
+export function createFanStand(restored, { light = false, bodyOf = null } = {}) {
   const { fans, palette } = restored;
   const view = light ? FAN_VIEW.light : FAN_VIEW.full;
   const out = new Float64Array(view.budget * FAN_ROW);
+  const bodiesOut = new Float64Array(view.bodies * FAN_BODY_ROW.length);
+  let bodyCount = 0;
   let time = 0, ticks = 0, occupied = null;
-  const stats = { total: fans.length, budget: view.budget, drawn: 0, signs: 0, posed: 0 };
+  const stats = { total: fans.length, budget: view.budget, drawn: 0, signs: 0, posed: 0, bodies: 0 };
   // (the cast in square cells, so that a tick looks only at those near the eye; the view looks at all)
   const cells = new Map(), key = (i, j) => i * 65536 + j;
   for (const f of fans) {
@@ -188,6 +231,11 @@ export function createFanStand(restored, { light = false } = {}) {
     f.wy = f.y;
     const j = solvePose(f.d, f.pose);
     joints?.(f, j);
+    // (what near-bodies.js pose reads besides the joints, kept with them)
+    const upright = (fanRole(f) === 'dancer' || fanRole(f) === 'visitor') && !f.pose.ground;
+    f.mouth = j.mouth;
+    f.bodyFlags = (upright ? FAN_BODY_FLAGS.upright : 0) | (f.pose.pointL ? FAN_BODY_FLAGS.pointL : 0) | (f.pose.pointR ? FAN_BODY_FLAGS.pointR : 0)
+      | (f.pose.ground ? FAN_BODY_FLAGS.ground : 0) | (f.look.print ? FAN_BODY_FLAGS.print : 0);
     const row = f.row ??= new Float64Array(FAN_ROW);
     let n = 0;
     row[n++] = f.slot; row[n++] = f.x; row[n++] = f.wy; row[n++] = f.z; row[n++] = f.heading;
@@ -237,7 +285,20 @@ export function createFanStand(restored, { light = false } = {}) {
       }
       stats.drawn = visible.length;
       stats.signs = holder.size;
+      // (the skinned bodies: `const skinned = near.choose(visible.filter(f => f.distance < (light ? 25 : 32)));`, choose
+      // taking the nearest first up to its `max`, each whose outfit is ready: all are here)
+      bodyCount = 0;
+      if (bodyOf) {
+        for (const f of visible.filter((f) => f.distance < view.skinned)) {
+          if (bodyCount >= view.bodies) break;
+          const at = bodyCount++ * FAN_BODY_ROW.length;
+          bodiesOut[at] = f.slot; bodiesOut[at + 1] = bodyOf(fanOutfit(f)) ?? -1; bodiesOut[at + 2] = f.mouth; bodiesOut[at + 3] = f.bodyFlags;
+        }
+      }
+      stats.bodies = bodyCount;
       return out.slice(0, n);
     },
+    /** The skinned bodies of the last drawing (packed): FAN_BODY_ROW numbers each, in the drawing's order. */
+    bodies: () => bodiesOut.slice(0, bodyCount * FAN_BODY_ROW.length),
   };
 }

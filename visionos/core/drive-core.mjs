@@ -143,7 +143,7 @@ import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
 import { miles } from '../../waterfront/units.mjs';
 import { buildCourse, windowedRoute, COURSES } from '../../waterfront/race/courses.mjs';
 import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
-import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
+import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW, FAN_BODY_ROW, FAN_BODY_FLAGS } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { createBumpMeter } from './bump-meter.mjs';
@@ -163,7 +163,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 90;
+export const CORE_VERSION = 91;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1410,7 +1410,7 @@ export function createDriveCore(source, options = {}) {
    */
   function cheer(given, { light: lightView = false } = {}) {
     const restored = given == null ? null : restoreFans(given);
-    stand = restored ? createFanStand(restored, { light: lightView }) : null;
+    stand = restored ? createFanStand(restored, { light: lightView, bodyOf: nearBodyOf }) : null;
     stand?.occupy(light);
     return stand?.fans.length ?? 0;
   }
@@ -1426,6 +1426,22 @@ export function createDriveCore(source, options = {}) {
     return cheering() ? stand.packed(car) : noFans;
   }
   /**
+   * A crowd file's place among the near bodies (the record nearPeople took: its riders, then the
+   * runners, then the visitors, as the scene's bodies list them), -1 for one it lacks or without a record.
+   */
+  function nearBodyOf(file) {
+    if (!nearRecord?.bodies) return -1;
+    return [...nearRecord.bodies, ...(nearRecord.runners ?? []), ...(nearRecord.visitors ?? [])].findIndex((b) => b.file === file);
+  }
+  /**
+   * The skinned bodies of the fans drawn by the last fansPacked (core/fans.mjs createFanStand
+   * bodies: a row of FAN_BODY_ROW numbers each, in the drawing's order), none while they do not
+   * cheer or without the near bodies' record.
+   */
+  function fanBodiesPacked() {
+    return cheering() ? stand.bodies() : noFans;
+  }
+  /**
    * The fans as the app draws them: { count, view: { budget, reach }, palette: the looks' colours
    * (linear red, green and blue), parts: FAN_PARTS, row: { head: FAN_HEAD, body: FAN_BODY, joints:
    * FAN_JOINTS, size: FAN_ROW }, card: FAN_CARD, signs }, or null without fans. Each fan's look is
@@ -1433,8 +1449,9 @@ export function createDriveCore(source, options = {}) {
    */
   function fansInfo() {
     if (!stand) return null;
-    return { count: stand.fans.length, view: { budget: stand.view.budget, reach: stand.view.reach }, palette: stand.palette, parts: FAN_PARTS,
-      row: { head: FAN_HEAD, body: FAN_BODY, joints: FAN_JOINTS.map(([k, n]) => ({ name: k, size: n })), size: FAN_ROW }, card: FAN_CARD, signs: stand.signs };
+    return { count: stand.fans.length, view: { budget: stand.view.budget, reach: stand.view.reach, skinned: stand.view.skinned, bodies: stand.view.bodies }, palette: stand.palette, parts: FAN_PARTS,
+      row: { head: FAN_HEAD, body: FAN_BODY, joints: FAN_JOINTS.map(([k, n]) => ({ name: k, size: n })), size: FAN_ROW }, bodyRow: FAN_BODY_ROW, bodyFlags: FAN_BODY_FLAGS,
+      card: FAN_CARD, signs: stand.signs };
   }
 
   /**
@@ -4368,7 +4385,7 @@ export function createDriveCore(source, options = {}) {
     jefferson,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, nearFallsPacked, nearTotesPacked, nearGesturesPacked, nearGreenPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, fanBodiesPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, nearFallsPacked, nearTotesPacked, nearGesturesPacked, nearGreenPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

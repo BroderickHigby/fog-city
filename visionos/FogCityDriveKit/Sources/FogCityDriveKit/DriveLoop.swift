@@ -272,6 +272,9 @@ public final class DriveLoop {
         /// the count of their readings, which moves on each time they are read again.
         public var fans: [FanInSight] = []
         public var fansRead: Int = 0
+        /// The fans the view draws in the game's skinned crowd bodies, posed (FanSkinned, NearPoser.fan;
+        /// none without a poser): their figures are not drawn, their cards raised by the lift.
+        public var fanBodies: [NearPose] = []
         /// The people nearest the cab as the game's skinned bodies, posed (none without a poser).
         public var near: [NearPose] = []
         /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
@@ -391,6 +394,8 @@ public final class DriveLoop {
         /// on each time they are read again (a tick ran, or a new drive began).
         public var fans: [FanInSight] = []
         public var fansRead: Int = 0
+        /// The fans drawn in the game's skinned crowd bodies (NearPoser.fan), by NearPeople with the near bodies.
+        public var fanBodies: [NearPose] = []
         /// The people nearest the cab as the game's skinned bodies, posed (none without a poser).
         public var near: [NearPose] = []
         /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
@@ -567,6 +572,7 @@ public final class DriveLoop {
     /// The drive has the opening race's fans (the core was given their record): as the last tick posed them.
     private let hasFans: Bool
     private var fans: [FanInSight] = []
+    private var fanBodies: [NearPose] = []
     /// The park's live groups as last read (DriveCore.parkLife), the version read, their poses and the readings.
     private var parkLife: ParkLifeInfo? = nil
     private var parkVersion = Int.min
@@ -895,6 +901,13 @@ public final class DriveLoop {
     /// The fans as the core posed them after the last tick.
     private func readFans() {
         fans = hasFans && (core.race != nil || leftRace) ? core.fanPoses() : []
+        // (fans-view.js: `if (isNear) f.wy += near.draw(f, joints);` for those near.choose gave a skinned body)
+        if let poser = nearPoser, !fans.isEmpty {
+            let byFan = Dictionary(fans.map { ($0.fan, $0) }, uniquingKeysWith: { a, _ in a })
+            fanBodies = core.fanBodies().compactMap { skinned in byFan[skinned.fan].flatMap { poser.fan($0, skinned: skinned) } }
+        } else {
+            fanBodies = []
+        }
         fansRead += 1
     }
 
@@ -959,7 +972,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
+             fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
              cableCars: cableCars, cableCrew: cableCrew, map: map, wharfCars: wharfCars, getaway: getawayThings)
     }
 
@@ -1443,7 +1456,7 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
+                    fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
              cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars, getaway: getawayThings)
     }

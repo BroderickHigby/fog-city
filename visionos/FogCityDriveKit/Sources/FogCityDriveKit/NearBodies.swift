@@ -155,6 +155,9 @@ public struct NearClipFile {
         public var content: Content
         /// The scene's own nodes above the top bone, column-major.
         public var chain: [Double]
+        /// The last of those nodes, `Bip01` (the one park-life/near-bodies.js moves to stand the
+        /// pelvis on the solved hips), as its own place, turn and scale; nil for a body without one.
+        public var root: Content?
         /// Each bone's rest: position x, y, z, turn x, y, z, w, scale x, y, z.
         public var rest: [[Double]]
         public var clips: [Clip]
@@ -382,6 +385,10 @@ public final class NearPoser {
     private let arms: [[GesturePose.Arm]?]
     /// Each body as green-poses.js createGreenActor makes it, from its idle clip's first pose (GreenPose.actor).
     private var greens: [GreenPose.Actor?] = []
+    /// Each body's own height (the scene's; nil for a runner's body), which scales a figure crowd's person wearing it.
+    public let heights: [Double?]
+    /// Each body as park-life/near-bodies.js makeBody measures it (FigurePose.actor; nil for one short of a limb bone).
+    private var figures: [FigurePose.Actor?] = []
 
     /// A body's shoes: their vertices before skinning with their joints and weights, and each joint's inverse bind.
     struct Feet {
@@ -393,11 +400,12 @@ public final class NearPoser {
 
     /// `skins`: each body's skin (rider-<body>.skin, then runner-<id>.skin, in the clips' body
     /// order: its joints are the body's bones), for the shoes; a body without one is not lifted. `clearance`, `most`: the
-    /// scene's nearBodies.feet.
-    public init(file: NearClipFile, skins: [SkinFile?], clearance: Double, most: Double) {
+    /// scene's nearBodies.feet. `heights`: each body's own height (the scene's bodies' `height`), for the figure crowds.
+    public init(file: NearClipFile, skins: [SkinFile?], clearance: Double, most: Double, heights: [Double?] = []) {
         self.file = file
         self.clearance = clearance
         self.most = most
+        self.heights = heights
         tables = file.header.bodies.map { body in
             body.clips.map { clip in
                 var table = [Int32](repeating: -1, count: body.skeleton.count * 3)
@@ -423,6 +431,11 @@ public final class NearPoser {
             let creation = self.locals(body: b, plays: idle.map { [NearBody.Play(clip: $0, time: 0, weight: 1)] } ?? [])
             return GreenPose.actor(names: body.skeleton.map { file.header.bones[$0] }, parents: body.parents, chain: NearPoser.chain(body), creation: creation)
         }
+        // (makeBody: `mixer.clipAction(idle).play(); mixer.update(0);` with the file's own idle clip, whose first
+        // frame is the file's rest, to 5e-8 m: the clips file's idle is the crowd's bank's)
+        figures = file.header.bodies.enumerated().map { b, body in
+            FigurePose.actor(body: body, names: body.skeleton.map { file.header.bones[$0] }, creation: self.locals(body: b, plays: []))
+        }
     }
 
     /// The scene's own nodes above a body's top bone (its `chain`) as a matrix.
@@ -438,7 +451,7 @@ public final class NearPoser {
     public static func load(_ scene: SceneManifest.NearBodies, dir: URL) throws -> NearPoser {
         let file = try NearClipFile(contentsOf: dir.appendingPathComponent(scene.file))
         let skins = try scene.bodies.map { try SkinFile(contentsOf: dir.appendingPathComponent($0.skin)) }
-        return NearPoser(file: file, skins: skins, clearance: scene.feet.clearance, most: scene.feet.most)
+        return NearPoser(file: file, skins: skins, clearance: scene.feet.clearance, most: scene.feet.most, heights: scene.bodies.map { $0.height })
     }
 
     /// The shoes of a skin, as HumanFeet's constructor picks them: for each side, the vertices
@@ -611,6 +624,33 @@ public final class NearPoser {
     /// The near bodies of a tick posed (those whose body the file has).
     public func pose(_ bodies: [NearBody]) -> [NearPose] {
         bodies.compactMap { posed($0)?.pose }
+    }
+
+    /// A figure crowd's person (`figure`, its `height` the body's own) in body `b`, posed as
+    /// park-life/near-bodies.js poses them (FigurePose, with the body's shoes), as a near body the
+    /// app draws: the root where the anchor stands, the top joint carrying the scale (the person's
+    /// height over the body's), the lift HumanFeet gives the shoes; with each bone's place in the
+    /// world. Nil for a body the file lacks or one short of a limb bone.
+    public func figure(id: Int, body b: Int, _ figure: FigurePose.Figure) -> (pose: NearPose, world: [simd_double4x4])? {
+        guard file.header.bodies.indices.contains(b), figures.indices.contains(b), let actor = figures[b], figure.height > 0 else { return nil }
+        let body = file.header.bodies[b]
+        let posed = FigurePose.pose(body: body, actor: actor, creation: locals(body: b, plays: []), figure: figure, feet: feet[b],
+                                    clearance: clearance, most: most)
+        var joints = posed.locals
+        if let top = body.parents.firstIndex(of: -1) { joints[top] = Self.decompose(posed.top) }
+        let pose = NearPose(id: id, body: b, position: SIMD3(posed.root.columns.3.x, posed.root.columns.3.y, posed.root.columns.3.z),
+                            yaw: figure.heading, lift: posed.lift, joints: joints)
+        return (pose, posed.world)
+    }
+
+    /// A fan the race's view gives a skinned body, posed in it as fans-view.js draws them (near.draw(f, joints)):
+    /// nil for one whose body the scene lacks or has no height for, or whose look is a print (drawn as the figure).
+    public func fan(_ fan: FanInSight, skinned: FanSkinned) -> NearPose? {
+        guard !skinned.print, heights.indices.contains(skinned.body), let height = heights[skinned.body] else { return nil }
+        let figure = FigurePose.Figure(position: SIMD3(fan.x, fan.y, fan.z), heading: fan.heading, H: fan.body.H, height: height,
+                                       joints: fan.joints, mouth: skinned.mouth, upright: skinned.upright, ground: skinned.ground,
+                                       pointL: skinned.pointL, pointR: skinned.pointR)
+        return self.figure(id: skinned.id, body: skinned.body, figure)?.pose
     }
 
     /// A near body handed over as the walker getting into the cab starts from (core/boarding.mjs
