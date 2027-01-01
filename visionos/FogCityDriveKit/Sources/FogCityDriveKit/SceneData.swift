@@ -1192,6 +1192,9 @@ public struct SceneManifest: Decodable {
             public var source: String
             /// The body's node in its file where it is not the riders' `node` (a runner's; nil for a rider's body).
             public var node: String?
+            /// One of the crowd's bodies: its own height as park-life/near-bodies.js load() measures it
+            /// (its Box3), which scales a figure crowd's person wearing it (FigurePose); nil for a runner's.
+            public var height: Double?
         }
         public struct Feet: Decodable {
             /// HumanFeet's CLEARANCE_M and MAX_CORRECTION_M.

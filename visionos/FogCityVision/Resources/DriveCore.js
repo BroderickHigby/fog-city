@@ -148016,19 +148016,22 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
 	* reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
-	* it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), and the skinned bodies'
-	* distance (`visible.filter(f => f.distance < (light ? 25 : 32))`, not carried).
+	* it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), the skinned bodies'
+	* distance (`visible.filter(f => f.distance < (light ? 25 : 32))`) and how many there are at most
+	* (`createNearBodies(root, light ? 4 : 14, { shoeContact: true })`).
 	*/
 	var FAN_VIEW = Object.freeze({
 		full: Object.freeze({
 			budget: 60,
 			reach: 132,
-			skinned: 32
+			skinned: 32,
+			bodies: 14
 		}),
 		light: Object.freeze({
 			budget: 32,
 			reach: 83,
-			skinned: 25
+			skinned: 25,
+			bodies: 4
 		}),
 		centre: 1.25
 	});
@@ -148154,6 +148157,47 @@ var FogCityDriveCore = (function(exports) {
 		].map((k) => [k, 3])
 	]);
 	var FAN_ROW = FAN_HEAD.length + FAN_BODY.length + FAN_JOINTS.reduce((n, [, k]) => n + k, 0);
+	/**
+	* fanBodiesPacked(): for each fan of the last drawing (packed) that the view gives a skinned body
+	* (near-bodies.js choose: of those within the view's `skinned` metres, the nearest first, as many
+	* as its `bodies`; every outfit is loaded here), a row of FAN_BODY_ROW numbers: the fan (its
+	* slot), its body (the near bodies record's place of the file fanOutfit picks; -1 for one the
+	* record lacks), solvePose's `mouth`, and FAN_BODY_FLAGS.
+	*/
+	var FAN_BODY_ROW = Object.freeze([
+		"fan",
+		"body",
+		"mouth",
+		"flags"
+	]);
+	/**
+	* A skinned fan's switches, as bits: upright (near-bodies.js pose: `(e.m.role === 'dancer' ||
+	* e.m.role === 'visitor') && !e.pose.ground`, its shoes turned with the step), pointL and pointR
+	* (the pose's toes pointed: that shoe aimed at its toe), ground (the pose is down: no standing on
+	* the ground) and print (the look is a print, which the headset does not fit to a body: drawn as
+	* the figure).
+	*/
+	var FAN_BODY_FLAGS = Object.freeze({
+		upright: 1,
+		pointL: 2,
+		pointR: 4,
+		ground: 8,
+		print: 16
+	});
+	/** fans-view.js member's role (`const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';`). */
+	var fanRole = (f) => [
+		"airGuitar",
+		"raiseRoof",
+		"robot"
+	].includes(f.action) ? "dancer" : "visitor";
+	/**
+	* The crowd file a fan's skinned body wears: near-bodies.js outfitOf (`CROWD_FILES[(m.seed >>> 3) %
+	* CROWD_FILES.length]`) of the seed fans-view.js member deals (`const seed = f.seed + 8 *
+	* (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);`).
+	*/
+	function fanOutfit(f) {
+		return CROWD_FILES[(f.seed + 8 * (characterFor$1(f.slot) - (f.seed >>> 3) % CROWD_FILES.length) >>> 3) % CROWD_FILES.length];
+	}
 	/** The record (or its JSON text) back as the game's cast: planFans's fans with their slot and look. */
 	function restoreFans(given) {
 		let record = given;
@@ -148227,20 +148271,25 @@ var FogCityDriveCore = (function(exports) {
 	* The fans of a restored record, as createFans keeps them: their clock (it runs only while they
 	* cheer), the furniture that hides those standing where it is (the game's furnitureBlocksFans over
 	* the street furniture the app draws), and each tick's drawing. `light`: the view's light setting.
+	* `bodyOf(file)`: a crowd file's place among the near bodies (-1 for one it lacks), or null for
+	* no skinned bodies (every fan a figure).
 	*/
 	/** The side of the square cells the stand keeps the cast in, metres. */
 	var CELL_M = 32;
-	function createFanStand(restored, { light = false } = {}) {
+	function createFanStand(restored, { light = false, bodyOf = null } = {}) {
 		const { fans, palette } = restored;
 		const view = light ? FAN_VIEW.light : FAN_VIEW.full;
 		const out = new Float64Array(view.budget * FAN_ROW);
+		const bodiesOut = new Float64Array(view.bodies * FAN_BODY_ROW.length);
+		let bodyCount = 0;
 		let time = 0, ticks = 0, occupied = null;
 		const stats = {
 			total: fans.length,
 			budget: view.budget,
 			drawn: 0,
 			signs: 0,
-			posed: 0
+			posed: 0,
+			bodies: 0
 		};
 		const cells = /* @__PURE__ */ new Map(), key = (i, j) => i * 65536 + j;
 		for (const f of fans) {
@@ -148282,6 +148331,9 @@ var FogCityDriveCore = (function(exports) {
 			f.wy = f.y;
 			const j = solvePose(f.d, f.pose);
 			joints?.(f, j);
+			const upright = (fanRole(f) === "dancer" || fanRole(f) === "visitor") && !f.pose.ground;
+			f.mouth = j.mouth;
+			f.bodyFlags = (upright ? FAN_BODY_FLAGS.upright : 0) | (f.pose.pointL ? FAN_BODY_FLAGS.pointL : 0) | (f.pose.pointR ? FAN_BODY_FLAGS.pointR : 0) | (f.pose.ground ? FAN_BODY_FLAGS.ground : 0) | (f.look.print ? FAN_BODY_FLAGS.print : 0);
 			const row = f.row ??= new Float64Array(FAN_ROW);
 			let n = 0;
 			row[n++] = f.slot;
@@ -148352,8 +148404,20 @@ var FogCityDriveCore = (function(exports) {
 				}
 				stats.drawn = visible.length;
 				stats.signs = holder.size;
+				bodyCount = 0;
+				if (bodyOf) for (const f of visible.filter((f) => f.distance < view.skinned)) {
+					if (bodyCount >= view.bodies) break;
+					const at = bodyCount++ * FAN_BODY_ROW.length;
+					bodiesOut[at] = f.slot;
+					bodiesOut[at + 1] = bodyOf(fanOutfit(f)) ?? -1;
+					bodiesOut[at + 2] = f.mouth;
+					bodiesOut[at + 3] = f.bodyFlags;
+				}
+				stats.bodies = bodyCount;
 				return out.slice(0, n);
-			}
+			},
+			/** The skinned bodies of the last drawing (packed): FAN_BODY_ROW numbers each, in the drawing's order. */
+			bodies: () => bodiesOut.slice(0, bodyCount * FAN_BODY_ROW.length)
 		};
 	}
 	//#endregion
@@ -172874,7 +172938,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 90;
+	var CORE_VERSION = 91;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -174279,7 +174343,10 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function cheer(given, { light: lightView = false } = {}) {
 			const restored = given == null ? null : restoreFans(given);
-			stand = restored ? createFanStand(restored, { light: lightView }) : null;
+			stand = restored ? createFanStand(restored, {
+				light: lightView,
+				bodyOf: nearBodyOf
+			}) : null;
 			stand?.occupy(light);
 			return stand?.fans.length ?? 0;
 		}
@@ -174294,6 +174361,26 @@ var FogCityDriveCore = (function(exports) {
 			return cheering() ? stand.packed(car) : noFans;
 		}
 		/**
+		* A crowd file's place among the near bodies (the record nearPeople took: its riders, then the
+		* runners, then the visitors, as the scene's bodies list them), -1 for one it lacks or without a record.
+		*/
+		function nearBodyOf(file) {
+			if (!nearRecord?.bodies) return -1;
+			return [
+				...nearRecord.bodies,
+				...nearRecord.runners ?? [],
+				...nearRecord.visitors ?? []
+			].findIndex((b) => b.file === file);
+		}
+		/**
+		* The skinned bodies of the fans drawn by the last fansPacked (core/fans.mjs createFanStand
+		* bodies: a row of FAN_BODY_ROW numbers each, in the drawing's order), none while they do not
+		* cheer or without the near bodies' record.
+		*/
+		function fanBodiesPacked() {
+			return cheering() ? stand.bodies() : noFans;
+		}
+		/**
 		* The fans as the app draws them: { count, view: { budget, reach }, palette: the looks' colours
 		* (linear red, green and blue), parts: FAN_PARTS, row: { head: FAN_HEAD, body: FAN_BODY, joints:
 		* FAN_JOINTS, size: FAN_ROW }, card: FAN_CARD, signs }, or null without fans. Each fan's look is
@@ -174305,7 +174392,9 @@ var FogCityDriveCore = (function(exports) {
 				count: stand.fans.length,
 				view: {
 					budget: stand.view.budget,
-					reach: stand.view.reach
+					reach: stand.view.reach,
+					skinned: stand.view.skinned,
+					bodies: stand.view.bodies
 				},
 				palette: stand.palette,
 				parts: FAN_PARTS,
@@ -174318,6 +174407,8 @@ var FogCityDriveCore = (function(exports) {
 					})),
 					size: FAN_ROW
 				},
+				bodyRow: FAN_BODY_ROW,
+				bodyFlags: FAN_BODY_FLAGS,
 				card: FAN_CARD,
 				signs: stand.signs
 			};
@@ -177957,7 +178048,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 90,
+				coreVersion: 91,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -178070,6 +178161,7 @@ var FogCityDriveCore = (function(exports) {
 			cheer,
 			fansInfo,
 			fansPacked,
+			fanBodiesPacked,
 			peopleInfo,
 			peoplePacked,
 			nearPeople,
@@ -178953,6 +179045,11 @@ var FogCityDriveCore = (function(exports) {
 			* a fan), none while they do not cheer.
 			*/
 			fanPoses: () => core.fansPacked(),
+			/**
+			* The skinned bodies of the fans fanPoses drew last (drive-core.mjs fanBodiesPacked: core/fans.mjs
+			* FAN_BODY_ROW numbers a body), none while they do not cheer or without the near bodies.
+			*/
+			fanBodies: () => core.fanBodiesPacked(),
 			/**
 			* Where everyone on the pavements stands and how fast each walks, as one number (the game's
 			* own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.

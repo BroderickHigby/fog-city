@@ -770,3 +770,211 @@ export function nearGreen(header, body, actor, locals, move) {
   }
   return pivot.slice();
 }
+
+/** park-life/near-bodies.js `BONES` and the limb bones `LIMBS` a body must have to be drawn (else it stays the figure). */
+export const FIGURE_BONES = Object.freeze(['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
+  ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))]);
+export const FIGURE_LIMBS = Object.freeze(['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot']);
+/** rig.mjs solvePose's joints as a figure row hands them (core/figure-bodies.mjs FIGURE_JOINTS): P, the three turns (nine numbers each, row by row), then the places. */
+export const FIGURE_JOINT_NAMES = Object.freeze(['P', 'Rp', 'Rc', 'Rh', 'hipL', 'hipR', 'neck', 'shL', 'shR', 'head', 'elL', 'elR', 'wrL', 'wrR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR']);
+
+/** The content (the scene's own root) as a matrix, raised `dy` within its parent: compose(t + (0, dy, 0), r, s). */
+function contentMatrix(body, dy = 0) {
+  const m = new Float64Array(16), { t, r, s } = body.content;
+  compose(m, 0, [t[0], t[1] + dy, t[2]], r, s);
+  return m;
+}
+const identity4 = () => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+const position4 = (m, o = 0) => [m[o + 12], m[o + 13], m[o + 14]];
+/** three.js Matrix4.decompose's scale (getWorldScale). */
+function worldScale(e, o = 0) {
+  const det = e[o] * (e[o + 5] * e[o + 10] - e[o + 9] * e[o + 6]) - e[o + 4] * (e[o + 1] * e[o + 10] - e[o + 9] * e[o + 2]) + e[o + 8] * (e[o + 1] * e[o + 6] - e[o + 5] * e[o + 2]);
+  let sx = Math.sqrt(e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2]);
+  const sy = Math.sqrt(e[o + 4] * e[o + 4] + e[o + 5] * e[o + 5] + e[o + 6] * e[o + 6]), sz = Math.sqrt(e[o + 8] * e[o + 8] + e[o + 9] * e[o + 9] + e[o + 10] * e[o + 10]);
+  if (det < 0) sx = -sx;
+  return [sx, sy, sz];
+}
+/** rotQ: a row-by-row 3x3 turn (rig.mjs) as a quaternion (Matrix4.set(R0, R1, R2, 0, R3, …) then setFromRotationMatrix). */
+const rowTurn = (R) => quatOfRotation([R[0], R[3], R[6], 0, R[1], R[4], R[7], 0, R[2], R[5], R[8], 0, 0, 0, 0, 1]);
+
+/**
+ * What park-life/near-bodies.js makeBody works out from a body as made (`creation`: its bones as
+ * the idle clip's first pose leaves them, nearPoser's numbers), with its anchor unturned and
+ * unscaled: its bones by name (BONES, less `Bip01_`, and the root `Bip01`), whether the left arm
+ * stands to the right (`flip`: `left > 0`), and each side's sole, the foot's turn in the anchor's
+ * frame with the bind toe-out taken off (`soles`, made only for a body with shoe contact). Null for
+ * a body short of a limb bone (load(): such a body is 'failed', and the person stays a figure).
+ */
+export function figureActor(header, body, creation, { shoeContact = true } = {}) {
+  const byName = new Map();
+  body.skeleton.forEach((g, j) => { if (!byName.has(header.bones[g])) byName.set(header.bones[g], j); });
+  const bones = new Map();
+  for (const n of FIGURE_BONES) if (byName.has('Bip01_' + n)) bones.set(n, byName.get('Bip01_' + n));
+  if (!FIGURE_LIMBS.every((n) => bones.has(n))) return null;
+  const places = bonePlaces(body, creation), content = contentMatrix(body), world = new Float64Array(places.length);
+  for (let j = 0; j < places.length / 16; j++) multiply(world, j * 16, content, 0, places, j * 16);
+  const left = bones.has('L_UpperArm') ? world[bones.get('L_UpperArm') * 16 + 12] : -1;
+  const soles = new Map();
+  if (shoeContact) for (const side of ['L', 'R']) {
+    const foot = bones.get(side + '_Foot'), toe = bones.get(side + '_Toe0');
+    if (foot === undefined || toe === undefined) continue;
+    const v1 = sub3(position4(world, toe * 16), position4(world, foot * 16));
+    const yaw = Math.atan2(v1[0], -v1[2]);
+    soles.set(side, qmul(fromAxisAngle([0, 1, 0], yaw), worldTurn(world, foot * 16)));
+  }
+  return { bones, root: !!body.root, flip: left > 0, soles };
+}
+
+/**
+ * A figure crowd's person as the game's skinned crowd body poses it (park-life/near-bodies.js
+ * createNearBodies pose(b, e, j), which draw() calls): the body's bones as made, the anchor at the
+ * person's place turned by -heading and scaled to their height (`H / height`: bodyDims's height over
+ * the body's own, its Box3 as loaded), the pelvis moved to the solved hip centre, the pelvis, chest
+ * (split over two spine bones), neck and head turned to the solved frames, the jaw opened by the
+ * mouth, each limb bone aimed along its solved limb (the sides swapped for a body whose left arm
+ * stands to the right), the shoes turned with the step (upright) or aimed at the toes, then stood on
+ * the ground: the lower foot at the lower solved ankle and the shoes lifted by HumanFeet (update
+ * (false), with no floor: its lowest shoe vertex FEET.clearance over the anchor's plane).
+ * `figure`: { x, y, z, heading, H, height, joints (solvePose's, or jointsOf's for one down), upright
+ * (a dancer or visitor not down), ground, pointL, pointR, mouth }; `feet`: { skin, shoes } for a body
+ * with shoe contact, else null. `parent`: the crowd's frame (16 numbers; the identity for one in the
+ * world's). Returns the bones (`locals`), each bone's world matrix (`world`), the anchor's matrix
+ * without its scale (`root`: translate then turn, as a near body's root), the top bone's matrix in
+ * it with the scale, the lift and the body's place in the stance folded in (`top`), and the lift in
+ * metres (`lift`, what draw() returns).
+ */
+export function nearFigure(header, body, actor, creation, figure, feet = null, parent = identity4()) {
+  const { bones } = actor, j = figure.joints, s = figure.H / figure.height, count = body.skeleton.length;
+  const locals = Float64Array.from(creation);
+  let anchorY = figure.y, stanceY = 0, bodyY = 0;
+  // (the chain as the node Bip01 under its parent, so that the pelvis's move can move Bip01 as the page's `bones.root.position.add`)
+  const rootNode = new Float64Array(16), chainParent = new Float64Array(16), chain = Float64Array.from(body.chain);
+  const rootAt = body.root ? [...body.root.t] : null;
+  if (body.root) { compose(rootNode, 0, body.root.t, body.root.r, body.root.s); multiply(chainParent, 0, body.chain, 0, invert4(rootNode), 0); }
+  const chained = { ...body, chain };
+  const turnY = [0, Math.sin(-figure.heading / 2), 0, Math.cos(-figure.heading / 2)];
+  const anchorWorld = new Float64Array(16), anchorLocal = new Float64Array(16), bodyWorld = new Float64Array(16), tmp = new Float64Array(16);
+  let places = null, world = new Float64Array(count * 16), anchorInverse = null;
+  const update = () => {
+    compose(anchorLocal, 0, [figure.x, anchorY, figure.z], turnY, [s, s, s]);
+    multiply(anchorWorld, 0, parent, 0, anchorLocal, 0);
+    anchorInverse = invert4(anchorWorld);
+    compose(tmp, 0, [0, stanceY, 0], [0, 0, 0, 1], [1, 1, 1]);
+    multiply(bodyWorld, 0, anchorWorld, 0, tmp, 0);
+    multiply(bodyWorld, 0, bodyWorld, 0, contentMatrix(body, bodyY), 0);
+    if (body.root) { compose(rootNode, 0, rootAt, body.root.r, body.root.s); multiply(chain, 0, chainParent, 0, rootNode, 0); }
+    places = bonePlaces(chained, locals);
+    for (let k = 0; k < count; k++) multiply(world, k * 16, bodyWorld, 0, places, k * 16);
+  };
+  const parentWorld = (k) => {
+    const p = body.parents[k];
+    if (p >= 0) return world.subarray(p * 16, p * 16 + 16);
+    const m = new Float64Array(16);
+    multiply(m, 0, bodyWorld, 0, chain, 0);
+    return m;
+  };
+  const setTurn = (k, q) => locals.set(q, k * 10 + 3);
+  update();
+  const aq = worldTurn(anchorWorld), aqi = conj(aq);
+  // Rotate a bone by dq (a rotation in the anchor's frame), keeping its children attached.
+  const rotateBone = (k, dq) => {
+    if (k === undefined) return;
+    const pq = worldTurn(parentWorld(k)), q2 = qmul(qmul(qmul(aq, dq), aqi), worldTurn(world, k * 16));
+    setTurn(k, qmul(conj(pq), q2));
+    update();
+  };
+  // Turn `bone` so that `child` lies along direction dir (anchor frame).
+  const aim = (k, child, dir) => {
+    if (k === undefined || child === undefined) return;
+    const v1 = position4(world, k * 16), v2 = unit3(sub3(position4(world, child * 16), v1));
+    const v3 = rotate(unit3(dir), aq);
+    const q = fromUnitVectors(v2, v3), pq = worldTurn(parentWorld(k));
+    setTurn(k, qmul(conj(pq), qmul(q, worldTurn(world, k * 16))));
+    update();
+  };
+  // pelvis to the solved hip centre
+  const pel = bones.get('Pelvis');
+  if (actor.root && pel !== undefined) {
+    const v1 = transform(position4(world, pel * 16), anchorInverse);
+    const delta = sub3([j.P[0] / s, j.P[1] / s, j.P[2] / s], v1);
+    let v3 = rotate(delta, aq).map((v) => v * s);
+    // (move the biped root by delta: anchor frame -> the root's parent's frame)
+    const pm = new Float64Array(16);
+    multiply(pm, 0, bodyWorld, 0, chainParent, 0);
+    const ws = worldScale(pm);
+    v3 = rotate(v3, conj(worldTurn(pm)));
+    rootAt[0] += v3[0] / ws[0]; rootAt[1] += v3[1] / ws[1]; rootAt[2] += v3[2] / ws[2];
+    update();
+  }
+  let qa = rowTurn(j.Rp);
+  rotateBone(pel, qa);
+  // chest relative to the pelvis, split over two spine bones
+  const qb = rowTurn(j.Rc);
+  let qc = qmul(qb, conj(qa));
+  const half = slerp([0, 0, 0, 1], qc, 0.5);
+  rotateBone(bones.get('Spine1'), half); rotateBone(bones.get('Spine2'), half);
+  qa = rowTurn(j.Rh); qc = qmul(qa, conj(qb));
+  rotateBone(bones.get('Neck'), slerp([0, 0, 0, 1], qc, 0.4)); rotateBone(bones.get('Head'), slerp([0, 0, 0, 1], qc, 0.6));
+  if (bones.has('MJaw') && j.mouth > 0.01) rotateBone(bones.get('MJaw'), fromAxisAngle([1, 0, 0], 0.22 * j.mouth));
+  const L = actor.flip ? 'R' : 'L', R = actor.flip ? 'L' : 'R';
+  for (const [side, sh, el, wr, hip, kn, an, to] of [[L, j.shL, j.elL, j.wrL, j.hipL, j.knL, j.anL, j.toL], [R, j.shR, j.elR, j.wrR, j.hipR, j.knR, j.anR, j.toR]]) {
+    aim(bones.get(side + '_UpperArm'), bones.get(side + '_Forearm'), sub3(el, sh));
+    aim(bones.get(side + '_Forearm'), bones.get(side + '_Hand'), sub3(wr, el));
+    aim(bones.get(side + '_Thigh'), bones.get(side + '_Calf'), sub3(kn, hip));
+    aim(bones.get(side + '_Calf'), bones.get(side + '_Foot'), sub3(an, kn));
+    const foot = bones.get(side + '_Foot');
+    if (figure.upright && actor.soles.has(side) && !(side === L ? figure.pointL : figure.pointR)) {
+      // Turn the whole shoe with the step, without importing shin roll.
+      const yaw = Math.atan2(to[0] - an[0], an[2] - to[2]);
+      const pq = conj(worldTurn(parentWorld(foot)));
+      setTurn(foot, qmul(qmul(qmul(pq, aq), fromAxisAngle([0, 1, 0], -yaw)), actor.soles.get(side)));
+      update();
+    } else if (bones.has(side + '_Toe0')) aim(foot, bones.get(side + '_Toe0'), sub3(to, an));
+  }
+  // stand on the ground: put the lower foot where the solved lower ankle is
+  if (!figure.ground && bones.has('L_Foot') && bones.has('R_Foot') && actor.root) {
+    const fl = transform(position4(world, bones.get('L_Foot') * 16), anchorInverse)[1], fr = transform(position4(world, bones.get('R_Foot') * 16), anchorInverse)[1];
+    const want = Math.min(j.anL[1], j.anR[1]) / s, have = Math.min(fl, fr);
+    if (feet) {
+      bodyY += want - have;
+      update();
+      stanceY = feetStance(feet, bodyWorld, anchorInverse, places);
+      update();
+    } else { anchorY += (want - have) * s; update(); }
+  }
+  const root = new Float64Array(16), top = new Float64Array(16), topBone = body.parents.indexOf(-1);
+  compose(root, 0, [figure.x, anchorY, figure.z], turnY, [1, 1, 1]);
+  // (the top bone in the root's frame: scale, stance, content, chain, then the bone's own)
+  compose(top, 0, [0, stanceY * s, 0], [0, 0, 0, 1], [s, s, s]);
+  multiply(top, 0, top, 0, contentMatrix(body, bodyY), 0);
+  multiply(top, 0, top, 0, places, topBone * 16);
+  return { locals, world, root, top, lift: feet ? stanceY * s : 0, scale: s, places, chain };
+}
+
+/**
+ * HumanFeet update(false) with no floor, for a body whose content is at `bodyWorld` under its
+ * anchor (the stance at rest): the lowest shoe vertex in the anchor's frame, and the stance raised to
+ * keep it FEET.clearance over the anchor's plane, at most FEET.most (0 when it is high enough).
+ */
+function feetStance({ skin, shoes }, bodyWorld, anchorInverse, places) {
+  const inContent = new Float64Array(16);
+  multiply(inContent, 0, anchorInverse, 0, bodyWorld, 0);
+  const binds = skin.header.joints.map((jt) => jt.inverseBind);
+  const skinning = skin.header.joints.map((_, k) => { const m = new Float64Array(16); multiply(m, 0, places, k * 16, binds[k], 0); multiply(m, 0, inContent, 0, m, 0); return m; });
+  let low = Infinity;
+  for (const shoe of shoes) for (const [p, list] of shoe.entries()) {
+    const { positions, joints, weights } = skin.parts[p];
+    for (const v of list) {
+      const px = positions[v * 3], py = positions[v * 3 + 1], pz = positions[v * 3 + 2];
+      let vy = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = weights[v * 4 + k];
+        if (w === 0) continue;
+        const m = skinning[joints[v * 4 + k]];
+        vy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w;
+      }
+      low = Math.min(low, vy);
+    }
+  }
+  return Number.isFinite(low) && low < FEET.clearance ? Math.min(FEET.most, FEET.clearance - low) : 0;
+}

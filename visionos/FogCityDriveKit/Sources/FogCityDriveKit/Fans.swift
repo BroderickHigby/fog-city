@@ -150,6 +150,47 @@ public struct FanJoints: Equatable {
 /// A fan the core drew after a tick (core/fans.mjs FAN_ROW): their place in the cast, where they
 /// stand and face, the card when they hold it (its slogan's place in the record's signs, its
 /// centre and its turns), how far from the eye, their body and their joints.
+/// A fan the race's view gives one of the game's skinned crowd bodies in place of the figure
+/// (core/fans.mjs FAN_BODY_ROW: fans-view.js `near.choose`, the nearest within 32 m, 14 at most):
+/// which fan (its slot, FanInSight.fan), the near body it wears (the crowd's file fans-view.js
+/// member deals; -1 for one the scene lacks), the mouth solvePose opens, and its switches
+/// (FAN_BODY_FLAGS).
+public struct FanSkinned: Equatable {
+    public var fan: Int
+    public var body: Int
+    public var mouth: Double
+    public var flags: Int
+    /// A dancer or visitor standing (near-bodies.js pose's `upright`): the shoes turn with the step.
+    public var upright: Bool { flags & 1 != 0 }
+    public var pointL: Bool { flags & 2 != 0 }
+    public var pointR: Bool { flags & 4 != 0 }
+    /// Down: not stood on the ground.
+    public var ground: Bool { flags & 8 != 0 }
+    /// The look is a print, which near-bodies.js fits to the body (its flares and pressed hair): the
+    /// headset keeps the figure, in the print's colours.
+    public var print: Bool { flags & 16 != 0 }
+    /// The game's person id of a fan (fans-view.js: `id: 9e6 + f.slot`), the near people's id of their body.
+    public var id: Int { Self.idBase + fan }
+    public static let idBase = 9_000_000
+
+    public init(fan: Int, body: Int, mouth: Double, flags: Int) {
+        self.fan = fan
+        self.body = body
+        self.mouth = mouth
+        self.flags = flags
+    }
+
+    /// A skinned fan's numbers in a packed list.
+    public static let width = 4
+
+    /// The skinned fans of a packed list (DriveCore.fanBodies; an unfinished last row is left out).
+    public static func bodies(packed v: [Double]) -> [FanSkinned] {
+        stride(from: 0, to: v.count - width + 1, by: width).map { at in
+            FanSkinned(fan: Int(v[at]), body: Int(v[at + 1]), mouth: v[at + 2], flags: Int(v[at + 3]))
+        }
+    }
+}
+
 public struct FanInSight: Equatable {
     public var fan: Int
     public var x: Double

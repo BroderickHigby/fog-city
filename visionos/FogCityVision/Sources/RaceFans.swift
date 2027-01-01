@@ -51,6 +51,8 @@ final class RaceFans {
     /// How many fans are drawn now, and how many cards they hold.
     private(set) var shown = 0
     private(set) var held = 0
+    /// How many fans are drawn in a skinned body now (by the near people), not as figures.
+    private(set) var skinned = 0
     /// Models made so far (pieces and cards).
     private(set) var made = 0
 
@@ -77,13 +79,18 @@ final class RaceFans {
 
     /// This tick's fans (DriveLoop's `fans`, nearest first), when the loop read them (`read`: a
     /// new number each time it reads them). None: the race is not cheering, and nobody is drawn.
-    func update(_ fans: [FanInSight], read: Int) {
+    /// `bodies`: those drawn in the game's skinned crowd bodies (DriveLoop's `fanBodies`, drawn by
+    /// NearPeople), whose figures are not drawn and whose cards are raised by the body's lift.
+    func update(_ fans: [FanInSight], read: Int, bodies: [NearPose] = []) {
         guard read != self.read else { return }
         self.read = read
         guard !fans.isEmpty else { clear(); return }
         if !root.isEnabled { root.isEnabled = true }
+        // (fans-view.js: `if (isNear) f.wy += near.draw(f, joints);`, then `if (!isNear || near.coming(m)) figures.person(...)`)
+        let lifts = Dictionary(bodies.map { ($0.id - FanSkinned.idBase, $0.lift) }, uniquingKeysWith: { a, _ in a })
+        skinned = lifts.count
         var seen: Set<Int> = []
-        for fan in fans where fan.fan >= 0 && fan.fan < looks.count { seen.insert(fan.fan) }
+        for fan in fans where fan.fan >= 0 && fan.fan < looks.count && lifts[fan.fan] == nil { seen.insert(fan.fan) }
         for (fan, slot) in slots where !seen.contains(fan) {
             slot.root.isEnabled = false
             slot.drawn = nil
@@ -103,7 +110,9 @@ final class RaceFans {
         for fan in fans where fan.card >= 0 && fan.card < record.signs.count {
             guard let card = card(fan.card) else { continue }
             holding.insert(fan.card)
-            card.transform = Transform(scale: SIMD3(repeating: 1), rotation: Self.float(fan.cardTurn), translation: Self.float(fan.cardAt))
+            // (holdCard's `e.wy` is the lifted one for a fan in a body)
+            let at = fan.cardAt + SIMD3(0, lifts[fan.fan] ?? 0, 0)
+            card.transform = Transform(scale: SIMD3(repeating: 1), rotation: Self.float(fan.cardTurn), translation: Self.float(at))
             if !card.isEnabled { card.isEnabled = true }
         }
         for (sign, card) in cards where !holding.contains(sign) && card.isEnabled { card.isEnabled = false }
@@ -128,6 +137,7 @@ final class RaceFans {
         if root.isEnabled { root.isEnabled = false }
         shown = 0
         held = 0
+        skinned = 0
     }
 
     /// A slot for the fan: a spare one, or a new one.

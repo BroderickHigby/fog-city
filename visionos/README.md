@@ -351,7 +351,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`fans.fcm`, from `figures.js`) tinted with the look's colour, and each card from the game's
   canvas recipe. It draws the game's light view by default (the 32 nearest within 83 m, as the
   game draws on a low setting or a touch screen), because every piece is a model of its own
-  here: `-fansFull YES` for the full view, `-fans NO` for empty kerbs.
+  here: `-fansFull YES` for the full view, `-fans NO` for empty kerbs. The nearest of them wear
+  the game's skinned crowd bodies as its view swaps them in (since Jan 1, "The race's nearest fans
+  in bodies", below).
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
@@ -1607,6 +1609,27 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Not as the page has them: they appear as if their bodies had loaded straight after the frame that
   started the visit (the page's appear a few frames later), a knocked visitor's tumble starts from a
   standing body, their contact shadows are the system's grounding shadow, and nobody is a robot.
+- **The race's nearest fans in bodies** (Jan 1, CORE_VERSION 91). The game's race view swaps the
+  nearest fans' figures for its skinned crowd bodies (`race/fans-view.js` `createFans`: the park's
+  `createNearBodies`, 14 within 32 m, or 4 within 25 m on its light setting, a fan's outfit the
+  crowd file their cast character picks) and poses each from the same solved joints the figure
+  takes (`park-life/near-bodies.js` `pose`: the pelvis moved to the hips by the skeleton's `Bip01`
+  node, the spine and neck split, the jaw opened by the fan's mouth, each limb aimed at its joint,
+  a dancer's or visitor's feet turned with their step and stood on the ground, the fan lifted by
+  what `draw` returns, the sign card with them). The core picks them as the view does
+  (`core/fans.mjs`: the nearest fans the view draws within the reach, as many as the view's
+  bodies, each row the fan, the body, the mouth and what its pose needs to know:
+  `fanBodiesPacked`), and the app poses them in the near people's bodies (the kit's `FigurePose`,
+  `tools/near-pose.mjs nearFigure` in JavaScript), hiding those fans' figures and lifting their
+  cards. The scene's near bodies now carry each crowd body's height as the game measures it when
+  made, and each body's `Bip01` node. A fan in a printed look (about 1 in 8 of the nearest) stays
+  the figure: the game fits the print to the body, which the headset does not bake. The bodies
+  need the near people on (they are by default). `figure-bodies.spec` runs the game's own module
+  in Node on its own models through a race: the same fans in the same bodies, the JavaScript
+  pose's bones where the game's pose puts them (within 1e-6 m over 4,313 fans in the race and 200
+  posed otherwise: toes pointed, down, a runner, the jaw open; the game skins the shoes from its
+  parsed file, the mirror from the scene's skin) with the same lift; the kit's `FigureBodiesTests`
+  holds the Swift pose to the game's bones (`reference-fan-bodies.json`, 177 samples).
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -3048,6 +3071,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `Figures.person` puts for 19 of them, in every kind of look the cast has. The drift guard pins
     `fans-view.js`'s card recipe, `holdCard`, `member`, budget, reach and frame, `race/index.js`'s
     cheering, `figures.js`'s finish, and `person` with the pieces it puts (by a hash of their lines).
+  - the race's nearest fans in bodies (`figure-bodies.spec-node.mjs`): each fan's outfit is the one
+    the game's `outfitOf` gives their member; every crowd body in the scene has the height the
+    game's body measures when made; through a race with the game's test driver, beside the game's
+    own `createNearBodies` run in Node on its own models, the core puts the same fans in bodies as
+    the module's `choose`, and the JavaScript pose puts each bone where the game's `pose` puts it
+    with the same lift, also in poses no fan of that race takes; the bundle hands the app the same
+    rows. The drift guard pins `near-bodies.js`'s `makeBody`, `pose`, `rotate` and `aim` (by a hash
+    of their lines), `fans-view.js`'s swap and the app's lines that draw them.
   - the walkers of the side streets and the market (`walkers.spec-node.mjs`): every square the
     record keeps lays out the game's own walks on the slice (with `main.js`'s extra walkers on a
     main street), every square with walks within 100 m of the course or the Fort Point ride is kept (or passes a station left out, or its kerbs
@@ -5415,6 +5446,13 @@ The cloud cannot measure or judge these:
     push-up's palms stay on the grass, whether a kissing couple's faces meet without passing through
     each other, whether anyone floats above or sinks into the lawn, and whether the poses read as
     friendly at that distance in both eyes.
+112. **The race's nearest fans in bodies** (Jan 1) have never been seen on the headset. Race the
+    opening run with `-fansFull YES` and pass slowly along the Embarcadero's kerbs: the nearest
+    fans should be in clothes and skin like the pavement's people, waving, clapping, doing the
+    robot or raising the roof, their signs in their hands, the rest the simple figures. Say
+    whether a fan swaps between body and figure with a visible pop as the cab passes, whether any
+    body's feet float or sink, whether an arm passes through the body, and whether the signs stay
+    in the hands.
 
 ## Street scenery from the running game
 
@@ -5796,10 +5834,12 @@ The spray off wet paving (the drive is always dry) is not carried. A controller 
 game's does only while it drives: a touch on the panel or a key stops the pulses until the stick
 or a trigger is used again, as main.js's `gamepadDriving` has it.
 The race's fans: the game draws only those in its camera's view and swaps in skinned bodies,
-with contact shadows, for the few within 25 m; here the nearest are drawn all round the cab
-(the rider can turn to any of them), every fan is the figure, and the body's two middle pieces
-cast the system's soft grounding shadow. Each fan is posed every other tick where the game
-poses each every frame, stands on the stone top its plan found (not `main.js`
+with contact shadows, for the nearest within 32 m (25 m on its light setting); here the nearest
+are drawn all round the cab (the rider can turn to any of them) and so are the bodies, a fan in
+a printed look stays the figure (the game fits the print to the body), and the figure's two
+middle pieces and each body cast the system's soft grounding shadow. Each fan is posed every
+other tick where the game poses each every frame (its bodies beyond 12 m every few frames; here
+every body follows its fan's row), stands on the stone top its plan found (not `main.js`
 `footSupportHeight`), and measures its distance from the cab, not the camera. A limb's piece is
 drawn as the mirror of the game's (its basis is left-handed; RealityKit needs a turn), which for
 its eight-sided tube is the same shape. The fire hydrants hide no fan here: the game's furniture

@@ -1705,13 +1705,14 @@ final class DriveSession {
             place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)
         }
         ghostCar?.update(out.ghost, label: out.hud?.race?.ghostLabel, eye: e)
-        raceFans?.update(out.fans, read: out.fansRead)
+        // (the nearest fans in the game's skinned crowd bodies, drawn with the near people: only where those are drawn)
+        raceFans?.update(out.fans, read: out.fansRead, bodies: nearPeople != nil ? out.fanBodies : [])
         // (the getaway's hunters are lent traffic cars, painted black while lent: missions/chase/index.js)
         traffic?.repaint(out.getaway.paints)
         traffic?.update(out.traffic, dt: running ? dt : 0, eye: e)
         getawayThings?.update(out.getaway)
         people?.update(out.people, dt: running ? dt : 0)
-        nearPeople?.update(out.near)
+        nearPeople?.update(out.fanBodies.isEmpty ? out.near : out.near + out.fanBodies)
         tyreMarks?.update(out.marks)
         tyreSoil?.update(out.soil)
         raceFx?.update(out.raceFx, eye: e, car: (out.frame[.x], out.frame[.z], out.frame[.heading]))
@@ -1792,7 +1793,7 @@ final class DriveSession {
             frameTimes.removeAll(keepingCapacity: true)
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
-            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s, \(raceFans?.shown ?? 0) fans drawn holding \(raceFans?.held ?? 0) cards"
+            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s, \(raceFans?.shown ?? 0) fans drawn (\(raceFans?.skinned ?? 0) more in bodies) holding \(raceFans?.held ?? 0) cards"
                 : runner.plan.isShift ? ", shift: fare \(f.farePhase), rider \(f.riderState.name), \(f.shiftRides) rides paid, \(FareHUD.dollars(f.shiftCents)) in the wallet" : ""
             // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw
             // toward, how late ticks came, and how often the game waited for frames or dropped time)

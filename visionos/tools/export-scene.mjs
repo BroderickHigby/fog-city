@@ -141,6 +141,8 @@ import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 import { gamePublicArt, PUBLIC_ART_FILE, LOOP_GALLERY_FILE } from './game-public-art.mjs';
 import { gameNearBodies, nearCore, writeNearClips, readNearClips, runnerRig, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from './game-near-bodies.mjs';
 import { FEET, TOTE_COLOURS } from './near-pose.mjs';
+import { gameFigureHeights } from './game-figure-bodies.mjs';
+import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { createMarketBags } from '../../waterfront/promenade/market-bags.js';
 import { readSkin } from './fcskin.mjs';
 import { NEAR_VIEW } from '../core/near-bodies.mjs';
@@ -4148,7 +4150,8 @@ function exportPhone(header) {
  * node; then the crowd's bodies the riders leave out, which Marina Green's visitors wear
  * (green-visitors.js: a couple in two of CROWD_FILES; `visitor-<id>.fcm`, made as a runner's).
  * And the canvas totes some of them carry (exportTotes: TOTES_FILE), and the phone one who
- * films a car holds up (exportPhone: PHONE_FILE).
+ * films a car holds up (exportPhone: PHONE_FILE). Each of the crowd's bodies has its own `height`
+ * (the figure crowds' bodies, park-life/near-bodies.js: game-figure-bodies.mjs gameFigureHeights).
  */
 async function exportNearBodies(rider, riderFiles) {
   const near = await gameNearBodies();
@@ -4184,6 +4187,14 @@ async function exportNearBodies(rider, riderFiles) {
     const { t, r, s } = body.content;
     if (t.some((v) => v !== 0) || r.join() !== '0,0,0,1' || s.join() !== '1,1,1') throw new Error(`${body.file}: its scene is moved within the body`);
   }
+  // (each crowd body's own height as near-bodies.js load() measures it, which scales a figure crowd's person
+  // in that body to their own height: the kit's FigurePose)
+  const heights = await gameFigureHeights();
+  for (const [i, b] of bodies.entries()) {
+    const height = heights.get(header.bodies[i].file);
+    if (height !== undefined) b.height = height;
+  }
+  if (CROWD_FILES.some((file) => !header.bodies.some((b, i) => b.file === file && bodies[i].height > 0))) throw new Error('a crowd body has no height');
   files.set(NEAR_CORE_FILE, Buffer.from(JSON.stringify(nearCore(near)) + '\n'));
   const totes = exportTotes(header);
   files.set(TOTES_FILE, totes.file);
@@ -4192,7 +4203,7 @@ async function exportNearBodies(rider, riderFiles) {
   return {
     files,
     view: {
-      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js',
+      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js, waterfront/park-life/near-bodies.js',
       file: NEAR_CLIPS_FILE, core: NEAR_CORE_FILE, node: rider.node,
       cap: NEAR_VIEW.cap, nearM: NEAR_VIEW.nearM, keepM: NEAR_VIEW.keepM,
       feet: { clearance: FEET.clearance, most: FEET.most },

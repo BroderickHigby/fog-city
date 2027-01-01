@@ -145,6 +145,11 @@ export function createBridge(sliceText, options = {}) {
      */
     fanPoses: () => core.fansPacked(),
     /**
+     * The skinned bodies of the fans fanPoses drew last (drive-core.mjs fanBodiesPacked: core/fans.mjs
+     * FAN_BODY_ROW numbers a body), none while they do not cheer or without the near bodies.
+     */
+    fanBodies: () => core.fanBodiesPacked(),
+    /**
      * Where everyone on the pavements stands and how fast each walks, as one number (the game's
      * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
      * For the replay tests: two drives with the same number have the same crowd.

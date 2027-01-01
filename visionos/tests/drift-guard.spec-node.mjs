@@ -3219,7 +3219,7 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
   ], 'RaceFans.swift');
   inOrder(drive, ['if let cheers { _ = core.cheer(fans: cheers, light: fansLight) }',
     'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)',
-    'raceFans?.update(out.fans, read: out.fansRead)'], 'DriveSession.swift');
+    'raceFans?.update(out.fans, read: out.fansRead, bodies: nearPeople != nil ? out.fanBodies : [])'], 'DriveSession.swift');
   assert.ok(read('visionos/FogCityVision/Sources/AppModel.swift').includes('let fansFull = UserDefaults.standard.bool(forKey: "fansFull")'));
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
@@ -8982,4 +8982,87 @@ test('a walker the cab nudged aside at a crosswalk is still one only the other t
     'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);'], 'drive-core.mjs');
   assert.equal(core.split('.concat(crossings.aside)').length - 1, 1, 'the core hands `aside` to its traffic alone');
   assert.ok(core.includes('const keepPeopleApart = options.apart !== false;'));
+});
+
+// park-life/near-bodies.js makeBody, rotate, aim, rotQ and pose as tools/near-pose.mjs nearFigure and the kit's FigurePose
+// copied them (squashed, SHA-256, first 16 digits)
+const FIGURE_POSE_HASH = '86e9da80e91eaa1b';
+
+test('the nearest fans still wear the crowd\'s skinned bodies, chosen, dealt, posed and stood as fans-view.js and near-bodies.js have them', async () => {
+  const { FAN_VIEW } = await import('../core/fans.mjs');
+  const view = read('waterfront/race/fans-view.js'), bodies = read('waterfront/park-life/near-bodies.js');
+  const core = read('visionos/core/fans.mjs'), driveCore = read('visionos/core/drive-core.mjs'), mirror = read('visionos/tools/near-pose.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const body = (text, start, end) => {
+    const from = text.indexOf(start);
+    return from < 0 ? '' : text.slice(from, text.indexOf(end, from + start.length));
+  };
+  // -- fans-view.js: how many bodies, who is dealt which file, the nearest chosen, drawn lifted and not as figures, the card at the lifted hands
+  inOrder(view, [
+    'const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);',
+    `const near = createNearBodies(root, light ? ${FAN_VIEW.light.bodies} : ${FAN_VIEW.full.bodies}, { shoeContact: true });`,
+    `const skinned = near.choose(visible.filter(f => f.distance < (light ? ${FAN_VIEW.light.skinned} : ${FAN_VIEW.full.skinned})));`,
+    'const y = f.wy, isNear = skinned.has(f);', 'if (isNear) f.wy += near.draw(f, joints);',
+    'if (!isNear || near.coming(m)) figures.person([x, y, z], heading, joints, m.d, m.look);', 'holdCard(cards.get(f.sign), f, joints);',
+  ], 'fans-view.js createFans');
+  // -- near-bodies.js: the file from the seed, the height it scales by, choose, and the far poses held (the headset poses each body it draws)
+  inOrder(bodies, [
+    'const POSE_EVERY = [[40, 0.095], [24, 0.06], [12, 0.03]];',
+    'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];',
+    'const box = new T.Box3().setFromObject(gltf.scene);', 'rec.gltf = gltf; rec.height = box.max.y - box.min.y;',
+    'if (chosen.size >= max) break;', 'if (outfitFor(e)) chosen.add(e);',
+    'const every = POSE_EVERY.find(([m]) => e.dist > m)?.[1] ?? 0;',
+  ], 'near-bodies.js');
+  const { createHash } = await import('node:crypto');
+  const pieces = ['  function makeBody(url, print, phones) {', '  function rotate(bone, dq) {', '  function aim(bone, child, dir) {', '  function pose(b, e, j) {']
+    .map((start) => squash(body(bodies, start, '\n  }\n') + '\n  }')).join('\n') + squash(body(bodies, '  const rotQ = (R, out) =>', '\n'));
+  assert.equal(createHash('sha256').update(pieces).digest('hex').slice(0, 16), FIGURE_POSE_HASH,
+    'near-bodies.js makeBody, rotate, aim, rotQ or pose changed: bring nearFigure (near-pose.mjs) and FigurePose.swift to it, run figure-bodies.spec and export-reference.mjs, then set FIGURE_POSE_HASH');
+  // -- the core: the same deal, role, choice and switches
+  inOrder(core, [
+    "export const fanRole = (f) => (['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor');",
+    'const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);', 'return CROWD_FILES[(seed >>> 3) % CROWD_FILES.length];',
+    "const upright = (fanRole(f) === 'dancer' || fanRole(f) === 'visitor') && !f.pose.ground;", 'f.mouth = j.mouth;',
+    'for (const f of visible.filter((f) => f.distance < view.skinned)) {', 'if (bodyCount >= view.bodies) break;',
+  ], 'core/fans.mjs');
+  inOrder(driveCore, ['stand = restored ? createFanStand(restored, { light: lightView, bodyOf: nearBodyOf }) : null;',
+    'return [...nearRecord.bodies, ...(nearRecord.runners ?? []), ...(nearRecord.visitors ?? [])].findIndex((b) => b.file === file);',
+    'return cheering() ? stand.bodies() : noFans;'], 'drive-core.mjs');
+  // -- the mirror and the kit's copy of pose, step for step
+  const steps = (lang) => lang === 'js' ? [
+    'const v1 = transform(position4(world, pel * 16), anchorInverse);', 'let v3 = rotate(delta, aq).map((v) => v * s);',
+    'rootAt[0] += v3[0] / ws[0]; rootAt[1] += v3[1] / ws[1]; rootAt[2] += v3[2] / ws[2];',
+    'let qa = rowTurn(j.Rp);', 'const half = slerp([0, 0, 0, 1], qc, 0.5);',
+    "rotateBone(bones.get('Neck'), slerp([0, 0, 0, 1], qc, 0.4)); rotateBone(bones.get('Head'), slerp([0, 0, 0, 1], qc, 0.6));",
+    "if (bones.has('MJaw') && j.mouth > 0.01) rotateBone(bones.get('MJaw'), fromAxisAngle([1, 0, 0], 0.22 * j.mouth));",
+    "const L = actor.flip ? 'R' : 'L', R = actor.flip ? 'L' : 'R';", 'const yaw = Math.atan2(to[0] - an[0], an[2] - to[2]);',
+    'const want = Math.min(j.anL[1], j.anR[1]) / s, have = Math.min(fl, fr);', 'bodyY += want - have;', '} else { anchorY += (want - have) * s; update(); }',
+    'return Number.isFinite(low) && low < FEET.clearance ? Math.min(FEET.most, FEET.clearance - low) : 0;',
+  ] : [
+    'let v1 = TumblePose.transform(at(world[pel]), anchorInverse)', 'var v3 = TumblePose.rotate(delta, aq) * s', 'rootAt += v3 / ws',
+    'var qa = rowTurn(j.Rp)', 'half = GesturePose.slerp(identity, qc, 0.5)',
+    'rotateBone(bones["Neck"], GesturePose.slerp(identity, qc, 0.4)); rotateBone(bones["Head"], GesturePose.slerp(identity, qc, 0.6))',
+    'if bones["MJaw"] != nil && figure.mouth > 0.01 { rotateBone(bones["MJaw"], TumblePose.fromAxisAngle(SIMD3(1, 0, 0), 0.22 * figure.mouth)) }',
+    'let L = actor.flip ? "R" : "L", R = actor.flip ? "L" : "R"', 'let yaw = atan2(to.x - an.x, an.z - to.z)',
+    'let want = min(j.anL.y, j.anR.y) / s, have = min(fl, fr)', 'bodyY += want - have', 'anchorY += (want - have) * s',
+    'return low.isFinite && low < clearance ? min(most, clearance - low) : 0',
+  ];
+  inOrder(mirror, steps('js'), 'near-pose.mjs nearFigure');
+  inOrder(kit('FigurePose.swift'), steps('swift'), 'FigurePose.swift');
+  inOrder(kit('NearBodies.swift'), ['guard !skinned.print, heights.indices.contains(skinned.body), let height = heights[skinned.body] else { return nil }'], 'NearBodies.swift');
+  // -- the app: the fans in bodies drawn with the near people, their figures not drawn, their cards lifted
+  inOrder(read('visionos/FogCityVision/Sources/RaceFans.swift'), ['for fan in fans where fan.fan >= 0 && fan.fan < looks.count && lifts[fan.fan] == nil { seen.insert(fan.fan) }',
+    'let at = fan.cardAt + SIMD3(0, lifts[fan.fan] ?? 0, 0)'], 'RaceFans.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['nearPeople?.update(out.fanBodies.isEmpty ? out.near : out.near + out.fanBodies)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the mirror or the app that have moved');
 });
