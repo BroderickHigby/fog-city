@@ -61,8 +61,8 @@ final class SideCurbTests: XCTestCase {
         XCTAssertNil(core.lastScriptError)
         print("side kerbs: \(changed.count) frames changed; \(view.shown.count) chunks up after 30 s")
         // (visionos/.scratch/kit/side-curbs.mjs replays these calls in Node: the same numbers)
-        XCTAssertEqual(changed.count, 79)
-        XCTAssertEqual(changed.prefix(6).map(\.tick), [114, 122, 146, 255, 269, 331])
+        XCTAssertEqual(changed.count, 81)
+        XCTAssertEqual(changed.prefix(6).map(\.tick), [114, 122, 146, 254, 268, 331])
         XCTAssertEqual(changed.prefix(6).map(\.show), [1, 1, 0, 0, 1, 0])
         XCTAssertEqual(changed.prefix(6).map(\.hide), [0, 0, 1, 1, 0, 1])
         XCTAssertEqual(view.shown.sorted().map(SideCurbView.key),

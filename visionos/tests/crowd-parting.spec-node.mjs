@@ -3,7 +3,8 @@
 // the kerb could stand inside a passing car; main.js's last pass of each tick, after the crowd's step,
 // takes the overlap out (promenade/personal-space.mjs keepApart, over the crowd, the people at the
 // crosswalks, the lagoon walk's walkers and West Bluff's visitor, the side streets' walkers and the
-// crowd's others, and the cars round the player). Since CORE_VERSION 87 the drive runs that pass, the
+// crowd's others, and the cars round the player). Since CORE_VERSION 87 the drive runs that pass (off by
+// default in 87 and 88, until main 3dd5611e mended the game's own wait at a crosswalk that it brought on), the
 // game's own module, over the same people and cars (drive-core.mjs partPeople), the crowd's walkers
 // moved along their lanes by crowd.mjs's own nudge (core/people.mjs crowdNudge; people.spec holds it
 // to the game's, the drift guard to its lines). Here: along the drive, people no longer stand inside
@@ -41,7 +42,7 @@ function closePairs(list, gap) {
 }
 
 test('along the drive the pavements\' people no longer stand inside one another, and the crowd\'s pushed walkers stay on their lanes', { timeout: 900_000 }, () => {
-  const parted = createDriveCore(sliceText, { traffic: true, apart: true }), plain = createDriveCore(sliceText, { traffic: true });
+  const parted = createDriveCore(sliceText, { traffic: true, apart: true }), plain = createDriveCore(sliceText, { traffic: true, apart: false });
   parted.populate(peopleText); plain.populate(peopleText);
   let inside = [0, 0], under = [0, 0], seen = 0, onLane = 0, sampled = 0, inCars = 0;
   const p = {};

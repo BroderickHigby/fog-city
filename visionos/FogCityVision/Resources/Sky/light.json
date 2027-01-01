@@ -2,7 +2,7 @@
  "format": "fog-city-vision-sky-light",
  "formatVersion": 2,
  "inputs": {
-  "waterfront/main.js": "39ca80364ad56fc4286440abe50271272444cf35b42ff59aadfa27e9b4c90526",
+  "waterfront/main.js": "e0e911baafe1b550640b051f9dde3466b9e1e6c1beb29e26e607a26fa21340bb",
   "waterfront/vehicle.js": "3be2023fcf34381583ff2ff97d50c61297ec22849d53b4c68ed9d2db071c799e",
   "waterfront/atmosphere.js": "a8aa4e2ddd81db2a2e4afa0956129812ae9c4c458b3b9ef8ff9487cd68718ef4",
   "waterfront/art/presets.js": "45caf91180016ed14dc9794f4549ce504a9f93cf714b57086fe232cb2263835b",

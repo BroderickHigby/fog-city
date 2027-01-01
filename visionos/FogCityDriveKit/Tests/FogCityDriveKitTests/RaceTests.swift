@@ -220,15 +220,17 @@ final class RaceTests: XCTestCase {
             near(rows[157][i], RivalLamp(stopNow: 0, stop: 0.716531310573789, reverse: 0), "a tick after Go")
         }
         XCTAssertTrue((0..<156).allSatisfy { t in rows[t].allSatisfy { $0.stopNow == 1 } }, "every car lit through the count")
-        // (Dax brakes first at tick 889 of the race driver's run, in dabs: lit a tick, dark two, then
-        // lit five; Priya brakes from tick 1286 to 1305; Moss holds on through 25 s)
-        near(rows[889][0], RivalLamp(stopNow: 1, stop: 0.3788548423845485, reverse: 0), "Dax brakes")
-        near(rows[890][0], RivalLamp(stopNow: 0, stop: 0.3206937004648343, reverse: 0), "and lets off at once")
-        near(rows[892][0], RivalLamp(stopNow: 1, stop: 0.5474717495977465, reverse: 0), "brakes again")
-        near(rows[893][0], RivalLamp(stopNow: 1, stop: 0.7189142685784478, reverse: 0), "his filament rising")
-        XCTAssertTrue((156..<889).allSatisfy { rows[$0][0].stopNow == 0 }, "Dax dark under way until then")
-        XCTAssertEqual(Double(lit[0]), 319, accuracy: 2)
-        XCTAssertEqual(Double(lit[1]), 176, accuracy: 2)
+        // (Dax brakes first at tick 890 of the race driver's run, in dabs: lit a tick, dark two, lit
+        // one, dark three, then lit two at a time; Priya brakes from tick 1268 to 1284; Moss holds on
+        // through 25 s: Node on Jan 1, the street heights of main 00232d1e)
+        near(rows[890][0], RivalLamp(stopNow: 1, stop: 0.3788548423845485, reverse: 0), "Dax brakes")
+        near(rows[891][0], RivalLamp(stopNow: 0, stop: 0.3206937004648343, reverse: 0), "and lets off at once")
+        near(rows[893][0], RivalLamp(stopNow: 1, stop: 0.5474717495977465, reverse: 0), "brakes again")
+        near(rows[894][0], RivalLamp(stopNow: 0, stop: 0.46342483092838277, reverse: 0), "and lets off again")
+        near(rows[897][0], RivalLamp(stopNow: 1, stop: 0.5851113104954337, reverse: 0), "his filament rising from where it had fallen")
+        XCTAssertTrue((156..<890).allSatisfy { rows[$0][0].stopNow == 0 }, "Dax dark under way until then")
+        XCTAssertEqual(Double(lit[0]), 302, accuracy: 2)
+        XCTAssertEqual(Double(lit[1]), 173, accuracy: 2)
         XCTAssertEqual(Double(lit[2]), 156, accuracy: 2)
         print("rivals' lamps over 25 s: lit \(lit) ticks")
     }

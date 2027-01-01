@@ -6,7 +6,7 @@
   "corridor": "afc3a75407c6c6a1"
  },
  "capturedFrom": {
-  "waterfront": "31d718195ca83e823a00f29d320b7d634a255ea6",
+  "waterfront": "cad8d9f03c129bfe44b91e3222312c4653da9e65",
   "src/render": "06a69500720cdd8a76ab02248416948a7375299b",
   "src/io": "a69d282040200b3e505965b9ac7ea2d284d907e3",
   "src/geo": "9cfd3924c302462f65cdea801d215d67158f5380",
@@ -29,7 +29,7 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 292,
- "materials": 1172,
+ "materials": 1173,
  "images": 367,
  "farTreeChunks": [
   "scenery:-10_-6",
@@ -143,8 +143,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 8135433,
- "instances": 27357,
+ "triangles": 8134579,
+ "instances": 27354,
  "kinds": {
   "waterfront-city/sf:foliage": [
    17822,
@@ -206,13 +206,13 @@
    10,
    43786
   ],
-  "street-furniture/street-furniture-hydrant-1": [
-   60,
-   38760
-  ],
   "street-hydrants/street-hydrants:far:paint_white": [
    60,
    38760
+  ],
+  "street-furniture/street-furniture-hydrant-1": [
+   59,
+   38114
   ],
   "street-furniture/street-furniture-news-rack-lod1-1": [
    90,
@@ -286,13 +286,13 @@
    4,
    18782
   ],
-  "street-furniture/street-furniture-hydrant-2": [
-   60,
-   17880
-  ],
   "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
    60,
    17880
+  ],
+  "street-furniture/street-furniture-hydrant-2": [
+   59,
+   17582
   ],
   "waterfront-city/Fort Point seawall armour": [
    1,
@@ -318,10 +318,6 @@
    369,
    14022
   ],
-  "street-furniture/street-furniture-hydrant-0": [
-   60,
-   13920
-  ],
   "street-hydrants/street-hydrants:far:cast_iron": [
    60,
    13920
@@ -329,6 +325,10 @@
   "Pier 39 Embarcadero plaza/Pier 39 entrance sculpture LOD": [
    1,
    13886
+  ],
+  "street-furniture/street-furniture-hydrant-0": [
+   59,
+   13688
   ],
   "street-furniture/street-furniture-news-rack-lod1-0": [
    90,
@@ -522,6 +522,10 @@
    1,
    3174
   ],
+  "promenade/market canvas totes": [
+   9,
+   3168
+  ],
   "Marina Boulevard houses/Marina street walls -47": [
    7,
    3129
@@ -553,10 +557,6 @@
   "Ferry Building lamp glass": [
    16,
    2880
-  ],
-  "promenade/market canvas totes": [
-   8,
-   2816
   ],
   "waterfront-city/tile:t-8_-3": [
    1,
@@ -626,10 +626,6 @@
    4,
    1911
   ],
-  "city-lamps/city-lamps-far": [
-   63,
-   1890
-  ],
   "waterfront-city/tile:t-10_-3": [
    1,
    1876
@@ -641,6 +637,10 @@
   "street-furniture-kit/bus_shelter:body:lod1": [
    1,
    1867
+  ],
+  "city-lamps/city-lamps-far": [
+   62,
+   1860
   ],
   "presidio-frontages/presidio-frontages:asphalt": [
    1,
@@ -1124,7 +1124,7 @@
   ]
  },
  "props": {
-  "nodes": 99,
+  "nodes": 98,
   "liftable": 2619,
   "triangles": 2060186,
   "drawn": [
@@ -7751,14 +7751,6 @@
     "yaw": 3.041886
    },
    {
-    "id": "hydrant@-7087.4,-1502.6",
-    "x": -7087.36084,
-    "y": 6.163049,
-    "z": -1502.553589,
-    "kind": "hydrant",
-    "yaw": 2.999775
-   },
-   {
     "id": "hydrant@-7203.2,-1526.6",
     "x": -7203.175293,
     "y": 6.049743,
@@ -14237,7 +14229,7 @@
     "triangles": 1296
    }
   ],
-  "triangles": 1350684
+  "triangles": 1349508
  },
  "kerbCars": {
   "nodes": 0,
@@ -14412,7 +14404,7 @@
   }
  },
  "looks": {
-  "record": "ebea991c53c7d589",
+  "record": "71b2940659aff891",
   "tinted": [
    "640 Davis red-brown masonry",
    "Agriculture barrel clay pantiles",

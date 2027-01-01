@@ -496,9 +496,9 @@ final class FigureTests: XCTestCase {
             _ = core.takeEvents()
             if tick == 0 || tick == 599 { XCTAssertTrue(PeopleTests.alike(core.peoplePoses(), try rows(tick)), "tick \(tick)") }
         }
-        // (ten seconds on: 159 of the pavements' people, the F line's 13 riders, and 28 of the market's
+        // (ten seconds on: 159 of the pavements' people, 12 of the F line's riders, and 28 of the market's
         // people and the side streets' walkers, whose looks come after the crosswalks')
-        XCTAssertEqual(try rows(599).count, 200)
+        XCTAssertEqual(try rows(599).count, 199)
         XCTAssertEqual(try rows(599).filter { $0.index >= 1656 + 997 + 1000 + 24 }.count, 28)
 
         // the drive's loop: those in sight with every step, standing and under way; a new drive

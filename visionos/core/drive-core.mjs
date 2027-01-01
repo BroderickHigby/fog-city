@@ -162,7 +162,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 88;
+export const CORE_VERSION = 89;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1209,12 +1209,12 @@ export function createDriveCore(source, options = {}) {
   // called the pavements are empty, and a drive without it is as it was. A test's whole city may
   // bring the game's own crowd instead (context.people: { fresh(traffic), before(car) }).
   let people = context?.people ?? null, crowd = null;
-  // (main.js `const keepPeopleApart = params.get('apart') !== '0';`, its crowd parting, partPeople. Off here until the game
-  // mends a wait of its own that the parting brings on along the assisted course: at Marina Blvd's crosswalk (4.47 km in) the
-  // slow cab sends a walker who is crossing aside (tumble.mjs stepAside); she waits in the tumble's 'wait' for the car to be
-  // 1.4 m clear and off her place, while crosswalks.mjs still counts her as crossing, so the cab waits for her. `apart: true`
-  // turns it on, as the tests do.)
-  const keepPeopleApart = options.apart === true;
+  // (main.js `const keepPeopleApart = params.get('apart') !== '0';`, its crowd parting, partPeople; `apart: false` leaves it
+  // out, as ?apart=0 does. From CORE 87 to 88 it was off here: at Marina Blvd's crosswalk (4.47 km in) the slow cab sent a
+  // walker who was crossing aside (tumble.mjs stepAside), she waited in the tumble's 'wait' for the car to pass while
+  // crosswalks.mjs still counted her as crossing, and the guided cab waited for her, for ever. Main 3dd5611e (PR 985) keeps
+  // such a walker out of `crossing`, in `aside`, which only the other traffic stops for: the traffic call below.)
+  const keepPeopleApart = options.apart !== false;
   // (main.js: the crowd's walkers, as a set made again when the crowd's list changes, for the parting)
   let crowdWalkers = new Set(), crowdOf = null;
   // (a test's whole city may bring the game's tents with its crowd: context.people.tents)
@@ -3449,7 +3449,10 @@ export function createDriveCore(source, options = {}) {
     // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
     // as its `others`.)
     // (main.js hands the camera's place and look, `streetViewer`: no car leaves the street before its eyes)
-    traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());
+    // (and since main 3dd5611e, `if (crossings?.aside.length) movingPeople.push(...crossings.aside);`: a walker the cab nudged
+    // aside at a crosswalk waits for it where she stands, crosswalks.mjs `aside` from its last step; the cab drives on, the
+    // other traffic still stops for her)
+    traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());
     // (main.js step: `crossings?.step(car, traffic.vehicles, simTick, streetClosed);`, the people at the crosswalks
     // after the traffic, looking out for the cab and the traffic's cars; `const streetClosed = Boolean(race.active() ||
     // multiplayer?.racing());`: while a race has the street nobody steps off the curb)

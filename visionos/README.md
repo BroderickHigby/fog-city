@@ -1796,7 +1796,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The street capture holds each bike's and each row's triangles of the far model it takes under
   the knock key (`holdBikeShare`: a far bike's triangles are the nearest close-up bike's along the
   row, every corner within 0.45 m), so the app lifts a struck one out as it does a bench: 8
-  stations, 96 things, the same 8,135,433 triangles (Jan 1). `bike-share.spec-node.mjs` holds the core's
+  stations, 96 things, the same 8,134,579 triangles (Jan 1). `bike-share.spec-node.mjs` holds the core's
   things to the layer's own code over the whole model files and to the pack, and drives the cab
   at the station by Pier 27 beside the game's own knocks: three bikes come loose on tick 92, then
   the row and the rest, all twelve told 833 times, each drawn as the game draws it, until they lie
@@ -1812,7 +1812,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   placing) now offer their placed sets as the layer's source does, added after the kit's as
   main.js adds the layer, and the struck ones are told as "knock" events. The street capture
   holds each set the layer's far batch draws under its key (`holdPatios`: 6 sets, 7,776
-  triangles, the same 8,135,433 in all on Jan 1), so the app lifts a struck table out as it does a bench.
+  triangles, the same 8,134,579 in all on Jan 1), so the app lifts a struck table out as it does a bench.
   `patio.spec-node.mjs` holds the core's offer to the layer's own code 882 times round the
   standing sets and the pack's sets to the plan, and drives the cab from course metre 1754 onto
   the terrace beside the game's own knocks: two tables go over on tick 195, told as the layer
@@ -2051,14 +2051,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   game's own pass over the same people and cars after its crowd's step (`drive-core.mjs`
   `partPeople`, `main.js`'s lines mirrored), the crowd's walkers moved by crowd.mjs's nudge word for
   word (`core/people.mjs` `crowdNudge`; `people.spec-node.mjs` holds it to the game's own nudge
-  walker for walker). It is built and checked but switched off for now (`createDriveCore(text,
-  { apart: true })` turns it on): along the assisted course it brings on a wait in the game's own
-  code. At Marina Blvd's crosswalk, 4.47 km in, the slow cab sends a woman who is crossing aside
-  (`tumble.mjs` `stepAside`); she waits in the tumble's 'wait' phase for the car to be 1.4 m clear
-  and off her place, while `crosswalks.mjs` still counts her as crossing, so the guided cab waits
-  for her, and neither moves again. The game, which has the pass on, can stop there the same way;
-  it is with the game's testing thread to mend, and the headset turns the pass on once that is on
-  `main`. `crowd-parting.spec-node.mjs` drives the course from the Ferry Building
+  walker for walker). It was built switched off (CORE_VERSION 87 and 88): along the assisted
+  course it brought on a wait in the game's own code. At Marina Blvd's crosswalk, 4.47 km in, the
+  slow cab sent a woman who was crossing aside (`tumble.mjs` `stepAside`); she waited in the
+  tumble's 'wait' phase for the car to be 1.4 m clear and off her place, while `crosswalks.mjs`
+  still counted her as crossing, so the guided cab waited for her, and neither moved again. The
+  game mended it on Jan 1 (`main` 3dd5611e, PR 985): one waiting in the tumble now stands in the
+  crosswalks' `aside` list, which `main.js` hands to the traffic alone, so the cab drives on and
+  the other cars still stop for her. The core hands it on the same way (CORE_VERSION 89) and the
+  pass is on (`{ apart: false }` leaves it out, as the game's `?apart=0` does).
+  `crowd-parting.spec-node.mjs` drives the course from the Ferry Building
   with and without the pass: about 99 people round the cab, shoulders inside shoulders (under
   0.36 m) on 133 of the samples without it and none with it, pairs closer than half a metre 459
   and 298 (an overlap is taken out over a few ticks, as in the game), every pushed walker on its
@@ -5363,8 +5365,8 @@ The cloud cannot measure or judge these:
     shake a fist, throw up their hands or laugh. Say whether an arm passes through the head or
     body, a hand misses the phone, or the arms snap up instead of rising, and whether the phone's
     screen reads as lit in daylight.
-109. **People keeping apart** (Dec 31, off until the game's crosswalk wait is mended, see "Nobody walks
-    through anybody") has never been seen on the headset. Once it is on: at the start, stop by the
+109. **People keeping apart** (Dec 31, on since Jan 1, see "Nobody walks through anybody") has never
+    been seen on the headset. At the start, stop by the
     Ferry Building's plaza and watch the busy pavement for a minute: nobody should walk through
     anybody; two who meet head on should each step to their own right, a walker should go round
     someone standing, and nobody should jerk sideways. Say whether anyone visibly slides without

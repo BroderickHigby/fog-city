@@ -3550,6 +3550,8 @@ async function start() {
     parked.update(contacts, peopleNear);
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
+    // (a walker the cab nudged aside waits for it: the cab drives on, the other traffic still stops for her, crosswalks.mjs)
+    if (crossings?.aside.length) movingPeople.push(...crossings.aside);
     traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);
     const streetClosed = Boolean(race.active() || multiplayer?.racing()); // (a race has the street: nobody steps off the curb)
     crossings?.step(car, traffic.vehicles, simTick, streetClosed);

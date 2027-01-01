@@ -447,6 +447,10 @@ public struct HopCover: Equatable {
     public private(set) var stripe: Double = 0
     private var out: Double = 0
     private var clock: Double = 0
+    /// Its fade has run out while the hop still says "fade": hop.mjs sums its steps' seconds, so the
+    /// phase may last a tick past HOP.fade, and the page's picture, gone at the end of its transition,
+    /// stays gone until the next hop.
+    private var spent = false
 
     public init(fade: Double, seconds: Double, travel: Double) {
         self.fade = fade
@@ -459,18 +463,25 @@ public struct HopCover: Equatable {
 
     public mutating func update(_ hop: PlaygroundText.Hop?, dt: Double, reduceMotion: Bool = false) {
         if let hop {
-            name = hop.name
-            line = hop.line
             if hop.covers {
+                spent = false
+                name = hop.name
+                line = hop.line
                 opacity = 1
                 out = 0
-            } else {
+            } else if !spent {
+                name = hop.name
+                line = hop.line
                 out += dt
                 opacity = 1 - HopCover.easeIn.y(atX: fade > 0 ? out / fade : 1)
+                if opacity <= 0 { spent = true }
             }
-        } else if opacity > 0 {
-            out += dt
-            opacity = fade > 0 && out < fade ? 1 - HopCover.easeIn.y(atX: out / fade) : 0
+        } else {
+            spent = false
+            if opacity > 0 {
+                out += dt
+                opacity = fade > 0 && out < fade ? 1 - HopCover.easeIn.y(atX: out / fade) : 0
+            }
         }
         if opacity <= 0 {
             opacity = 0

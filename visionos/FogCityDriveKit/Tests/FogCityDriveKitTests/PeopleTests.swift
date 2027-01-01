@@ -207,7 +207,7 @@ final class PeopleTests: XCTestCase {
         XCTAssertEqual(step.frame.speed, 13.33, accuracy: 0.05, "under way at the middle pace")
         // (the two engines have driven the same ten seconds: then the numbers below are Node's to the tick;
         // visionos/.scratch/kit/cab-stands.mjs replays these calls in Node)
-        let exact = abs(step.frame.speed - 13.330798553584223) < 1e-9 && core.peopleDigest() == 2_297_831_761
+        let exact = abs(step.frame.speed - 13.329464079606101) < 1e-9 && core.peopleDigest() == 727_878_991
         let hits = step.frame[.hits]
         // 30 m on in the cab's lane; put among those crossing before each tick, as the crowd's own
         // step leaves its list for the next tick's cab and traffic
@@ -248,9 +248,9 @@ final class PeopleTests: XCTestCase {
         XCTAssertNotNil(moving, "and drives on once they have crossed")
         print("the cab stood for someone crossing from tick \(stoodAt) of their crossing, \(String(format: "%.3f", nearest)) m from them, and drove on \(moving ?? -1) ticks after they had crossed; \(exact ? "the drive is Node's" : "the drive left Node's")")
         if exact {
-            XCTAssertEqual(stoodAt, 261)
-            XCTAssertEqual(nearest, 4.563731528199169, accuracy: 1e-9)
-            XCTAssertEqual(moving, 31)
+            XCTAssertEqual(stoodAt, 263)
+            XCTAssertEqual(nearest, 4.560825632213943, accuracy: 1e-9)
+            XCTAssertEqual(moving, 30)
         }
     }
 
@@ -263,7 +263,7 @@ final class PeopleTests: XCTestCase {
         _ = core.takeEvents()
         // (the reference's sample after tick 600)
         XCTAssertEqual(core.peopleDigest(), ref.digests[600 / ref.every], "ten seconds on, everyone where Node has them")
-        XCTAssertEqual(core.peopleDigest(), 575_724_743)
+        XCTAssertEqual(core.peopleDigest(), 2_932_021_023)
         XCTAssertNotEqual(core.peopleDigest(), ref.start)
         core.reset()
         XCTAssertEqual(core.peopleDigest(), ref.start, "a new drive: everyone where they stood")
