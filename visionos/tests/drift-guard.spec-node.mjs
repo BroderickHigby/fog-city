@@ -913,7 +913,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -1013,7 +1013,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   // (the streets the cab follows: main.js `navigation`, the course until a ride's streets take its place)
   assert.ok(core.includes('const way = navigation;') && core.includes('let navigation = route;'));
   // (the rule's tick is the one the traffic is stepped with)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
   const put = main.slice(main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {'), main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {') + 2000);
   assert.ok(read('waterfront/race/index.js').includes('export { carLimits, standStill, stepCarBody, wholeCar } from \'./car-step.mjs\';') && main.includes('standStill as restingCar'));
@@ -1107,7 +1107,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) || afterField ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
   assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
   assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
   // (people never stop the car: they are not in its step, `nearbyObjects(car).filter(o => !o.person)`; the core gives none)
   assert.ok(main.includes('wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);'), 'the race filters what the car\'s step meets');
@@ -1295,7 +1295,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  const lampOrder = ['traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+  const lampOrder = ['traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);', 'stepRails(contacts);', 'stepCable();',
     "// (traffic-view.js update: each drawn car's lamps, after the cars moved)\n    stepLamps();"].map((line) => core.indexOf(line));
   assert.ok(lampOrder.every((at, i) => at > 0 && (i === 0 || (at > lampOrder[i - 1] && at - lampOrder[i - 1] < 900))), `the lamps after the traffic (${lampOrder})`);
@@ -1527,7 +1527,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(read('waterfront/passenger-door.mjs').includes('let fraction = 0, previousTime = 0, previousMode = null;'));
   const from = core.indexOf('function advance(raw, driver, auto = false) {');
   const own = [
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'stepLamps();',
     'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'tick++;\n    speedHistory.push(car.speed);',
@@ -2349,7 +2349,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
     'railHeld = rails || cable || wharfCars ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());', 'stepRails(contacts);',
+    'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());', 'stepRails(contacts);',
     'return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };',
     'rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });',
     'railBodies = {};',
@@ -2501,13 +2501,13 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'function hasWalkTime(controls,site,tick,seconds){',
     'function startPerson(id,site,path,index){',
     'export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){',
-    'const raw=new Map(markings.junctions.map(j=>[j.id,j]));', 'const sites=[],people=[],crossing=[];',
+    'const raw=new Map(markings.junctions.map(j=>[j.id,j]));', 'const sites=[],people=[],crossing=[],aside=[];',
     'for(const rule of intersections.forRoute(route)){',
     'function step(car,vehicles,tick,closed=false){', 'crossing.length=0;', 'for(const w of people){',
-    "if(w.fall){if(w.phase==='crossing')crossing.push(w);continue;}", 'if(closed||w.timer>0||(tick+w.id)%9!==0)break;',
+    "if(w.fall){if(w.phase==='crossing'){if(w.fall.phase!=='wait')crossing.push(w);else aside.push({x:w.x,z:w.z});}continue;}", 'if(closed||w.timer>0||(tick+w.id)%9!==0)break;',
     'if(!hasWalkTime(intersections.controls,w.site,tick,distance/w.pace+2))break;',
     'function reset(){', 'for(const w of people)Object.assign(w,startPerson(w.id,w.site,w.path,SPEEDS.indexOf(w.pace)));',
-    'return {people,sites,crossing,step,reset};',
+    'return {people,sites,crossing,aside,step,reset};',
   ], 'promenade/crosswalks.mjs');
   inOrder(people, [
     'export function restoreCrosswalks(entry, intersections) {',
@@ -2526,7 +2526,7 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
     'crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;',
     'crossings = crowd ? crosswalksMade : null;', 'crossings?.reset();',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'const streetClosed = Boolean(race?.active());',
     'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);',
     'stepRails(contacts);', 'stepTransit();',
@@ -6637,7 +6637,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
   ], 'core/cable-cars.mjs');
   inOrder(core, [
     'obstacles.push(...railsNear(car, true));', 'if (cable) obstacles.push(...cable.nearby(car));',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'stepRails(contacts);', 'stepCable();',
     'cableGuests = guests();',
     'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
@@ -8812,7 +8812,7 @@ test('nobody walks through anybody, nor through a car: the drive runs main.js\'s
     'for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });'], 'main.js peopleToPart, carsToPart');
   // -- the drive: the same, after its crowd's step, before the run club's (main.js frame)
   inOrder(core, ['stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);', 'partPeople();', 'runClub?.step(car, DT);'], 'drive-core.mjs tick');
-  inOrder(core, ['let people = context?.people ?? null, crowd = null;', 'const keepPeopleApart = options.apart === true;', 'let crowdWalkers = new Set(), crowdOf = null;'], 'drive-core.mjs: the parting\'s own');
+  inOrder(core, ['let people = context?.people ?? null, crowd = null;', 'const keepPeopleApart = options.apart !== false;', 'let crowdWalkers = new Set(), crowdOf = null;'], 'drive-core.mjs: the parting\'s own');
   inOrder(core, ['function partPeople() {', 'const groups = [crossings ? crossings.people : null, places?.visitors?.() ?? null, residents, crowd ? crowd.others : null];',
     'if (keepPeopleApart) keepApart(peopleToPart(car, groups), { cars: carsToPart(car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: crowd ? (x, z, p) => crowd.surface(x, z, p.base) : null, shift: partShift, kept: partKept });',
     "const isCrowd = (p) => { const walkers = crowd?.people; if (!walkers) return false; if (crowdOf !== walkers || crowdWalkers.size !== walkers.length) { crowdWalkers = new Set(walkers); crowdOf = walkers; } return crowdWalkers.has(p); };",
@@ -8879,4 +8879,29 @@ test('a levelled tile\'s ground is still redrawn as the export and the grass lay
   const exporter = read('visionos/tools/export-scene.mjs');
   inOrder(exporter, ['gameRegrade(g, drivenField(t.name), cells)', 'const dropped = dropWaterTriangles(geo, NO_MOVE);',
     "for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {"], 'export-scene.mjs');
+});
+
+test('a walker the cab nudged aside at a crosswalk is still one only the other traffic stops for (main 3dd5611e), and the parting is on', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let at = 0;
+    for (const line of lines) { const i = text.indexOf(line, at); assert.ok(i >= 0, `${what}: ${line}`); at = i + line.length; }
+  };
+  // -- crosswalks.mjs: one fallen and waiting in the tumble stands `aside`, out of `crossing`; both emptied each step
+  inOrder(read('waterfront/promenade/crosswalks.mjs'), ['const sites=[],people=[],crossing=[],aside=[];', 'crossing.length=0;aside.length=0;',
+    "if(w.fall){if(w.phase==='crossing'){if(w.fall.phase!=='wait')crossing.push(w);else aside.push({x:w.x,z:w.z});}continue;}",
+    'return {people,sites,crossing,aside,step,reset};'], 'crosswalks.mjs');
+  // -- main.js: her place handed to the traffic only, after the cab's own pace was set from `movingPeople`, then the crosswalks step
+  const main = read('waterfront/main.js');
+  inOrder(main, ['let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8);', 'race.impacts(contacts);',
+    'if (crossings?.aside.length) movingPeople.push(...crossings.aside);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);', 'crossings?.step(car, traffic.vehicles, simTick, streetClosed);'], 'main.js');
+  assert.equal(main.split('movingPeople.push(...crossings.aside)').length - 1, 1, 'main.js hands `aside` to nothing else');
+  assert.ok(main.includes("const keepPeopleApart = params.get('apart') !== '0';"), 'main.js parts its people unless ?apart=0');
+  // -- the core: the same, to its traffic call alone, and its parting on unless `apart: false`
+  const core = read('visionos/core/drive-core.mjs');
+  inOrder(core, ['race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);'], 'drive-core.mjs');
+  assert.equal(core.split('.concat(crossings.aside)').length - 1, 1, 'the core hands `aside` to its traffic alone');
+  assert.ok(core.includes('const keepPeopleApart = options.apart !== false;'));
 });

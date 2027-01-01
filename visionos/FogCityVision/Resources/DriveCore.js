@@ -25687,7 +25687,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function createCrosswalks({ world, route, curbs, markings, intersections, roadside }) {
 		const raw = new Map(markings.junctions.map((j) => [j.id, j]));
-		const sites = [], people = [], crossing = [];
+		const sites = [], people = [], crossing = [], aside = [];
 		for (const rule of intersections.forRoute(route)) {
 			const street = route.street(rule.s);
 			if (rule.kind !== "signal" || street.oneway || sites.some((s) => Math.abs(s.s - rule.s) < 105)) continue;
@@ -25711,11 +25711,18 @@ var FogCityDriveCore = (function(exports) {
 		/** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on). */
 		function step(car, vehicles, tick, closed = false) {
 			crossing.length = 0;
+			aside.length = 0;
 			for (const w of people) {
 				const from = w.path[w.direction], to = w.path[1 - w.direction];
 				if (Math.abs(car.x - from.lip.x) > 250 || Math.abs(car.z - from.lip.z) > 250) continue;
 				if (w.fall) {
-					if (w.phase === "crossing") crossing.push(w);
+					if (w.phase === "crossing") {
+						if (w.fall.phase !== "wait") crossing.push(w);
+						else aside.push({
+							x: w.x,
+							z: w.z
+						});
+					}
 					continue;
 				}
 				switch (w.phase) {
@@ -25772,12 +25779,14 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function reset() {
 			crossing.length = 0;
+			aside.length = 0;
 			for (const w of people) Object.assign(w, startPerson(w.id, w.site, w.path, SPEEDS.indexOf(w.pace)));
 		}
 		return {
 			people,
 			sites,
 			crossing,
+			aside,
 			step,
 			reset
 		};
@@ -115902,7 +115911,7 @@ var FogCityDriveCore = (function(exports) {
 		throw Error("the drive core loads no glTF models (visionos/core/no-gltf-loader.mjs)");
 	}
 	//#endregion
-	//#region ../fog-city-sync/node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
+	//#region node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
 	/**
 	* Clones the given 3D object and its descendants, ensuring that any `SkinnedMesh` instances are
 	* correctly associated with their bones. Bones are also cloned, and must be descendants of the
@@ -172374,7 +172383,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 88;
+	var CORE_VERSION = 89;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173607,7 +173616,7 @@ var FogCityDriveCore = (function(exports) {
 			else navigation = next;
 		}
 		let people = context?.people ?? null, crowd = null;
-		const keepPeopleApart = options.apart === true;
+		const keepPeopleApart = options.apart !== false;
 		let crowdWalkers = /* @__PURE__ */ new Set(), crowdOf = null;
 		tents = context?.people?.tents ?? [];
 		standMarket(context?.people?.surface);
@@ -176325,7 +176334,7 @@ var FogCityDriveCore = (function(exports) {
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
-			traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());
+			traffic?.update(contacts, car, tick + 1, crossings?.aside.length ? moving().concat(crossings.aside) : moving(), race ? race.racers() : [], peopleNear, eyeView());
 			const streetClosed = Boolean(race?.active());
 			if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);
 			stepRails(contacts);
@@ -177434,7 +177443,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 88,
+				coreVersion: 89,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
