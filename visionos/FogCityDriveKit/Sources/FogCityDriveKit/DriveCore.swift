@@ -211,6 +211,12 @@ public final class DriveCore {
         CrowdSkinned.bodies(packed: numbers("crowdBodies"))
     }
 
+    /// What the park's people in bodies hold and wear, as the figure would (drive-core.mjs parkBodyPropsPacked:
+    /// ParkBodyProp.width numbers each), none without the near bodies.
+    public func parkBodyProps() -> [ParkBodyProp] {
+        ParkBodyProp.props(packed: numbers("parkBodyProps"))
+    }
+
     /// Where everyone on the pavements stands and how fast each walks, as one number (the game's
     /// own crowdDigest: every person's place and pace to the millimetre); 0 for empty pavements.
     /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.

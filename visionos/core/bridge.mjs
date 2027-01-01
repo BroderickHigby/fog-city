@@ -149,7 +149,16 @@ export function createBridge(sliceText, options = {}) {
      * FAN_BODY_ROW numbers a body), none while they do not cheer or without the near bodies.
      */
     fanBodies: () => core.fanBodiesPacked(),
+    /**
+     * The places' crowds' and the park's people in the game's skinned bodies after the last tick (drive-core.mjs
+     * crowdBodiesPacked: core/crowd-bodies.mjs CROWD_BODY_ROW numbers a person), none without the near bodies.
+     */
     crowdBodies: () => core.crowdBodiesPacked(),
+    /**
+     * What the park's people in bodies hold and wear (drive-core.mjs parkBodyPropsPacked: core/park-life.mjs
+     * PARK_BODY_PROP numbers a prop), none without the near bodies.
+     */
+    parkBodyProps: () => core.parkBodyPropsPacked(),
     /**
      * Where everyone on the pavements stands and how fast each walks, as one number (the game's
      * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.

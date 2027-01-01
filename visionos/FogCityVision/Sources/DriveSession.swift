@@ -1727,7 +1727,9 @@ final class DriveSession {
         // (near-crowd.js draws no figure for one drawn in a body)
         let hidden = model.crowdBodies && nearPeople != nil ? out.crowdHidden : [:]
         parkLife?.update(out.parkLife, poses: hidden.isEmpty ? out.parkPoses : (out.parkLife?.hiding(hidden, in: out.parkPoses) ?? out.parkPoses), read: out.parkRead)
-        parkProps?.update(out.parkProps, part: out.parkLife?.prop, read: out.parkRead)
+        // (what the park's people in bodies hold, on the bodies where they are drawn, else as their figures hold it)
+        let held = model.crowdBodies && nearPeople != nil ? out.parkBodyProps : out.parkBodyFigures
+        parkProps?.update(held.isEmpty ? out.parkProps : out.parkProps + held, part: out.parkLife?.prop, read: out.parkRead)
         kites?.update(out.kites, part: manifest.kites?.pieces.part, read: out.parkRead,
                       cords: kiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })
         trailBikes?.update(out.trailBikes)

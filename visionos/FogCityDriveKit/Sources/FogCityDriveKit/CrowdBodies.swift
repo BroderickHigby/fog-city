@@ -2,7 +2,9 @@ import Foundation
 import simd
 
 /// One of a place's crowd (Jefferson Street's sidewalks, Aquatic Park, the turnaround's queue, the
-/// cable car line's waiting lines) in one of the game's skinned crowd bodies, as the web game's
+/// cable car line's waiting lines), or of the park's groups and street acts (park-life/index.js's one
+/// pool: the core's park-bodies.mjs, the same rows, their group the park group's id, below 9000, with
+/// the hand that holds a cup), in one of the game's skinned crowd bodies, as the web game's
 /// park-life/near-crowd.js createNearCrowd draws the nearest of each crowd on a computer (the core's
 /// crowd-bodies.mjs: 14 a crowd at most, everybody within 12 m and at most 8 more within 45 m, all
 /// round the cab). The core's row (CROWD_BODY_ROW): their crowd (its park group's id) and place in
@@ -27,9 +29,15 @@ public struct CrowdSkinned: Equatable {
     public var ground: Bool { flags & 8 != 0 }
     /// The look is a print, which near-bodies.js fits to the body: the headset keeps the figure.
     public var print: Bool { flags & 16 != 0 }
-    /// The near people's id of their body (crowd-bodies.mjs crowdBodyId), apart from every other person's.
-    public var id: Int { Self.idBase + (group - 9000) * 1000 + member }
+    /// The figure's hand that holds a cup, which grip closes (park-bodies.mjs PARK_BODY_FLAGS: holdL 32, holdR 64), or nil.
+    public var holds: String? { flags & 32 != 0 ? "wrL" : flags & 64 != 0 ? "wrR" : nil }
+    /// One of the park's groups or street acts (their group ids are apart from the places' crowds' 9000s).
+    public var park: Bool { group < 9000 || group >= 10000 }
+    /// The near people's id of their body (crowd-bodies.mjs crowdBodyId; park-bodies.mjs parkBodyId for the
+    /// park's), apart from every other person's.
+    public var id: Int { park ? Self.parkBase + group * 64 + member : Self.idBase + (group - 9000) * 1000 + member }
     public static let idBase = 10_000_000
+    public static let parkBase = 11_000_000
 
     /// A chosen person's numbers in a packed list (core/crowd-bodies.mjs CROWD_BODY_ROW).
     public static let width = 88
@@ -60,7 +68,7 @@ public struct CrowdSkinned: Equatable {
     /// The figure near-bodies.js poses, in a body `height` tall.
     public func figure(height: Double) -> CrowdBodyPose.Figure {
         CrowdBodyPose.Figure(position: position, heading: heading, H: H, height: height, joints: joints, mouth: mouth,
-                          upright: upright, ground: ground, pointL: pointL, pointR: pointR)
+                          upright: upright, ground: ground, pointL: pointL, pointR: pointR, holds: holds)
     }
 
     /// Which members of each crowd are in bodies (their figures not drawn), by park group id.
@@ -75,9 +83,24 @@ extension NearPoser {
     /// A crowd's member the core chose, posed in their body as near-crowd.js draws them (near.draw(e, j)):
     /// nil for one whose body the scene lacks or has no height for, or whose look is a print (drawn as the figure).
     public func crowd(_ c: CrowdSkinned) -> NearPose? {
-        guard !c.print, heights.indices.contains(c.body), let height = heights[c.body] else { return nil }
-        return figure(id: c.id, body: c.body, c.figure(height: height))?.pose
+        crowdPosed(c)?.pose
     }
+
+    /// The same with each bone's place in the world and the body as makeBody measures it, where what the
+    /// person holds is placed (ParkBodyProps).
+    public func crowdPosed(_ c: CrowdSkinned) -> PosedBody? {
+        guard !c.print, heights.indices.contains(c.body), let height = heights[c.body], let actor = figureActor(body: c.body),
+              let posed = figure(id: c.id, body: c.body, c.figure(height: height)) else { return nil }
+        return PosedBody(pose: posed.pose, world: posed.world, actor: actor)
+    }
+}
+
+/// A figure crowd's person posed in their body (NearPoser.crowdPosed): the pose the app draws, each
+/// bone's place in the world and the body as makeBody measures it.
+public struct PosedBody {
+    public var pose: NearPose
+    public var world: [simd_double4x4]
+    public var actor: CrowdBodyPose.Actor
 }
 
 extension ParkLifeInfo {

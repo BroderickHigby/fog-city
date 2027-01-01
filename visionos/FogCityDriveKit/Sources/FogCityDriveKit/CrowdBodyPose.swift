@@ -10,8 +10,11 @@ import simd
 /// the mouth, each limb bone aimed along its solved limb (the sides swapped for a body whose left
 /// arm stands to the right), the shoes turned with the step or aimed at the toes, then stood on the
 /// ground: the lower foot at the lower solved ankle and the shoes lifted as HumanFeet lifts them
-/// (update(false), no floor). tools/near-pose.mjs nearFigure line for line; the drift guard holds
-/// the game's lines and FigureBodiesTests holds this to the game's own module through a fixture.
+/// (update(false), no floor), and last the hand that holds a cup closed round it (grip). Where a cup
+/// and a phone go on the posed body: held and palm. tools/near-pose.mjs nearFigure, figureGrip,
+/// figureHeld and figurePalm line for line; the drift guard
+/// holds the game's lines and FigureBodiesTests and ParkBodiesTests hold this to the game's own module
+/// through fixtures.
 public enum CrowdBodyPose {
     /// near-bodies.js `BONES` (less `Bip01_`).
     public static let boneNames = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head", "MJaw"]
@@ -19,6 +22,17 @@ public enum CrowdBodyPose {
     /// near-bodies.js `LIMBS`: a body short of one is never drawn (load(): 'failed'; the person stays the figure).
     public static let limbs = ["Pelvis", "L_UpperArm", "R_UpperArm", "L_Forearm", "R_Forearm", "L_Hand", "R_Hand",
                                "L_Thigh", "R_Thigh", "L_Calf", "R_Calf", "L_Foot", "R_Foot"]
+    /// near-bodies.js's hand that holds a cup (tools/near-pose.mjs FIGURE_GRIP): `FINGERS`, `CURL` (each
+    /// finger's joints and how far each turns in a step), `GRIP_TURN`, `GRIP_LEAN`, `CUP_R`, `CUP_OUT`, the
+    /// steps of a finger's close, the cup's middle along the fingers and the palm 8 cm on from the wrist.
+    public enum CupGrip {
+        public static let fingers = [1, 2, 3, 4]
+        public static let curl: [(name: String, turn: Double)] = [("", 0.45), ("1", 0.9), ("2", 0.6)]
+        public static let turn = 1.7, lean = 0.6, cupR = 0.038, cupOut = 0.058, along = 0.012, palm = 0.08
+        public static let parts = [0.25, 0.15, 0.15, 0.15, 0.15, 0.15]
+    }
+    /// The finger bones makeBody takes besides BONES (`for (const s of ['L', 'R']) for (const f of FINGERS) for (const [n] of CURL)`).
+    public static let fingerNames = ["L", "R"].flatMap { s in CupGrip.fingers.flatMap { f in CupGrip.curl.map { "\(s)_Finger\(f)\($0.name)" } } }
 
     /// What makeBody works out from a body as made (its bones as the idle clip's first pose leaves
     /// them), its anchor unturned and unscaled: its bones by name, whether the left arm stands to
@@ -43,9 +57,11 @@ public enum CrowdBodyPose {
         public var ground: Bool
         public var pointL: Bool
         public var pointR: Bool
+        /// The figure's hand that holds a cup ("wrL" or "wrR"; near-bodies.js `e.m.holds`), or nil.
+        public var holds: String?
 
         public init(position: SIMD3<Double>, heading: Double, H: Double, height: Double, joints: FanJoints, mouth: Double,
-                    upright: Bool, ground: Bool, pointL: Bool, pointR: Bool) {
+                    upright: Bool, ground: Bool, pointL: Bool, pointR: Bool, holds: String? = nil) {
             self.position = position
             self.heading = heading
             self.H = H
@@ -56,6 +72,7 @@ public enum CrowdBodyPose {
             self.ground = ground
             self.pointL = pointL
             self.pointR = pointR
+            self.holds = holds
         }
     }
 
@@ -111,7 +128,7 @@ public enum CrowdBodyPose {
         var byName: [String: Int] = [:]
         for (j, name) in names.enumerated() where byName[name] == nil { byName[name] = j }
         var bones: [String: Int] = [:]
-        for n in boneNames { if let j = byName["Bip01_" + n] { bones[n] = j } }
+        for n in boneNames + fingerNames { if let j = byName["Bip01_" + n] { bones[n] = j } }
         guard limbs.allSatisfy({ bones[$0] != nil }) else { return nil }
         let made = content(body, 0)
         let world = places(body, chain: matrix(body.chain), locals: creation).map { made * $0 }
@@ -234,6 +251,14 @@ public enum CrowdBodyPose {
                 update()
             }
         }
+        // (`if (e.m.holds) grip(b, e.m.holds);`: turnBone turns a bone about a world axis, its children with it)
+        if let joint = figure.holds {
+            grip(actor, joint: joint, world: { world }) { k, axis, angle in
+                let pq = TumblePose.worldTurn(parentWorld(k))
+                locals[k].turn = TumblePose.multiply(TumblePose.conjugate(pq), TumblePose.multiply(TumblePose.fromAxisAngle(axis, angle), TumblePose.worldTurn(world[k])))
+                update()
+            }
+        }
         let root = compose(SIMD3(figure.position.x, anchorY, figure.position.z), turnY, SIMD3(repeating: 1))
         let topBone = body.parents.firstIndex(of: -1) ?? 0
         // (the top bone in the root's frame: scale, stance, content, chain, then the bone's own)
@@ -241,6 +266,96 @@ public enum CrowdBodyPose {
         return Posed(locals: locals, root: root, top: top, world: world, lift: feet != nil ? stanceY * s : 0)
     }
 
+    /// near-bodies.js sideOf: the body's side of the figure's hand (`(joint === 'wrL') !== b.flip ? 'L' : 'R'`).
+    static func side(_ actor: Actor, _ joint: String) -> String { (joint == "wrL") != actor.flip ? "L" : "R" }
+    /// near-bodies.js hasHand: the hand, the forearm and every joint of the four fingers.
+    static func hasHand(_ actor: Actor, _ side: String) -> Bool {
+        CupGrip.fingers.allSatisfy { f in CupGrip.curl.allSatisfy { actor.bones["\(side)_Finger\(f)\($0.name)"] != nil } }
+            && actor.bones[side + "_Hand"] != nil && actor.bones[side + "_Forearm"] != nil
+    }
+    /// near-bodies.js handFrame: the knuckles' middle, along the fingers, across from the little finger to the index finger, and out of the palm.
+    struct HandFrame {
+        var knuckles: SIMD3<Double>
+        var along: SIMD3<Double>
+        var across: SIMD3<Double>
+        var palmward: SIMD3<Double>
+    }
+    static func handFrame(_ actor: Actor, _ world: [simd_double4x4], _ side: String, right: Bool) -> HandFrame? {
+        guard let hand = actor.bones[side + "_Hand"], let first = actor.bones[side + "_Finger1"], let fourth = actor.bones[side + "_Finger4"] else { return nil }
+        let gh = at(world[hand]), g1 = at(world[first]), g4 = at(world[fourth])
+        let gk = SIMD3((g1.x + g4.x) * 0.5, (g1.y + g4.y) * 0.5, (g1.z + g4.z) * 0.5)
+        let along = TumblePose.unit(gk - gh)
+        var across = g1 - g4
+        let d = across.x * along.x + across.y * along.y + across.z * along.z
+        across = TumblePose.unit(SIMD3(across.x - along.x * d, across.y - along.y * d, across.z - along.z * d))
+        let cross = SIMD3(across.y * along.z - across.z * along.y, across.z * along.x - across.x * along.z, across.x * along.y - across.y * along.x)
+        return HandFrame(knuckles: gk, along: along, across: across, palmward: right ? cross : -cross)
+    }
+    /// near-bodies.js cupPlace: the cup's middle and which way is up for it (leaning GRIP_LEAN at most from the world's up).
+    static func cupPlace(_ h: HandFrame) -> (at: SIMD3<Double>, up: SIMD3<Double>) {
+        let lean = acos(max(-1, min(1, h.across.y)))
+        var up = h.across
+        if lean > CupGrip.lean {
+            let t = 1 - CupGrip.lean / lean
+            up = TumblePose.unit(SIMD3(up.x + (0 - up.x) * t, up.y + (1 - up.y) * t, up.z + (0 - up.z) * t))
+        }
+        let k = h.knuckles, p = h.palmward, a = h.along
+        return (SIMD3(k.x + p.x * CupGrip.cupOut + a.x * CupGrip.along, k.y + p.y * CupGrip.cupOut + a.y * CupGrip.along, k.z + p.z * CupGrip.cupOut + a.z * CupGrip.along), up)
+    }
+    static func length(_ v: SIMD3<Double>) -> Double { (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot() }
+    static func dot(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }
+    static func cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    }
+    /// near-bodies.js grip, line for line: the hand on the figure's `joint` side closes round something upright,
+    /// thumb side up (the forearm and hand turned about the fingers, half each, GRIP_TURN at most), each finger
+    /// closing in steps until its tip is within CUP_R (and 6 mm) of the cup's middle line. `world()` gives each
+    /// bone's world matrix as it is now, `turnBone(k, axis, angle)` turns a bone about a world axis.
+    static func grip(_ actor: Actor, joint: String, world: () -> [simd_double4x4], turnBone: (Int, SIMD3<Double>, Double) -> Void) {
+        let s = side(actor, joint), right = joint == "wrR"
+        guard hasHand(actor, s), let forearm = actor.bones[s + "_Forearm"], let hand = actor.bones[s + "_Hand"],
+              var frame = handFrame(actor, world(), s, right: right) else { return }
+        let along = frame.along
+        var wanted = SIMD3(-along.x * along.y, 1 - along.y * along.y, -along.z * along.y)
+        if length(wanted) > 0.25 {
+            wanted = TumblePose.unit(wanted)
+            let turn = max(-CupGrip.turn, min(CupGrip.turn, atan2(dot(cross(frame.across, wanted), along), dot(frame.across, wanted))))
+            turnBone(forearm, along, turn * 0.5) // half in the forearm, as an arm does
+            turnBone(hand, along, turn * 0.5)
+            guard let again = handFrame(actor, world(), s, right: right) else { return }
+            frame = again
+        }
+        let cup = cupPlace(frame)
+        let v3 = TumblePose.unit(cross(frame.along, frame.palmward))
+        // each finger closes as far as the cup lets it
+        for f in CupGrip.fingers {
+            var joints: [Int] = []
+            for c in CupGrip.curl { if let k = actor.bones["\(s)_Finger\(f)\(c.name)"] { joints.append(k) } }
+            guard joints.count == CupGrip.curl.count else { continue }
+            let tip = joints[2]
+            for part in CupGrip.parts {
+                for (i, c) in CupGrip.curl.enumerated() { turnBone(joints[i], v3, c.turn * part) }
+                var v1 = at(world()[tip]) - cup.at
+                let d = dot(v1, cup.up)
+                v1 = SIMD3(v1.x - cup.up.x * d, v1.y - cup.up.y * d, v1.z - cup.up.z * d)
+                if length(v1) < CupGrip.cupR + 0.006 { break }
+            }
+        }
+    }
+    /// Where near-bodies.js puts a cup in the hand that holds one (held(member, joint, at, upward)), from each
+    /// bone's world matrix: its middle and which way is up for it; nil for a body without that hand.
+    public static func held(_ actor: Actor, world: [simd_double4x4], joint: String) -> (at: SIMD3<Double>, up: SIMD3<Double>)? {
+        let s = side(actor, joint)
+        guard hasHand(actor, s), let frame = handFrame(actor, world, s, right: joint == "wrR") else { return nil }
+        return cupPlace(frame)
+    }
+    /// near-bodies.js palm(member, joint): the hand moved 8 cm on from the forearm; nil for a body without them.
+    public static func palm(_ actor: Actor, world: [simd_double4x4], joint: String) -> SIMD3<Double>? {
+        let s = side(actor, joint)
+        guard let hand = actor.bones[s + "_Hand"], let elbow = actor.bones[s + "_Forearm"] else { return nil }
+        let v1 = at(world[hand]), v2 = TumblePose.unit(at(world[elbow]) - v1)
+        return SIMD3(v1.x - v2.x * CupGrip.palm, v1.y - v2.y * CupGrip.palm, v1.z - v2.z * CupGrip.palm)
+    }
     /// HumanFeet update(false) with no floor, for a body whose content is at `bodyWorld` under its
     /// anchor (the stance at rest): the lowest shoe vertex in the anchor's frame, and the stance raised
     /// to keep it `clearance` over the anchor's plane, at most `most` (0 when it is high enough).

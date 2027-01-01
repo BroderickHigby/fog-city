@@ -16,10 +16,18 @@
 // hand or on a head, by the game's own Props methods (add, addMatrix, headphones, line) writing
 // into recording stand-ins for its instanced meshes.
 //
-// Not carried: the skinned near bodies (near-bodies.js: adults within 26 m of the eye, which no
-// group comes to from the road; they stay figures here), the contact shadows (the app grounds
-// the groups with RealityKit's own), the Panhandle's own park (never near the drive's ways), and
-// the dusk lamps (the drive is by day).
+// The nearest grown-ups are the game's skinned crowd bodies, as index.js gives them (the street
+// acts on the sidewalks stand a few metres from the roads): core/park-bodies.mjs chooses them from
+// each frame's draw list, and what they hold or wear (a cup closed in the hand, a phone in the
+// palm, a guitar at the hips, skates on the feet) is handed over apart as body props, for the app
+// places them on the posed bodies (bodyPropsPacked).
+//
+// Not carried: the contact shadows (the app grounds the groups with RealityKit's own), the
+// Panhandle's own park (never near the drive's ways), the dusk lamps (the drive is by day), and
+// the headphones' own mount on a body's head (index.js near.headphones: headphones.js
+// headphoneMount): the one silent disco, in Golden Gate Park's Music Concourse, stands 3.6 km from
+// the drive's ways, so its dancers are never in bodies here; one would wear the figure's
+// headphones lifted with the body.
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from '../../waterfront/park-life/places.mjs';
 import { ACTIVITIES, castGroup } from '../../waterfront/park-life/activities.mjs';
 import { backOff, playerSpot, reactTo, reactionPose } from '../../waterfront/park-life/react.mjs';
@@ -35,6 +43,7 @@ import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { Props, PROP_TYPES } from '../../waterfront/park-life/props.js';
 import { figureHeadphones } from '../../waterfront/park-life/headphones.js';
 import { cordBasis } from './cords.mjs';
+import { createParkBodies, parkBodyId, HELD_UPRIGHT, PARK_BODIES } from './park-bodies.mjs';
 import * as T from 'three';
 
 /**
@@ -58,6 +67,21 @@ export const PARK_PART = 12;
 export const PARK_PROPS = Object.freeze([...PROP_TYPES, 'bubble', 'board', 'string']);
 /** The numbers a prop takes in parkPropsPacked: its type, its tint, its basis columns X, Y, Z and its place (world). */
 export const PARK_PROP = 14;
+
+/**
+ * How a prop of somebody in a body is placed on it (index.js attachProp and jointWorld with `rec.near`):
+ * lifted with the body (`e.wy += near.draw(e, j)`: the head's props, with the body's 0.07, the skates,
+ * the guitar), at the body's palm (near.palm: a phone, a baguette) or in its closed hand (near.held: a
+ * cup, a cone 5 cm up, a bottle).
+ */
+export const BODY_PROP = Object.freeze({ lifted: 0, palm: 1, held: 2 });
+/**
+ * A body prop's numbers: its kind (BODY_PROP), the near people's id of whom it is on (core/park-bodies.mjs
+ * parkBodyId), the hand (0 left, 1 right: the figure's wrL or wrR), the type and tint (as PARK_PROP), its
+ * matrix as the figure would have it (12 numbers, as PARK_PROP) and the figure's hand (world), which a
+ * palm's prop is moved from.
+ */
+export const PARK_BODY_PROP = 20;
 /** index.js: hand-sized props are a pixel past SMALL_PROP_M and not drawn there. */
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset', 'taco']);
 
@@ -124,6 +148,9 @@ function propRecorder() {
       list = [];
       return { list: out, strings };
     },
+    /** How many props are written so far this frame, and those written since then taken out (a body's own). */
+    mark: () => list.length,
+    cut: (from) => list.splice(from),
   };
 }
 
@@ -178,7 +205,11 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
   const groups = placesFor({ acts, low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   const byId = new Map(groups.map((g) => [g.id, g]));
   const recorder = partRecorder();
-  const { props, take: takeProps } = propRecorder();
+  const { props, take: takeProps, mark: markProps, cut: cutProps } = propRecorder();
+  // (index.js: `near = createNearBodies(root, caps.near, { shoeContact: true });`)
+  const bodies = createParkBodies({ max: caps.near });
+  // (only once the scene's bodies are handed over: the harness and a drive without them draws everybody as a figure)
+  let bodyProps = [], withBodies = false, frameList = [];
   const tints = parkPropTints();
   const stats = { live: 0, people: 0, creatures: 0, parts: 0, props: 0 };
   let frameProps = { list: [], strings: [] };
@@ -235,7 +266,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
     const nearest = scan.nearest;
     for (const g of scan.list) g.d = Math.sqrt(far2(g));
     // (index.js: `if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; folks = []; return; }`: nothing drawn)
-    if (nearest > PARK_LIFE.wakeM) { if (!asleep) { asleep = true; setLive([]); frameProps = { list: [], strings: [] }; stats.props = 0; } folks = []; return; }
+    if (nearest > PARK_LIFE.wakeM) { if (!asleep) { asleep = true; setLive([]); frameProps = { list: [], strings: [] }; stats.props = 0; bodies.clear(); bodyProps = []; frameList = []; } folks = []; return; }
     awake = true; asleep = false;
     frame++;
     const view = null, live = scan.list.filter((g) => g.d < (g.liveM ?? PARK_LIFE.liveM) && !behind(g, view)).sort((a, b) => a.d - b.d).slice(0, caps.groups);
@@ -319,15 +350,21 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
         m.moved = [wx - wx0, wz - wz0];
         const gy = support(g, wx, wz), wy = gy + (body ? 0 : st.lift ?? 0);
         if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });
-        drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, body });
+        drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
+      for (const m of g.members) m.holds = null;
+      if (!low) for (const p of fr.props ?? []) if (p.attach && HELD_UPRIGHT.has(p.type)) g.members[p.attach.m].holds = p.attach.joint;
       g.kept = g.d > PARK_LIFE.lazyM ? { drawn: drawList.slice(from[0]), standing: standing.slice(from[1]), folks: folks.slice(from[2]) } : null;
       dt = now;
     }
     // (index.js draws its creatures and people from its draw list, the figures as figures.js writes them; a
     // group resting this frame has its people's parts written again as they were: figures.js replay)
-    const joints = new Map(), drawn = new Map();
+    // (index.js: `reach = bodyReach(reach, !onFoot && speed > REACH_FROM, dt);` and
+    // `const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : reach, low ? null : view));`, all round the eye;
+    // a group beyond the slice's ground is not drawn, so none of it is in a body)
+    const nearSet = bodies.choose(withBodies ? drawList.filter((e) => grounded(e.g.x, e.g.z)) : [], !onFoot && speed > PARK_BODIES.reachFrom, dt);
+    const joints = new Map(), drawn = new Map(), nearJoints = new Map();
     for (const e of drawList) {
       const { m, st, wx, wy, wz, wh } = e;
       if (!drawn.has(e.g)) drawn.set(e.g, new Array(e.g.members.length).fill(null));
@@ -344,12 +381,17 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
       const j = e.j && e.g.late ? e.j : e.body ? jointsOf(e.body, m.d, { x: wx, y: wy, z: wz, heading: wh }) : solvePose(m.d, e.pose);
       if (m.person) { const at = m.drawn?.at ?? {}; at.x = wx; at.y = wy; at.z = wz; at.heading = wh; m.drawn = { j, at }; }
       e.j = j;
-      // (index.js joints.set(e.m, { j, e, near: isNear }): no one is a near body here)
-      joints.set(e.m, { j, e, near: false });
+      // (index.js `const isNear = nearSet.has(e); joints.set(e.m, { j, e, near: isNear });`; `if (isNear) e.wy += near.draw(e, j);`:
+      // the app poses the body and lifts it, and draws no figure for it; the figure's parts are kept for when it is not)
+      const isNear = nearSet.has(e);
+      joints.set(e.m, { j, e, near: isNear });
+      if (isNear) nearJoints.set(e, j);
       if (!(e.parts && e.g.late)) { recorder.fig.person([wx, wy, wz], wh, j, m.d, m.look); e.parts = recorder.take(); }
       drawn.get(e.g)[e.i] = e.parts;
       people++;
     }
+    bodies.write(nearJoints);
+    frameList = drawList;
     for (const g of live) {
       const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
       let layout = layouts.get(g.id);
@@ -367,6 +409,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
     // props (index.js, after the figures; a group beyond the slice's ground is not drawn, nor its props)
     let nprops = 0;
     props.begin();
+    bodyProps = [];
     for (const g of live) {
       if (!grounded(g.x, g.z)) continue;
       const c = Math.cos(g.heading), s = Math.sin(g.heading);
@@ -376,6 +419,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
         nprops++;
         if (p.attach) { attachProp(p, g, joints); continue; }
         if (p.type === 'line') {
+          // (the one string, a kite's, is in a child's hand: never in a body, so from the figure's wrist as index.js has it)
           const a = jointWorld(g.members[p.from.m], joints, p.from.joint);
           if (!a) continue;
           const bx = g.x + p.to[0] * c - p.to[2] * s, bz = g.z + p.to[0] * s + p.to[2] * c;
@@ -410,12 +454,29 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
     }
     return [e.wx + v[0] * c - v[2] * s, e.wy + v[1], e.wz + v[0] * s + v[2] * c];
   }
+  /**
+   * A prop of somebody in a body (index.js attachProp with `rec.near`): the figure's way of placing it is
+   * written as for anybody (the head's props with the body's 0.07), then taken out of the frame's props
+   * as body props, for the app places them on the posed body: a cup, cone or bottle in the closed hand
+   * (near.held), anything else in a hand at the body's palm (near.palm: jointWorld), and all else lifted
+   * with the body (`e.wy += near.draw(e, j)`; headphones too: their mount is not carried).
+   */
   function attachProp(p, g, joints) {
+    const rec = joints.get(g.members[p.attach.m]);
+    // (a printed look is drawn as its figure on the headset, with its props as the figure's)
+    if (!rec?.near || g.members[p.attach.m].look?.print) return attachFigureProp(p, g, joints);
+    const from = markProps(), joint = p.attach.joint, wrist = joint === 'wrL' || joint === 'wrR';
+    const at = wrist ? jointWorld(g.members[p.attach.m], joints, joint) : null;
+    attachFigureProp(p, g, joints);
+    const kind = HELD_UPRIGHT.has(p.type) && wrist ? BODY_PROP.held : wrist ? BODY_PROP.palm : BODY_PROP.lifted;
+    for (const written of cutProps(from)) bodyProps.push({ ...written, kind, id: parkBodyId(g.id, p.attach.m), side: joint === 'wrL' ? 0 : 1, at: at ?? [0, 0, 0] });
+  }
+  function attachFigureProp(p, g, joints) {
     const m = g.members[p.attach.m], rec = joints.get(m);
     if (!rec) return;
     const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);
     // (index.js `if (p.type === 'headphones' && rec.near)` and `if (rec.near && HELD_UPRIGHT.has(p.type) && near.held(...))`:
-    // a near body's own mount and its closed hand; no one is near here)
+    // a body's own mount and its closed hand, placed by the app: attachProp)
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
     if (p.attach.foot) {
       // A skate turns and tips with the foot that is in it; below the ankle by the height of the ankle.
@@ -432,7 +493,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
         return props.headphones(basis, height, p.color);
       }
       const r = m.d.headR / 0.1;
-      const dy = o[1] - (rec.near ? 0.07 : 0.02);
+      const dy = o[1] - (rec.near && !m.look?.print ? 0.07 : 0.02);
       basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);
       props.addMatrix(p.type, basis, p.color ?? 0);
       return;
@@ -517,7 +578,32 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
     return out;
   }
 
-  return { step, info, packed, propsPacked, stats, groups,
+  /** This frame's body props (attachProp), PARK_BODY_PROP numbers each, in the order the game writes them. */
+  function bodyPropsPacked() {
+    const out = new Float64Array(bodyProps.length * PARK_BODY_PROP);
+    let o = 0;
+    for (const { kind, id, side, type, e, colour, at } of bodyProps) {
+      const t = tints[type].findIndex((c) => c.every((v, i) => v === colour[i]));
+      out[o++] = kind; out[o++] = id; out[o++] = side;
+      out[o++] = PARK_PROPS.indexOf(type); out[o++] = Math.max(0, t);
+      for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]) out[o++] = e[k];
+      out[o++] = at[0]; out[o++] = at[1]; out[o++] = at[2];
+    }
+    return out;
+  }
+
+  return { step, info, packed, propsPacked, bodyPropsPacked, stats, groups,
+    /**
+     * The people in bodies this frame (core/park-bodies.mjs rows: CROWD_BODY_ROW numbers each, their group
+     * the park group's id): `bodyOf(file)` the scene's near body of a crowd file.
+     */
+    bodies: (bodyOf) => bodies.rows(bodyOf),
+    /** The park's pool of bodies (for tests: its reach, count and files). */
+    bodyPool: bodies,
+    /** The last frame's draw list (index.js drawList: { g, m, st, pose, wx, wy, wz, wh, i, body, dist, j }), for tests. */
+    frameList: () => frameList,
+    /** Whether the nearest are drawn in bodies from the next step on (the drive core: once the scene's near bodies are handed over). */
+    useBodies(on) { withBodies = !!on; if (!withBodies) bodies.clear(); },
     /** index.js `folks: () => folks`: the grown-ups near the car as drawn in the last frame, for promenade/tumble.mjs (main.js `promenade.state.others`). */
     folks: () => folks,
     /** index.js `membersNear`'s list: the grown-ups on their feet as drawn in the last frame. */

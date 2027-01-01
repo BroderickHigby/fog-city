@@ -279,8 +279,10 @@ final class AppModel {
     let fansFull = UserDefaults.standard.bool(forKey: "fansFull")
     /// The nearest of each place's crowd (Jefferson Street, the cove, the turnaround's queue, the cable
     /// car line's) are drawn in the game's skinned crowd bodies, as near-crowd.js draws them on a computer
-    /// (14 a crowd, everybody within 12 m and up to 8 more within 45 m); -crowdBodies NO keeps them all
-    /// figures, to compare what the bodies cost on the headset where three crowds meet at Hyde and Beach.
+    /// (14 a crowd, everybody within 12 m and up to 8 more within 45 m), and so are the 14 nearest grown-ups
+    /// of the park's groups and street acts, with their cups in closed hands and headphones on their heads,
+    /// as park-life/index.js draws them; -crowdBodies NO keeps them all figures, to compare what the bodies
+    /// cost on the headset where three crowds meet at Hyde and Beach and by the busiest street acts.
     let crowdBodies = UserDefaults.standard.object(forKey: "crowdBodies") == nil || UserDefaults.standard.bool(forKey: "crowdBodies")
     /// The kerb cars nearest the cab are drawn whole, from the game's own car models, as the web
     /// game draws them; -kerbWhole NO leaves every kerb car the light box car of the scenery, to
