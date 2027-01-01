@@ -234,7 +234,9 @@ jobs:
           MODS="$RUNNER_TEMP/xros-modules"; mkdir -p "$MODS"
           xcrun --sdk xros swiftc -parse-as-library -module-name FogCityDriveKit -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
             -emit-module -emit-module-path "$MODS/FogCityDriveKit.swiftmodule" visionos/FogCityDriveKit/Sources/FogCityDriveKit/*.swift
-          xcrun --sdk xros swiftc -typecheck -parse-as-library -module-name FogCityVision -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
+          # (as far as SIL, not only types: the checks Xcode's build makes there, such as self captured by a closure before
+          # an init has set every member, which the Dec 31 simulator build refused, happen only past type-checking)
+          xcrun --sdk xros swiftc -wmo -emit-sil -o "$RUNNER_TEMP/FogCityVision.sil" -parse-as-library -module-name FogCityVision -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
             -I "$MODS" visionos/FogCityVision/Sources/*.swift
           echo "visionOS type-check passed"
       - name: The app icon's three layers, compiled for visionOS as Xcode does
