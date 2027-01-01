@@ -11,14 +11,16 @@
 //
 // The plan, the poses and the persons are the game's word for word (the drift guard pins the lines):
 // crowd.js crowdPlan and draw, near-crowd.js crowdMember, alive and the draw's meet. The eye is the
-// cab's, as everywhere here. Not carried: the real bodies near the camera (they stay figures), the
-// phones in the photographers' hands (a computer's: with no phones drawn their arms are the game's
+// cab's, as everywhere here. The nearest are chosen for the game's skinned bodies as near-crowd.js
+// chooses them on a computer (core/crowd-bodies.mjs: bodies()), the app drawing them in their bodies
+// and not as figures. Not carried: the phones in the photographers' hands (a computer's: with no phones drawn their arms are the game's
 // own for a phone or tablet, hands held out empty), the contact shadows.
 import { walk, stand, side } from '../../waterfront/park-life/moves.mjs';
 import { rand } from '../../waterfront/park-life/rig.mjs';
 import { streetPoint, STREET, LANES, CRAB_STANDS } from '../../waterfront/wharf-west/jefferson-site.mjs';
 import { partRecorder } from './park-life.mjs';
 import { crowdMember, alive, crowdIds, createCrowdMeeting, drawFigure, restLayout, packFigures, NEAR_CROWD } from './near-crowd.mjs';
+import { createCrowdBodies } from './crowd-bodies.mjs';
 
 /** crowd.js: `export const LIVE_M = 230; const LIFT = .02;`; near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
 export const JEFFERSON_CROWD = Object.freeze({ liveM: 230, lift: 0.02, folksM: NEAR_CROWD.folksM, firstId: NEAR_CROWD.firstId, group: 9001, activity: 'jefferson-street', venue: 'street' });
@@ -68,6 +70,7 @@ export function crowdPlan(count = 84) {
 export function createJeffersonCrowd({ ground, floor = null, road = ground, grounded = () => true, lazy = true, ids = crowdIds() } = {}) {
   const recorder = partRecorder();
   const floorAt = (x, z) => floor?.(x, z) ?? road(x, z), meeting = createCrowdMeeting({ ids, floorAt });
+  const bodies = createCrowdBodies({ group: JEFFERSON_CROWD.group });
   let plan, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
   function start() {
     // (crowd.js addCrowd: `const plan = crowdPlan().map((p, slot) => { const m = crowdMember(p.seed, {slot, height: p.height, build: p.build}); return {...p, m, d: m.d, entry: {m}}; });`)
@@ -75,7 +78,7 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
       const m = crowdMember(p.seed, {slot, height: p.height, build: p.build});
       return {...p, m, d: m.d, entry: {m}};
     });
-    meeting.begin(); drawnParts = plan.map(() => null); posedAt = plan.map(() => 0); live = false; drawn = 0;
+    meeting.begin(); bodies.clear(); drawnParts = plan.map(() => null); posedAt = plan.map(() => 0); live = false; drawn = 0;
     const [ox, oz] = streetPoint((STREET.west + STREET.east) / 2, 0);
     layout = { origin: [ox, ground(ox, oz), oz], members: restLayout(recorder, plan.map((p) => p.m), stand) };
   }
@@ -127,7 +130,10 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
     meeting.begin();
     for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
     const entries = here.map((e) => meeting.meet(e, 0));
-    for (const e of entries) parts[e.i] = drawFigure(recorder, e);
+    // (near-crowd.js draw: the nearest chosen for bodies, `chosen = near.choose(nearestInView(entries, eye, dir, reach))`, each with the joints of the figure it is not drawn as)
+    bodies.begin();
+    for (const e of entries) { parts[e.i] = drawFigure(recorder, e); bodies.add(e, e.i); }
+    bodies.end(eye);
     // (somebody out of reach, or standing as last drawn beyond the persons' 70 m, falls no more: near-crowd.js meet)
     for (let i = 0; i < plan.length; i++) if (plan[i].m.person && !(shown[i] && parts[i] && here.includes(plan[i].entry))) plan[i].m.person.fall = null;
     drawnParts = parts;
@@ -154,5 +160,9 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
     },
     /** The parts of this frame's figures in the world, [shape, X, Y, Z, P] each, by plan index (null: not drawn): for tests. */
     parts: () => drawnParts,
+    /** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+    bodies: (bodyOf) => bodies.rows(bodyOf),
+    /** The files of those bodies, nearest first: for tests. */
+    bodyFiles: () => bodies.files(),
   };
 }

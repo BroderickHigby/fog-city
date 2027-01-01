@@ -1712,7 +1712,9 @@ final class DriveSession {
         traffic?.update(out.traffic, dt: running ? dt : 0, eye: e)
         getawayThings?.update(out.getaway)
         people?.update(out.people, dt: running ? dt : 0)
-        nearPeople?.update(out.fanBodies.isEmpty ? out.near : out.near + out.fanBodies)
+        // (the places' crowds' nearest in bodies, near-crowd.js's, unless -crowdBodies NO)
+        let crowdBodies = model.crowdBodies ? out.crowdBodies : []
+        nearPeople?.update(out.fanBodies.isEmpty && crowdBodies.isEmpty ? out.near : out.near + out.fanBodies + crowdBodies)
         tyreMarks?.update(out.marks)
         tyreSoil?.update(out.soil)
         raceFx?.update(out.raceFx, eye: e, car: (out.frame[.x], out.frame[.z], out.frame[.heading]))
@@ -1722,7 +1724,9 @@ final class DriveSession {
         bayWater?.updateWakes(boats == nil ? [] : out.boats)
         airTaxis?.update(out.airTaxis)
         publicArt?.update(out.publicArt)
-        parkLife?.update(out.parkLife, poses: out.parkPoses, read: out.parkRead)
+        // (near-crowd.js draws no figure for one drawn in a body)
+        let hidden = model.crowdBodies && nearPeople != nil ? out.crowdHidden : [:]
+        parkLife?.update(out.parkLife, poses: hidden.isEmpty ? out.parkPoses : (out.parkLife?.hiding(hidden, in: out.parkPoses) ?? out.parkPoses), read: out.parkRead)
         parkProps?.update(out.parkProps, part: out.parkLife?.prop, read: out.parkRead)
         kites?.update(out.kites, part: manifest.kites?.pieces.part, read: out.parkRead,
                       cords: kiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })

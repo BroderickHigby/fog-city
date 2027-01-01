@@ -9,14 +9,16 @@
 //
 // Word for word (the drift guard pins the lines): life.js lifeSpots, paceOf and the cast and people(t) of
 // aquaticLife; near-crowd.js livingCrowd's step; marina-landmarks/index.js's site and its detail's rule.
-// The eye is the cab's, as everywhere here. Not carried: the real bodies near the camera and the contact
-// shadows (a computer's), as for every crowd here.
+// The eye is the cab's, as everywhere here. The nearest are chosen for the game's skinned bodies as
+// near-crowd.js chooses them on a computer (core/crowd-bodies.mjs: bodies()), those sitting and lying too.
+// Not carried: the contact shadows (the bodies cast the system's).
 import { lie, sit, sitBench, stand, walk } from '../../waterfront/park-life/moves.mjs';
 import { seatingBanks, standPoint, standTop } from '../../waterfront/aquatic-park/stands-site.mjs';
 import { STEPS, beachY, lowerWalkY, shoreAt } from '../../waterfront/aquatic-park/site.mjs';
 import { BOATS, TOWELS, stream, towelSpot, waterEdge } from '../../waterfront/aquatic-park/life-geometry.js';
 import { crowdMember, alive, thereAndBack, crowdIds, createCrowdMeeting, drawFigure, restLayout, packFigures, NEAR_CROWD } from './near-crowd.mjs';
 import { partRecorder } from './park-life.mjs';
+import { createCrowdBodies } from './crowd-bodies.mjs';
 
 /**
  * life.js `livingCrowd(group, figures, people, { centre: [-2660, -1240], radius: 230 })`; marina-landmarks/index.js
@@ -109,7 +111,7 @@ function paceOf(p) {
  * frame, beyond 110 m every fifth, and stands as last posed between.
  */
 export function createAquaticLife({ floorAt = null, ids = crowdIds(), lazy = true } = {}) {
-  const recorder = partRecorder(), meeting = createCrowdMeeting({ ids, floorAt });
+  const recorder = partRecorder(), meeting = createCrowdMeeting({ ids, floorAt }), bodies = createCrowdBodies({ group: AQUATIC_LIFE.group });
   const { centre, radius, site } = AQUATIC_LIFE;
   // (life.js aquaticLife: the cast, and each frame's places and poses)
   const cast = lifeSpots().map((p, slot) => {
@@ -145,7 +147,7 @@ export function createAquaticLife({ floorAt = null, ids = crowdIds(), lazy = tru
     if (here) {
       // (near-crowd.js draw with a camera: each entry's distance from the eye, then meet(), then its figure)
       // (all posed on the first frame live: until then they stood as drawn with no camera)
-      meeting.begin();
+      meeting.begin(); bodies.begin();
       const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
@@ -156,12 +158,15 @@ export function createAquaticLife({ floorAt = null, ids = crowdIds(), lazy = tru
           continue;
         }
         posedAt[i] = frame;
-        parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+        const met = meeting.meet(e, 0);
+        parts[i] = drawFigure(recorder, met);
+        bodies.add(met, i);
       }
+      bodies.end(eye);
       drawnParts = parts;
     } else if (close) {
       // (`else if (close) { crowd.rest(); if (!far) crowd.draw(people(t), null, 0); }`)
-      meeting.rest();
+      meeting.rest(); bodies.clear();
       drawnParts = people(seconds).map((e) => drawFigure(recorder, e));
     }
     close = here;
@@ -183,5 +188,9 @@ export function createAquaticLife({ floorAt = null, ids = crowdIds(), lazy = tru
     packed: (out = [], from = 0) => (shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out),
     /** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each, in the cast's order: for tests. */
     parts: () => drawnParts,
+    /** This frame's people in bodies (core/crowd-bodies.mjs rows: `bodyOf(file)` the scene's near body of a crowd file). */
+    bodies: (bodyOf) => bodies.rows(bodyOf),
+    /** The files of those bodies, nearest first: for tests. */
+    bodyFiles: () => bodies.files(),
   };
 }

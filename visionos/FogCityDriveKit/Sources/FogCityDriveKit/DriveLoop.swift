@@ -294,6 +294,11 @@ public final class DriveLoop {
         /// they are read again; and their props as the last tick placed them (DriveCore.parkPropPoses).
         public var parkLife: ParkLifeInfo? = nil
         public var parkPoses: [Double] = []
+        /// The places' crowds' people in the game's skinned bodies, posed (CrowdSkinned, NearPoser.crowd;
+        /// none without a poser), and who they are of each crowd (by park group id): near-crowd.js draws
+        /// no figure for them (ParkLifeInfo.hiding on parkPoses, where the bodies are drawn).
+        public var crowdBodies: [NearPose] = []
+        public var crowdHidden: [Int: Set<Int>] = [:]
         public var parkRead: Int = 0
         public var parkProps: [Double] = []
         /// Marina Green's kites as the last tick left them (DriveCore.kitePoses), read with the park.
@@ -411,6 +416,9 @@ public final class DriveLoop {
         /// The park's live groups and their parts as the last tick posed them (Step.parkLife), and their props.
         public var parkLife: ParkLifeInfo? = nil
         public var parkPoses: [Double] = []
+        /// The places' crowds' people in bodies and who they are (Step.crowdBodies, Step.crowdHidden).
+        public var crowdBodies: [NearPose] = []
+        public var crowdHidden: [Int: Set<Int>] = [:]
         public var parkRead: Int = 0
         public var parkProps: [Double] = []
         /// Marina Green's kites (Step.kites).
@@ -577,6 +585,8 @@ public final class DriveLoop {
     private var parkLife: ParkLifeInfo? = nil
     private var parkVersion = Int.min
     private var parkPoses: [Double] = []
+    private var crowdBodies: [NearPose] = []
+    private var crowdHidden: [Int: Set<Int>] = [:]
     private var parkRead = 0
     private var parkProps: [Double] = []
     private var kites: [Double] = []
@@ -921,6 +931,19 @@ public final class DriveLoop {
             parkLife = version >= 0 ? core.parkLife() : nil
         }
         parkPoses = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkLifePoses()
+        // (near-crowd.js draw: each place's nearest in the game's skinned bodies, `near.draw(e, j)`, and no figure for them)
+        if let poser = nearPoser, !parkPoses.isEmpty {
+            var hidden: [Int: Set<Int>] = [:]
+            crowdBodies = core.crowdBodies().compactMap { person in
+                guard let pose = poser.crowd(person) else { return nil }
+                hidden[person.group, default: []].insert(person.member)
+                return pose
+            }
+            crowdHidden = hidden
+        } else {
+            crowdBodies = []
+            crowdHidden = [:]
+        }
         parkProps = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkPropPoses()
         kites = core.kitePoses()
         trailBikes = core.trailBikes()
@@ -972,7 +995,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
+             fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, crowdBodies: crowdBodies, crowdHidden: crowdHidden, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
              cableCars: cableCars, cableCrew: cableCrew, map: map, wharfCars: wharfCars, getaway: getawayThings)
     }
 
@@ -1457,7 +1480,7 @@ public final class DriveLoop {
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
-                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
+                    parkLife: parkLife, parkPoses: parkPoses, crowdBodies: crowdBodies, crowdHidden: crowdHidden, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
              cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars, getaway: getawayThings)
     }
 
