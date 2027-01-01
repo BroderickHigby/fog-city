@@ -97,8 +97,15 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
         const c = [0, 1, 2].map((q) => part.indices[t + q]), xs = c.map((v) => part.positions[v * 3]), zs = c.map((v) => part.positions[v * 3 + 2]);
         const key = Math.floor(Math.min(...xs) / 10 + 1e-6) + ',' + Math.floor(Math.min(...zs) / 10 + 1e-6);
         (cells.get(key) ?? cells.set(key, []).get(key)).push({ c, P: part.positions, N: part.normals });
-        if (Math.max(...xs) - Math.min(...xs) < 5) inParts.add(key);
       }
+    }
+    // (which of the site's cells the game lays in parts and which whole: its own mesh says, not the city's triangles, as the city
+    // halves a whole cell's triangles at the outline's edge, export-scene.mjs coastalPart, down to a part's size)
+    const geo = shot.geometry.find((g) => g.id === site.id), whole = new Set();
+    for (let t = 0; t < geo.indices.length; t += 3) {
+      const c = [0, 1, 2].map((q) => geo.indices[t + q]), xs = c.map((v) => geo.positions[v * 3]), zs = c.map((v) => geo.positions[v * 3 + 2]);
+      const key = Math.floor(Math.min(...xs) / 10 + 1e-6) + ',' + Math.floor(Math.min(...zs) / 10 + 1e-6);
+      if (Math.max(...xs) - Math.min(...xs) < 5) inParts.add(key); else whole.add(key);
     }
     const lawnAt = (x, z) => {
       for (const { c, P, N } of cells.get(Math.floor(x / 10) + ',' + Math.floor(z / 10)) ?? []) {
@@ -132,7 +139,7 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
         // Field's banks along Mason Street up to 13° on Dec 30, which at the layer's 0.34 opacity at most moves the darkening
         // by a few hundredths of the lawn's light)
         const cx = Math.floor(x / 10 + 1e-9), cz = Math.floor(z / 10 + 1e-9), part = view.latticeM;
-        const besideParts = lawn.span > 5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inParts.has(`${cx + a},${cz + b}`)
+        const besideParts = whole.has(`${cx},${cz}`) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inParts.has(`${cx + a},${cz + b}`)
           && (a ? Math.abs(x - (a > 0 ? cx + 1 : cx) * 10) : Math.abs(z - (b > 0 ? cz + 1 : cz) * 10)) <= part + 1e-6);
         if (besideParts) { beside++; leanest = Math.min(leanest, dot); }
         assert.ok(dot > (besideParts ? 0.97 : 0.9999), `${site.id}: normal at ${x}, ${z} (dot ${dot}${besideParts ? ', beside a cell in parts' : ''})`);

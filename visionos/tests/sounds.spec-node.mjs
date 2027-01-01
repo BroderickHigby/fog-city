@@ -200,8 +200,9 @@ test('a rival\'s panel sounds as a car, and a drive repeats note for note after 
   else assert.deepEqual(clips, [panel.level >= CRASH_SOUND.crunch ? 'crash-crunch' : 'crash-bump'], 'a lighter hit on a car: a panel\'s crunch, or a bump');
   // (the cars touch again as they part: the solver's contact list says it is still a panel, and how fast)
   // (and the panels grind as they part: grind.spec-node.mjs holds those knocks to the game's voice)
-  const early = first.filter((e) => e.type === 'sound' && e.kind !== 'curb' && e.kind !== GRIND.knockKind && e.t < 60 * 8.5);
-  // (today's grid: one touch on the rival, then the cab, swinging back across the field, meets a post)
+  const early = first.filter((e) => e.type === 'sound' && e.kind !== 'curb' && e.kind !== GRIND.knockKind && e.t < 60 * 9);
+  // (today's grid: one touch on the rival, then the cab, swinging back across the field, meets a post; since main 00232d1e's
+  // street levels it fells a signal's pole instead, at 8.5 s, the crash of a heavy body, impacts.mjs bodyKind, a vehicle's)
   assert.equal(early[0]?.kind, 'vehicle', 'the first touch is the rival\'s panel');
   assert.ok(early.length >= 2 && early.every((e) => e.kind === 'vehicle' || e.kind === 'post'), `then only cars and posts (${early.map((e) => e.kind)})`);
   for (const e of cars) {

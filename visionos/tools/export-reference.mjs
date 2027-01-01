@@ -15,7 +15,7 @@ import { splashReference } from './game-splash.mjs';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import * as T from 'three';
 import { fileURLToPath } from 'node:url';
-import { DRIVE } from '../tests/representative-drive.mjs';
+import { DRIVE, SOIL_DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE, NOS_VOICE } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD, SOIL_HEAD, SOIL_ROW } from '../core/tyre-marks.mjs';
@@ -1168,11 +1168,11 @@ export function exportTyreMarksReference() {
 }
 
 export const TYRE_SOIL_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-tyre-soil.json', import.meta.url);
-/** The reference soil: the representative drive's opening as the marks' (the drive onto the grass), and of the fullest reading the first `bits` bits of each kind in full. */
+/** The reference soil: its drive's opening (SOIL_DRIVE, the drive onto the grass), as long as the marks', and of the fullest reading the first `bits` bits of each kind in full. */
 export const REFERENCE_TYRE_SOIL = Object.freeze({ ticks: REFERENCE_TYRE_MARKS.ticks, bits: 6 });
 
 /**
- * The soil the tyres lift on the representative drive's opening, through the bridge as the app reads
+ * The soil the tyres lift on SOIL_DRIVE's opening (the representative drive's, landing on the plaza's lawn), through the bridge as the app reads
  * it (the frame's `soil` moving, then tyreSoil()), for the kit's JavaScriptCore replay
  * (TyreSoilTests): a reading is the tick, the bits of each kind and the sum of its numbers. Of the
  * reading with the most bits that has every kind, all of it (`fullest`), and for the first `bits` bits of each kind what
@@ -1187,7 +1187,7 @@ export function exportTyreSoilReference() {
   const at = FRAME_FIELDS.indexOf('soil');
   const script = [];
   let left = R.ticks;
-  for (const [seconds, method, input] of DRIVE) {
+  for (const [seconds, method, input] of SOIL_DRIVE) {
     const ticks = Math.min(Math.round(seconds * 60), left);
     if (ticks > 0) script.push({ ticks, call: bridgeCall(method, input) });
     left -= ticks;

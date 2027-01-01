@@ -114,4 +114,74 @@ final class ParkRideTests: XCTestCase {
         XCTAssertEqual(loop.phase, .driving)
         print("park ride: \(note?.line ?? "?"), the note for \(String(format: "%.1f", lasted)) s, then \(shown.words)")
     }
+
+    /// The list after the opening race with no loop fare: its calm ride row, "Passenger at Crissy Field" after the getaway, books
+    /// the game's rider on Mason St at Crissy Field (marina-fare.mjs makeMarinaFare at 'crissy', sticky/index.js offerAfterOpening,
+    /// issue 911). The finish's note goes with the pick, and the loop takes the drive on as that ride's: the card says who waits,
+    /// how far, where to and the stop control in the headset's own words (pickup-card.mjs pickupCard, fare-session.mjs calmCard);
+    /// the arrow points with no words beside it and the trip meter waits for the rider (`body.calm-ride`, `body.calm-pickup`).
+    /// (Node through the same bridge, visionos/.scratch/calm-probe.mjs: rows getaway, crissy, next, again and the two challenges; the
+    /// ride booked in the tick of the pick, 1.8 km off; "LT to stop in the green circle" with the controller; paid at Fort Point.)
+    func testTheListsCalmRideBooksTheRiderAtCrissyFieldAndItsCardSaysHowToStop() throws {
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: Self.eye, plan: .race(rivals: 3, seed: 1))
+        loop.autodrive = true
+        var inputs = DriveLoop.Inputs()
+        inputs.assist.moving = true
+        let dt = 1.0 / 60
+        var line = false, n = 0
+        while !line, n < 60 * 60 * 6 {
+            let step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+            if step.events.contains(where: { $0.type == "finish" }) { line = true }
+            n += 1
+        }
+        XCTAssertTrue(line, "the opening run reached its line")
+        // (the player's own controls after the line, none held: the list is a driver's, not Ride Along's)
+        loop.autodrive = false
+        inputs.mode = .gazePinch
+        inputs.assist.moving = false
+        var rows: [String] = [], picked = false, parkOff = false, booked: DriveEvent?
+        var fare: FareHUD?, noteAfter: FinishNote?
+        for _ in 0..<(60 * 30) where fare == nil {
+            let ask: [DriveCommand] = !rows.isEmpty && !picked ? [.raceEndPick("crissy")] : []
+            if !ask.isEmpty { picked = true }
+            let step = loop.advance(dt: dt, inputs: inputs, commands: ask, pace: .tick(away: false))
+            for e in step.events {
+                if e.type == "park-off" { parkOff = true }
+                if e.type == "fare", e.phase == "booked" { booked = e }
+            }
+            if rows.isEmpty, let list = step.hud?.raceEnd { rows = list.rows.map(\.id) }
+            if booked != nil, let hud = step.hud, hud.fare?.card != nil { fare = hud.fare; noteAfter = hud.finishNote }
+        }
+        XCTAssertEqual(Array(rows.prefix(2)), ["getaway", "crissy"], "the calm ride's row after the getaway's (\(rows))")
+        XCTAssertTrue(parkOff, "the pick takes the finish's note away")
+        XCTAssertNil(noteAfter)
+        let ride = try XCTUnwrap(booked, "the row booked a ride")
+        XCTAssertEqual(ride.park, true, "the park ride's fare")
+        XCTAssertEqual(ride.pickup?.label, "Crissy Field")
+        XCTAssertNotNil(loop.core.shift, "the drive is the ride's")
+        let shown = try XCTUnwrap(fare)
+        let card = try XCTUnwrap(shown.card)
+        XCTAssertEqual(card.kicker, "Your passenger")
+        XCTAssertEqual(card.title, "Passenger at Crissy Field")
+        XCTAssertTrue(card.line.hasSuffix(" km · to Fort Point · the Presidio"), card.line)
+        XCTAssertEqual(card.how, "Pinch Brake to stop in the green circle", "the headset's look and pinch: its Brake stops the cab")
+        XCTAssertTrue(card.pickup)
+        XCTAssertNil(shown.shownMeter, "no trip meter on the way to the rider")
+        XCTAssertTrue(shown.goal?.words.hasPrefix("Passenger at Crissy Field · ") == true, shown.goal?.words ?? "no arrow")
+        XCTAssertEqual(loop.phase, .driving)
+        print("calm ride: \(card.title) · \(card.line) · \(card.how)")
+    }
+
+    func testTheCalmRidesCardDecodesAsTheCoreWritesIt() throws {
+        let json = #"{"shift":{"total":"$0.00","label":"Shift total","rides":"0 rides","debt":false},"card":{"kicker":"Taking them to","title":"Fort Point · the Presidio","line":"90 m","how":"LT to stop in the gold circle","pickup":false}}"#
+        let text = try JSONDecoder().decode(FareText.self, from: Data(json.utf8))
+        XCTAssertEqual(text.card, FareText.PickupCard(kicker: "Taking them to", title: "Fort Point · the Presidio", line: "90 m", how: "LT to stop in the gold circle", pickup: false))
+        var hud = FareHUD(text)
+        hud.meter = FareText.Meter(label: "Fare remaining", price: "$42.22", time: "1:30", loss: nil, urgent: false)
+        XCTAssertEqual(hud.shownMeter?.price, "$42.22", "the meter shows on the way to the drop")
+        hud.card?.pickup = true
+        XCTAssertNil(hud.shownMeter)
+        XCTAssertNil(try JSONDecoder().decode(FareText.self, from: Data(#"{"shift":{"total":"$0.00","label":"Shift total","rides":"0 rides","debt":false},"card":null}"#.utf8)).card)
+    }
 }

@@ -63,8 +63,19 @@ test("640 Davis's surveyed walls are the ones the game's own site module takes o
   assert.ok(game.length >= 2, 'the module took the residential wall out');
   const m = record.tiles.find((k) => k.tile === DAVIS_EAST.tile && k.mesh === 'buildings');
   const read = m.runs.flatMap(([f, n]) => Array.from({ length: n }, (_, i) => f + i)).filter((t) => t * 3 >= first && t * 3 < first + count);
-  assert.deepEqual(read, game, "the page's cuts in 640 Davis's range are the module's");
-  assert.ok(!m.added?.owners.includes(DAVIS_EAST.id), 'and it puts no piece of its own into the tile');
+  assert.deepEqual(read.filter((t) => game.includes(t)), game, "the page's cuts in 640 Davis's range are the module's");
+  // The rest hidden there are triangles the game kept but whose foot it set down on the street (city.js's
+  // lowerFootings on today's road level: 16 mm at the equipment bay's corner since main 00232d1e), each
+  // added back as the game has it and none of the module's cuts: no piece of the module's own.
+  const kept = read.filter((t) => !game.includes(t)), P = m.added?.vertices.position;
+  const own = (m.added?.triangles ?? []).filter((_, i) => m.added.owners[i] === DAVIS_EAST.id);
+  assert.equal(own.length, kept.length, 'every other triangle hidden there is added back as the game has it');
+  const e = mesh.matrixWorld.elements, pos = geo.attributes.position, idx = geo.index.array;
+  const corner = (k) => { const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k); return [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]; };
+  kept.forEach((t, i) => [0, 1, 2].forEach((c) => {
+    const a = corner(idx[t * 3 + c]), b = own[i][c] * 3;
+    assert.ok(Math.abs(P[b] - a[0]) < 1e-3 && Math.abs(P[b + 2] - a[2]) < 1e-3 && Math.abs(P[b + 1] - a[1]) < .05, `triangle ${t}: the file's, a foot moved by centimetres at most`);
+  }));
 });
 
 test('the exported city leaves the cut walls out and puts the game\'s pieces in where the scenery holds the fronts', () => {

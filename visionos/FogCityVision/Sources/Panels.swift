@@ -271,6 +271,35 @@ struct RaceStatus: View {
     }
 }
 
+/// The calm ride's card (sticky/index.js calmCardFrame, `#sticky-pickup`): the green kicker, the
+/// passenger or the place in large type, how far and where to, and the stop control, over a dark
+/// card with the pickup's green along its foot.
+struct CalmRideCard: View {
+    let card: FareText.PickupCard
+    private static let green = Color(red: 0x3d / 255, green: 0xdc / 255, blue: 0x84 / 255)
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(card.kicker.uppercased()).font(.caption.weight(.semibold)).tracking(1.6).foregroundStyle(CalmRideCard.green)
+            Text(card.title).font(.title2.weight(.heavy)).multilineTextAlignment(.center)
+            if !card.line.isEmpty {
+                Text(card.line).font(.body).monospacedDigit().foregroundStyle(Color(red: 0xe9 / 255, green: 0xdc / 255, blue: 0xc0 / 255))
+            }
+            if !card.how.isEmpty {
+                Text(card.how).font(.callout.bold()).padding(.top, 3)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 9)
+        .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .bottom) {
+            CalmRideCard.green.frame(height: 3).clipShape(Capsule()).padding(.horizontal, 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(DriveLoop.speech([card.title, card.line, card.how].filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+}
+
 /// A taxi shift on the dashboard, in the web game's words: the way to the fare's stop, the fare's
 /// line, the trip meter (the price now, the time left, what was taken off) and the shift's total.
 /// While the game's fare run is on, its panel stands where the trip meter was (the game hides the
@@ -284,15 +313,21 @@ struct FareStatus: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if let card = fare.card {
+                CalmRideCard(card: card)
+            }
             if let goal = fare.goal {
                 // the arrow to the goal (sticky/index.js hud, goal-arrow.mjs: turned by the goal's
-                // bearing in a straight line, hidden within 8 m, its words beside it)
+                // bearing in a straight line, hidden within 8 m, its words beside it; on the calm
+                // ride the card says where and the arrow only points)
                 HStack(spacing: 10) {
                     Image(systemName: "location.north.fill")
                         .font(.title2)
                         .rotationEffect(.radians(goal.bearing))
                         .opacity(goal.hidden ? 0 : 1)
-                    Text(goal.words).font(.title3.bold()).monospacedDigit()
+                    if fare.card == nil {
+                        Text(goal.words).font(.title3.bold()).monospacedDigit()
+                    }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(DriveLoop.speech(goal.words))
@@ -319,7 +354,7 @@ struct FareStatus: View {
                 if let run {
                     FareRunPanel(panel: run)
                 }
-                if let meter = fare.meter {
+                if let meter = fare.shownMeter {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(meter.label).font(.callout).foregroundStyle(.secondary)
                         HStack(alignment: .firstTextBaseline, spacing: 10) {

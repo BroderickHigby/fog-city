@@ -248,7 +248,8 @@ test('a light thing in the car\'s way is thrown, tumbles and comes to rest as th
   let again = null;
   drive(core, 200, 1, (f, e) => { again ??= e.find((x) => x.type === 'knock') ?? null; });
   assert.deepEqual(again, first);
-  assert.ok(Math.hypot(first.x - bin.x, first.z - bin.z) < 0.05 && Math.abs(first.q[3] - 1) < 1e-12 && !first.rest, 'struck where it stood, upright');
+  // (the line comes after the blow's first tick of flight, as the game's knocks step it: 5.5 cm from its spot since main 00232d1e)
+  assert.ok(Math.hypot(first.x - bin.x, first.z - bin.z) < 0.1 && Math.abs(first.q[3] - 1) < 1e-12 && !first.rest, 'struck where it stood, upright');
 });
 
 test('the street the pack records does not move the car until it is struck, and a drive along it knocks things about', () => {

@@ -85,6 +85,9 @@ export function createRunClub(ground, { knocks = null } = {}) {
   let visible = false;
   // (the green's visitors are not carried: none on the green, none among the circles)
   const social = { nearby: () => [], people: () => [] };
+  // (run-club.js update's `taken`: a runner a robot has taken, robot-uprising/, main.js `gunplay?.active?gunplay.taken:undefined`;
+  // the headset has no uprising, so nobody is)
+  const robot = () => false;
   return {
     /** run-club.js update(dt,camera) for one tick (the view's camera: the cab). */
     step(view, dt) {
@@ -100,7 +103,7 @@ export function createRunClub(ground, { knocks = null } = {}) {
         a.homeX ??= w.x; a.homeZ ??= w.z;
       }
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8&&!robot(w.id)).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
     people:()=>visible?people.concat(social.people()):social.people(),
     /** The loose things, as the knocks have them (for the knocks' drawing). */
     items: movable,

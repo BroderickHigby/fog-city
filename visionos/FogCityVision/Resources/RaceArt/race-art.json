@@ -3,7 +3,7 @@
  "formatVersion": 1,
  "inputs": {
   "waterfront/race/pickups-view.js": "39864f0dad8f9a46ef9481b701618c3155d6e10d7c5f4cef6e5e1efe0c3b096b",
-  "waterfront/race/waypoints-view.js": "1f538c3da4402adc146fa3b7afdd86e1e2e6f14e6d30698a5762c71b47646f68",
+  "waterfront/race/waypoints-view.js": "65826b090061b3a8090a61544ca6e24db5212b8ebd56a9820684c590a3c19e64",
   "waterfront/race/index.js finishGate": "fd0dcd30150a26705f0b0ee216102425351a87b8391753c0bf2dd14a83287636",
   "waterfront/race/field-game.js nameTag": "3fcb71fecb1af7f239e99cbc1fa5d6dcff53cf3d67b4898b5db7a4f7719e9a2e",
   "waterfront/race/index.js nameTag": "08d5bae80bfd139ca1c15322d7581991354513debd17fcccc532a1e0c5701abd",

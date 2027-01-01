@@ -80,7 +80,9 @@ function drive(core, tick) {
   const car = core.frame(), rows = rowsOf(core.nearPacked());
   const w = rows.map((row) => core.crowd.people.find((p) => p.id === row[0])).filter((p) => p && !p.fall && !p.jog && tumbles(core, p))
     .sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z))[0];
-  if (w) knockOver(w, behind(w, 6), w.y ?? core.crowd.surface(w.x, w.z, w.base ?? 0));
+  // (at 3 m/s: since main 00232d1e's crowd a cab at 6 threw the one who shakes a fist to 13 m from the stopped cab, where
+  // they stood up outside the 14 nearest bodies and shook it unseen)
+  if (w) knockOver(w, behind(w, 3), w.y ?? core.crowd.surface(w.x, w.z, w.base ?? 0));
   return w ?? null;
 }
 

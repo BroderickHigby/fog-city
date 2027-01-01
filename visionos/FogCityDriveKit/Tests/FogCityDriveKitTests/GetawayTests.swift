@@ -16,7 +16,7 @@ final class GetawayTests: XCTestCase {
     /// card that holds the floored cab, four black hunters with three boxes of light bar each, $100 grabbed each 3 s while it stands,
     /// "Caught!", the card with Try again, which starts it again from right here.
     /// (Node through the same bridge, visionos/.scratch/kit/getaway.mjs: the line on tick 6479, the list 191 ticks on, rows getaway,
-    /// next, again and the two challenges close by; the card at 850, "Drive!" at 1055, grabs at 1259, 1440, 1621, 1802, 1983, Caught at 1983, the run card at 2079;
+    /// crissy (the calm ride, since Jan 1), next, again and the two challenges close by; the card at 850, "Drive!" at 1055, grabs at 1259, 1440, 1621, 1802, 1983, Caught at 1983, the run card at 2079;
     /// the card held 205 ticks; 4 hunters; Try again: the card on the next tick.)
     func testAfterTheRaceTheListStartsTheGetawayAndAStandingCabIsCaught() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
@@ -91,11 +91,11 @@ final class GetawayTests: XCTestCase {
             }
         }
         XCTAssertEqual(list, 191, "the list once the place has had the screen (Node 191)")
-        XCTAssertEqual(rows, ["getaway", "next", "again", "try:tt-pier39-ghirardelli", "try:trap-embarcadero"], "endList's rows over the drive's courses and the challenges close by")
+        XCTAssertEqual(rows, ["getaway", "crissy", "next", "again", "try:tt-pier39-ghirardelli", "try:trap-embarcadero"], "endList's rows over the drive's courses and the challenges close by, the calm ride's under the getaway's")
         XCTAssertEqual(lit, "getaway")
         let counted = try XCTUnwrap(left)
         XCTAssertEqual(counted, 10 - 1.0 / 60, accuracy: 1e-9, "AFTER_OPENING_S, counted from the tick it opened")
-        XCTAssertEqual(pressed, ["next", "getaway"], "the D-pad moves the lit row")
+        XCTAssertEqual(pressed, ["crissy", "getaway"], "the D-pad moves the lit row")
         XCTAssertEqual(leftAfter, 10, "and the count starts again for the one lit")
         XCTAssertTrue((845...855).contains(card), "the getaway by itself, AFTER_OPENING_S after the press (card on \(card), Node 850)")
         XCTAssertEqual(people, 1, "the stranger runs up, one of the street's people")

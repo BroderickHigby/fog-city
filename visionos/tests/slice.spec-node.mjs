@@ -19,6 +19,7 @@ import { namedParked, parkedIds } from './parked-events.mjs';
 import { PARKED_LEVEL } from '../../waterfront/parked-share.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
 import { gameSouthDeck } from './game-tyre.mjs';
+import { gamePublicArt } from '../tools/game-public-art.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(json);
@@ -68,11 +69,12 @@ test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, the Scott St
   const local = restoreWorld(slice);
   const surveyed = slice.tiles.filter((t) => t.waterSurveys.length);
   // (and since Dec 24 the tiles whose streets the game levels: their water the level streets' record keeps, world.mjs:
-  // 17 west of the Marina, which the Fort Point ride reaches, and since Dec 30 four more by the Embarcadero and North Beach)
+  // 17 west of the Marina, which the Fort Point ride reaches, since Dec 30 four more by the Embarcadero and North Beach, and
+  // since main 00232d1e 26 more across the city's north and east: 47, the three named tiles levelled too)
   const named = surveyed.filter((t) => !(t.waterSurveys.length === 1 && t.waterSurveys[0] === 'level'));
-  assert.deepEqual(named.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']], ['t-9_-3', ['scottPier']]]);
+  assert.deepEqual(named.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['level', 'pier41']], ['t-5_-3', ['level', 'hydeClubs']], ['t-9_-3', ['scottPier', 'level']]]);
   const levelled = surveyed.filter((t) => !named.includes(t));
-  assert.equal(levelled.length, 21);
+  assert.equal(levelled.length, 47);
   assert.equal(levelled.filter((t) => t.ix <= -10).length, 17, 'seventeen of the levelled tiles lie west of the Marina');
   // (every tile of the game's city that carries a survey and is in the slice is named)
   for (const tile of world.tiles) {
@@ -147,7 +149,7 @@ test('the slice stands a body on the Presidio\'s viaducts and in its tunnels as 
 test('a representative drive on the slice matches the game\'s whole city tick for tick', async () => {
   const { world, roads, route, lawns } = await full;
   // (the whole city has the game's whole parked fleet; the cars the slice has are shown, hidden and met the same)
-  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full), southDeck: await gameSouthDeck(await full) };
+  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full), southDeck: await gameSouthDeck(await full), publicArt: (await gamePublicArt(await full)).art };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
   const mine = parkedIds(vision), named = { source: namedParked(source, mine), vision: namedParked(vision, mine) };

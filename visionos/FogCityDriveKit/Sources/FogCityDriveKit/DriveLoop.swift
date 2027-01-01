@@ -931,7 +931,8 @@ public final class DriveLoop {
     /// with the loop fare asked for): the drive is that ride's from here, a shift of the core's own
     /// whose wallet already holds the race's $1,000, so the shift's end card counts from now.
     private func adoptPark(_ frame: DriveFrame) {
-        core.adoptParkRide()
+        // (a row whose ride could not be booked leaves no shift: nothing to adopt)
+        guard core.adoptParkRide() != nil else { return }
         shiftFrom = (frame.shiftCents, frame.shiftRides)
         awaitingPay = false
     }
@@ -1167,7 +1168,9 @@ public final class DriveLoop {
                     // this tick on the drive goes on without it, and with the loop fare asked for the
                     // finish's note books the ride to Fort Point)
                     if core.race != nil, fresh.contains(where: { $0.type == "leave" }) { adoptLeave() }
-                    if core.shift == nil, fresh.contains(where: { $0.type == "park" && $0.booked == true }) { adoptPark(frame) }
+                    // (or, picked from the list after the opening race, the calm ride to Crissy Field's rider:
+                    // getaway.mjs's row, whose "park-off" takes the note away as sticky/index.js's row does)
+                    if core.shift == nil, fresh.contains(where: { ($0.type == "park" && $0.booked == true) || $0.type == "park-off" }) { adoptPark(frame) }
                     ghostBefore = ghostNow
                     ghostNow = frame.ghost
                     if hasTraffic { trafficBefore = trafficNow; trafficNow = core.trafficPoses() }
@@ -1325,6 +1328,9 @@ public final class DriveLoop {
                     finishNote = (note, time + (event.seconds ?? 7))
                     spoken.append([note.title, note.line, note.instruction].filter { !$0.isEmpty }.joined(separator: ", "))
                 }
+            case "park-off":
+                // (sticky/index.js: the list's calm ride row takes the finish's note away, `finishNote?.remove()`)
+                finishNote = nil
             default:
                 if let text = event.note { note = (text, driven + 1.6) }
             }
@@ -1568,6 +1574,8 @@ public final class DriveLoop {
         if let shown = finishNote, time < shown.until, showing == nil {
             hud.finishNote = shown.note
             hud.fare?.goal = nil
+            // (and no calm ride's card under it: calmCardFrame's `!finishNote?.isConnected`)
+            hud.fare?.card = nil
         }
         if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
         if core.shift != nil {

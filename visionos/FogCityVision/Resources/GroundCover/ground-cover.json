@@ -35,38 +35,44 @@
   ]
  },
  "layout": {
-  "hash": "a8705702ac769069a068d180fccbba258ee04c4d94d761e1492c7372b9a375a9",
+  "hash": "a83c943078db59e39ca2da2fe27fd53e43369c648124eb5e16ae778b69c164ca",
   "atlas": {
    "width": 2048,
-   "height": 7216
+   "height": 7180
   },
-  "places": 30023,
-  "green": 65440,
-  "vertices": 163337,
-  "parked": 51449,
-  "cells": 73799
+  "places": 30354,
+  "green": 247274,
+  "vertices": 764357,
+  "parked": 217688,
+  "regraded": {
+   "tiles": 71,
+   "removed": 80001,
+   "added": 962714,
+   "near": 126649
+  },
+  "cells": 75248
  },
  "pictures": {
   "colour": {
    "file": "ground-cover-colour.jpg",
-   "sha256": "da5776b355fb5203b102e6d0152c6dc0cef547c1b1ecd15438b4e41ff91e50d8",
+   "sha256": "f4cf8fc863a11d47db74ef9a4d4065fd3186ee1d07644d8ae092259616017fa5",
    "width": 2048,
-   "height": 7216,
+   "height": 7180,
    "quality": 0.92
   },
   "amount": {
    "file": "ground-cover-amount.png",
-   "sha256": "bc4158dbed950aca16df13034fd9d69a055932200d396d145143506214135065",
+   "sha256": "aa326dbce7c3cb706046abcff32f2332c17df302b39f27c85327c0040311c0a0",
    "width": 1024,
-   "height": 3608,
+   "height": 3590,
    "scale": 2
   }
  },
- "bareTexels": 97983,
- "coveredShare": 0.826,
+ "bareTexels": 108985,
+ "coveredShare": 0.814,
  "errors": [],
  "inputs": {
-  "waterfront/city/ground-cover.js": "2a70055169af8937f969b28e8b191b538efc6f3669bb473ab6a87308e45d99b6",
+  "waterfront/city/ground-cover.js": "9f489225efa83700c2c91ff5513aa19bbdc274df9128c77317f376d460b4e5af",
   "waterfront/city/point-lobos.mjs": "a36420fd29207f01e02e5c7089548cf871221bc0e24e093889f09e4bf7f8333e",
   "waterfront/golden-gate-set/ground.js": "35b7e42b20b50f7a268e4799e56c264fa6b18e785ae275ce84264c3aefebe001",
   "waterfront/city/surface.js": "bfa36ff794e775ea12d4bd3bb874b0b20b933b34d778e8232d0ae05cb44dd6fc",
@@ -83,9 +89,9 @@
   "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
   "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
   "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
-  "visionos/tools/ground-cover.mjs": "48a4c3a0bba3912a8a7c64a773a26eaeb9f12576bf9a8c0be55b12feafdba778",
+  "visionos/tools/ground-cover.mjs": "61ddd8361bb6efccc08bc7b8f5272b4b601536c1b3f352cad5dfe8256523ca9f",
   "visionos/tools/capture-ground-cover.mjs": "29c149f9561f8c7a630018a664aba77cba06053d6a30c0975b9db9e5382e3d0e",
-  "layout": "a8705702ac769069a068d180fccbba258ee04c4d94d761e1492c7372b9a375a9",
+  "layout": "a83c943078db59e39ca2da2fe27fd53e43369c648124eb5e16ae778b69c164ca",
   "weather": "clear"
  }
 }

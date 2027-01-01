@@ -72,7 +72,7 @@ import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
 import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE, SIDEWALK_SOURCE } from './capture-surface-scans.mjs';
 import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
-import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
+import { coverLayout, coverUv, COVER, gameRegrade } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
 import { readGroundEdits, groundEditsStale } from './capture-ground-edits.mjs';
 import { groundCuts, cutGround, groundPaints, paintPart, clipUnderPaint, blendShore, isWaterColour, CUT_SPLITS, PAINT_LIFT_M, PAINT_CUTOFF } from './ground-edits.mjs';
@@ -720,14 +720,17 @@ export function coastalPart(site, normals, picture, square, outline = () => 2, r
   const { positions: P0, indices: I0 } = site, [x0, z0, x1, z1] = square;
   const [lx, lz] = picture.lo, [hx, hz] = picture.hi;
   const P = [], N = [], U = [], I = [], at = new Map();
-  // (a corner: [x, y, z, nx, ny, nz]; one vertex for each place, the lattice's and the halves')
+  // (a corner: [x, y, z, nx, ny, nz]; one vertex for each place, the lattice's and the halves', and its normal: where the
+  // game's mesh joins a whole cell's triangle to a neighbour's parts of 2.5 m (landscape/patch.mjs, since main 00232d1e also
+  // its larger triangles up to a tile's edge) a half of the whole cell's edge lands on a part's corner, and the game shades each
+  // from its own normal, the whole cell's blended along its edge and the part's its own)
   const corner = (v) => [P0[v * 3], P0[v * 3 + 1], P0[v * 3 + 2], normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]];
   const half = (a, b) => {
     const q = a.map((e, k) => (e + b[k]) / 2), n = Math.hypot(q[3], q[4], q[5]) || 1;
     return [q[0], q[1], q[2], q[3] / n, q[4] / n, q[5] / n];
   };
   const vertex = (q) => {
-    const key = `${q[0]},${q[2]}`;
+    const key = `${q[0]},${q[2]},${round(q[3], 5)},${round(q[4], 5)},${round(q[5], 5)}`;
     let j = at.get(key);
     if (j === undefined) {
       j = P.length / 3; at.set(key, j);
@@ -1012,7 +1015,7 @@ async function drivenGround(names) {
     for (let i = 0; i < pos.length; i += 3) { ax = Math.min(ax, pos[i]); bx = Math.max(bx, pos[i]); az = Math.min(az, pos[i + 2]); bz = Math.max(bz, pos[i + 2]); }
     return [...fields.values()].map((f) => f.driven).filter((g) => !(g.x0 > bx || g.z0 > bz || x1(g) < ax || z1(g) < az));
   };
-  return { deltaAt, over };
+  return { deltaAt, over, drivenField: (name) => fields.get(name)?.driven ?? null };
 }
 
 /**
@@ -1097,7 +1100,37 @@ async function exportCity(slice) {
   for (const name of tiles) data.push({ name, ...(await readTile(name)) });
   const gameModels = gameModelSites(slice, data, replaced);
   const cuts = buildingCuts(slice, data);
-  const { deltaAt, over } = await drivenGround(tiles);
+  const { deltaAt, over, drivenField } = await drivenGround(tiles);
+  // A tile whose streets the game levels (road-level/), or grades on a finer lattice of its own (Telegraph Hill, the road
+  // bench): city.js loadTile has prepareTelegraphMesh redraw the shipped ground's changed 10 m cells on the graded lattice
+  // (the game's own regradeGround, ground-cover.mjs gameRegrade, which the cover's layout runs too) before the streamer's
+  // drop and conform, on the cells the cover's layout picked (REGRADE_KEEP: the game's lattice near the drive, the shipped
+  // ground farther off wherever it stays within 4 cm of the graded). Since main 00232d1e the game levels 26 more tiles'
+  // streets, the Marina's, Bay St's and Beach St's among them, where a shipped 10 m triangle stood up to 16 cm off the
+  // street the game draws.
+  // (the ground's colours counted first, on the tiles' own triangles as shipped, less those the streamer drops on the
+  // water: the regrade, the shore's blend and the cuts below keep those colours but split triangles into many pieces, which
+  // would weigh the levelled streets' and the shore's in the count)
+  const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
+  const groundColors = new Map();
+  for (const t of data) {
+    const m = t.ground; if (!m) continue;
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(Float32Array.from(m.pos), 3));
+    geo.setIndex(new BufferAttribute(Uint32Array.from(m.indices), 1));
+    dropWaterTriangles(geo, NO_MOVE);
+    const kept = geo.getIndex().array;
+    for (let i = 0; i < kept.length; i += 3) { const k = key(m.col, kept[i]); groundColors.set(k, (groundColors.get(k) ?? 0) + 1); }
+  }
+  const coverPlan = await coverLayout(slice);
+  const regraded = { tiles: 0, removed: 0, added: 0 }, newCorners = new Map();
+  for (const t of data) {
+    const cells = coverPlan.regradedCells.get(t.name), g = t.ground, got = g && cells ? gameRegrade(g, drivenField(t.name), cells) : null;
+    if (!got) continue;
+    t.ground = { ...g, pos: Float64Array.from(got.pos), nrm: Float64Array.from(got.nrm), col: Float64Array.from(got.col), indices: Array.from(got.indices) };
+    newCorners.set(t.name, got.shipped);
+    regraded.tiles++; regraded.removed += got.removed; regraded.added += got.added;
+  }
   const core = createDriveCore(slice);
   // metres from the drive's route lines (the course's, the park ride's), to the nearest of their points 5 m apart (a 100 m grid of them)
   const along = new Map();
@@ -1137,6 +1170,15 @@ async function exportCity(slice) {
     water.tiles++; water.triangles += dropped; water.areaM2 += before - planArea(t.ground.pos, t.ground.indices);
   }
   water.areaM2 = Math.round(water.areaM2);
+  // (the regrade's new corners stand on the graded ground, where the game drops and tints them; the conform below adds
+  // to every corner what the driven ground is over the surveyed, so here they are put back by that first, onto the
+  // surveyed ground the shipped ones stand on, and after the conform they stand on the driven ground, as the game's do)
+  for (const t of data) {
+    const from = newCorners.get(t.name);
+    if (from === undefined) continue;
+    const P = t.ground.pos;
+    for (let i = from * 3; i < P.length; i += 3) P[i + 1] -= deltaAt(P[i], P[i + 2]);
+  }
   // The game's cuts into its ground (capture-ground-edits.mjs, from its own ground material: shore.js's
   // surveyed shorelines at Piers 1 to 7, Fisherman's Wharf and Pier 39, Rincon's seawall), on the tile as
   // surveyed: the lattice there stands over the bay as shelves where the game shows the water. The grass's
@@ -1145,18 +1187,9 @@ async function exportCity(slice) {
   if (!edits) throw new Error('no ground edit pictures: run node visionos/tools/capture-ground-edits.mjs');
   const editsStale = groundEditsStale();
   if (editsStale.length) throw new Error(`the ground edit pictures are stale (${editsStale.join(', ')}): run node visionos/tools/capture-ground-edits.mjs`);
-  const coverPlan = await coverLayout(slice);
   const coverTiles = new Map(coverPlan.tiles.map((t) => [t.name, t]));
   const shoreCuts = groundCuts(edits.record, edits.files);
   const groundCut = { tiles: 0, dropped: 0, split: 0, pieces: 0 };
-  // (the ground's colours counted first, on the tiles' own triangles: the blend and the cuts below keep
-  // those colours but split triangles into many pieces, which would weigh the shore's in the count)
-  const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
-  const groundColors = new Map();
-  for (const t of data) {
-    const m = t.ground; if (!m) continue;
-    for (let i = 0; i < m.indices.length; i += 3) { const k = key(m.col, m.indices[i]); groundColors.set(k, (groundColors.get(k) ?? 0) + 1); }
-  }
   // (then the shore's colours blended as the game blends them across a triangle, ground-edits.mjs blendShore)
   const shoreBlend = { tiles: 0, triangles: 0, pieces: 0 };
   for (const t of data) {
@@ -1180,7 +1213,7 @@ async function exportCity(slice) {
   // (and its paints over the ground, after its grass: Pier ½'s panels, Pier 27's plaza, Rincon's pavers)
   const groundPaint = groundPaints(edits.record, edits.files);
   const paintTriangles = Object.fromEntries(groundPaint.map((p) => [p.area.id, 0]));
-  const conformed = { vertices: 0, most: 0, ribbonTriangles: 0, cut: 0, drawnTriangles: 0, mostLeftFlat: 0 };
+  const conformed = { vertices: 0, most: 0, ribbonTriangles: 0, cut: 0, drawnTriangles: 0, mostLeftFlat: 0, regraded };
   for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {
     const pos = t[layer]?.pos; if (!pos) continue;
     for (let i = 0; i < pos.length; i += 3) {
@@ -1537,7 +1570,6 @@ async function exportCity(slice) {
           for (let k = 1; k + 1 < poly.length; k++) for (const c of [poly[0], poly[k], poly[k + 1]]) {
             out.P.push(c.p[0], c.p[1], c.p[2]); out.U.push(...uvOf(c.uv)); out.I.push(out.I.length);
           }
-          facadeStats.triangles += poly.length - 2;
         };
         facadeStats.walls += 1;
         for (const f of tris) {
@@ -1551,6 +1583,9 @@ async function exportCity(slice) {
       }
       for (const [mat, { P, U, I }] of facadeParts) {
         const w = weldFlat(P.map((x) => round(x, 4)), U.map((x) => round(x, 6)), I);
+        // (counted as written: weldFlat leaves out a sliver the 0.1 mm rounding flattens, as a foot the game set 16 mm
+        // lower on the street at 640 Davis's equipment bay cut at its shop band makes since main 00232d1e)
+        facadeStats.triangles += w.indices.length / 3;
         add(mat, { positions: w.positions, normals: w.normals.map((x) => round(x, 5)), uvs: w.uvs, indices: w.indices });
       }
       for (const [mat, { g, tris }] of byMat) {

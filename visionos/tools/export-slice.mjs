@@ -137,7 +137,11 @@ function parkRideOf(def, { loaded, route, finish }) {
   const way = trip.route, dropStreet = way.street(trip.fare.drop.s);
   const after = way.streets.find((street) => street.s > dropStreet.s);
   const to = Math.min(way.length, (after?.s ?? way.length) + def.parkRide.runOut);
-  return { origin, trip, way, to };
+  // (the calm ride, issue 911: the list's row after the opening race books the rider on Mason St at Crissy Field, on the same way)
+  const calm = makeMarinaFare({ roads: loaded.roads, world: loaded.world, parked: null, kerb: null, car: origin, viewer: origin, sequence: 1, canLoad: () => true, at: 'crissy' });
+  if (!calm) throw Error('the game offers no calm ride from the opening course\'s line');
+  if (calm.fare.drop.s > to) throw Error('the calm ride ends past the park ride\'s way');
+  return { origin, trip, way, to, calm };
 }
 /** The park ride as the core makes it on the slice's own streets and world, against the game's whole city. */
 function checkParkRide(slice, park) {
@@ -150,6 +154,15 @@ function checkParkRide(slice, park) {
     if (mine.fare.pickup[key] !== park.trip.fare.pickup[key] || mine.fare.drop[key] !== park.trip.fare.drop[key]) throw Error(`the park ride: the slice's stops differ (${key})`);
   }
   if (mine.fare.quoteCents !== park.trip.fare.quoteCents || mine.fare.allowance !== park.trip.fare.allowance) throw Error('the park ride: the slice\'s quote differs');
+  // the calm ride from Crissy Field: the same way, its stops and quote the whole city's
+  const calm = makeMarinaFare({ roads: slice.roads, world: restoreWorld(slice), parked: null, kerb: null, car: park.origin, viewer: park.origin, sequence: 1, canLoad: () => true, at: 'crissy' });
+  if (!calm) throw Error('the calm ride: the slice\'s streets give no ride from the line');
+  const c = calm.route.path, d = park.calm.route.path;
+  if (c.xs.length !== d.xs.length || c.xs.some((x, i) => x !== d.xs[i] || c.zs[i] !== d.zs[i])) throw Error('the calm ride: the slice\'s streets give another way than the whole city\'s');
+  for (const key of ['s', 'x', 'z', 'heading', 'label']) {
+    if (calm.fare.pickup[key] !== park.calm.fare.pickup[key] || calm.fare.drop[key] !== park.calm.fare.drop[key]) throw Error(`the calm ride: the slice's stops differ (${key})`);
+  }
+  if (!calm.fare.calm || calm.fare.quoteCents !== park.calm.fare.quoteCents || calm.fare.allowance !== park.calm.fare.allowance) throw Error('the calm ride: the slice\'s quote differs');
 }
 
 /** Least distance from a polyline (sampled every 2 m) to the spine. */

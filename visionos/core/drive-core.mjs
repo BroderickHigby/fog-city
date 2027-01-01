@@ -135,7 +135,8 @@ import { createRaceRecords, bestLine } from '../../waterfront/race/records.mjs';
 import { createGetaway, hexColor as hexLinear } from './getaway.mjs';
 import { coursesByDistance } from '../../waterfront/race/courses.mjs';
 import { prizeFor, dollars, ladderOf } from '../../waterfront/race/ladder.mjs';
-import { followOnId } from '../../waterfront/race/next-course.mjs';
+import { nextAfter } from '../../waterfront/race/next-course.mjs';
+import { afterOpening } from '../../waterfront/sticky/pickup-card.mjs';
 import { raceClock } from '../../waterfront/race/course.mjs';
 import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
 import { miles } from '../../waterfront/units.mjs';
@@ -161,7 +162,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 87;
+export const CORE_VERSION = 88;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1137,15 +1138,22 @@ export function createDriveCore(source, options = {}) {
     : context ? (context.traffic ? { traffic: context.traffic, intersections: context.intersections ?? null } : null)
       : restoreTraffic(slice, world, route);
   const traffic = streets?.traffic ?? null;
-  // (main.js peopleNear: the people among what stands near a car the cab shoved, which stops short
-  // of them: `nearbyObjects(p).filter((o) => o.person)`. Of what the game's lookup asks, those on
-  // foot here are the walkers of the side streets and the market (main.js neighborhoodWalkers
-  // nearby, as their last step left them); the promenade's crowd is not among them. The lookup asks
-  // the traffic what is near as well, and the traffic takes its range from whoever asked last
-  // (traffic.mjs nearby sets each car's `active`), so that call is kept.)
+  // (main.js peopleNear: the people near a car the cab shoved, which stops short of them, `everyoneBy(p)` each as a person's
+  // circle. Of what the game's lookup asks (`nearbyObjects(p).filter((o) => o.person)`), those on foot here are the walkers
+  // of the side streets and the market (main.js neighborhoodWalkers nearby, as their last step left them). The lookup asks
+  // the traffic what is near as well, and the traffic takes its range from whoever asked last (traffic.mjs nearby sets each
+  // car's `active`), so that call is kept. Since Dec 31 everyoneBy adds, within 14 m each way, the crowd's people, its
+  // guests, its others, the fare's rider while they show and the park's grown-ups on their feet within 20 m
+  // (park-life/index.js membersNear); nobody here is a robot, main.js notRobot.)
   const peopleNear = (p) => {
     const near = streetWalkers ? streetWalkers.nearby(p) : [];
     traffic?.nearby(p);
+    const by = (w) => Math.abs(w.x - p.x) < 14 && Math.abs(w.z - p.z) < 14;
+    const passenger = crowd?.passenger?.visible ? [crowd.passenger] : null;
+    const members = parkLife ? parkLife.standing().filter((w) => Math.hypot(w.x - p.x, w.z - p.z) <= 20) : null;
+    for (const some of [crowd ? crowd.people : null, guests(), crowd ? crowd.others : null, passenger, members]) {
+      if (some) for (const w of some) if (by(w)) near.push(w.person ? w : { x: w.x, z: w.z, r: .35, person: true });
+    }
     return near;
   };
   // With traffic on the streets the assisted drive is the game's guided cab (main.js step, tour
@@ -2400,6 +2408,9 @@ export function createDriveCore(source, options = {}) {
   // A controller's pulses (main.js: `gamepadDriving`, set while the pad steers or a trigger or RB is
   // pressed and dropped while keys or touch drive, and `nextPulse`, the tick before which no other plays)
   let padDriving = false, nextPulse = 0;
+  // (whose hands are on the controls, for the calm ride's card, sticky/index.js hintDevice: 'pad' a controller, 'gaze' the headset's
+  // look and pinch, else 'keys')
+  let handsOn = 'keys';
   // The reset prompt (main.js: `resetHint.update({ car, tumble, resetIn, throttle, driving, held, race,
   // racing, ... })` once a tick, reset-hint-view.js stepping the game's reset-hint.mjs): what the
   // device remembers of it is kept as the page keeps it, under the game's own key (keep() hands it
@@ -2468,9 +2479,10 @@ export function createDriveCore(source, options = {}) {
   };
   // (courseRan: the course race seen running, whose end leaves it: leaveCourse)
   let openingId = null, raceEndOf = null, courseRan = null;
-  // (race/index.js followOnCourse: the next course after `current`, the field result's ladder step first (`next`), over the list)
+  // (race/index.js followOnCourse: the next course after `current`, the field result's ladder step first (`next`), over the list;
+  // next-course.mjs nextAfter, `long` a trainer rider's, never here)
   const followOn = (current, next = null) => {
-    const id = followOnId({ next, current, ladder: ladderOf(menuCourses) });
+    const id = nextAfter({ current, listed: menuCourses, long: false, fieldNext: next, ladderOf });
     const c = id && menuCourses.find((it) => it.id === id);
     return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
   };
@@ -2498,6 +2510,8 @@ export function createDriveCore(source, options = {}) {
     // `playground?.startFromMap?.(id)`: the car taken to its line under the hop's picture, then it begins)
     challenges: playground ? (x, z, n) => playground.nearest(x, z, n) : null,
     startChallenge: (id) => Boolean(playground?.startFromMap(id)),
+    // (sticky's calm ride row, act.startParkRide({ at: 'crissy' }), issue 911)
+    startParkRide: (how) => startParkRide(how),
     meter: walletMeter, storage: hintStore, courses: raceRows, next: nextCourse,
     // (the list after a course race, closed: main.js `drive: () => { if (race.resultUp()) race.stop(car); }`, the result card goes too)
     stopRace: () => { if (race?.resultUp()) { race.stop(); leaveCourse(); } },
@@ -2852,6 +2866,8 @@ export function createDriveCore(source, options = {}) {
       // (instruments.js paint: the street map's street here and the next across it, the district, and main.js `signalWait`)
       streets: (at, look) => streetMap?.streets(at, look) ?? null, place: (at) => streetMap?.placeAt(at) ?? null,
       signalWait: () => guide?.signalWait ?? null,
+      // (sticky/index.js hintDevice: whose hands are on the controls, for the calm ride's card)
+      hands: () => handsOn,
     };
   }
   /**
@@ -2990,26 +3006,34 @@ export function createDriveCore(source, options = {}) {
     finishAt = -1;
     // (`if (wentOn(get().fare, race.info().phase)) { run = runOff(run); ... return; }`)
     if (race || shift?.target()) { getaway?.raceLeft(); return; }
-    const booked = loopFare && startParkRide();
+    // (sticky: `const plan = afterOpening({ ferry, loopFare, rider: Boolean(globalThis.__fogRaceEnd?.riding?.()) });` the drive's
+    // opening race is the Ferry Building's, and nobody rides a trainer here: the old loop's rider with ?loopFare=1, else the calm
+    // ride's row in the list, pickup-card.mjs)
+    const plan = afterOpening({ ferry: true, loopFare, rider: false });
+    const booked = Boolean(plan.book) && startParkRide({ at: plan.book });
+    const calm = booked && plan.book === 'crissy';
     const r = finishSeen ?? { place: 1, of: 1, seconds: 0, title: '', clock: runClock(0), reward: 0, purse: 0 };
     const placeText = r.title, clock = runClock(r.seconds);
     events.push({ type: 'park', booked, title: r.reward ? PARK_NOTE.title : placeText,
       line: r.reward ? placeText + ' · ' + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ''),
-      instruction: booked ? PARK_NOTE.booked : '', seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
+      instruction: calm ? '' : booked ? PARK_NOTE.booked : '', seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
     // (`const raced = { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) };` then the list after the opening race,
     // `globalThis.__fogRaceEnd`, race-end/: the getaway lit, starting by itself; with the old fare booked, none)
-    getaway?.afterLine({ place: r.place, of: r.of, seconds: r.seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, { booked });
+    getaway?.afterLine({ place: r.place, of: r.of, seconds: r.seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, { booked, crissyRow: plan.row });
   }
   /**
    * main.js startParkRide (the ride reserved at the start, or one made now from where the cab is),
    * booked by hand on a fare session that keeps the race's wallet.
    */
-  function startParkRide() {
+  function startParkRide({ at = 'marina' } = {}) {
+    // (main.js: `const trip = at === 'marina' ? parkTrip : null;` the reserved ride is the old loop's; the calm ride, at 'crissy',
+    // issue 911, is made now, its rider on Mason St at Crissy Field)
+    const reserved = at === 'marina' ? parkTrip : null;
+    parkTrip = null;
     // (the ride is driven by the guided cab's rules over the slice's streets: none without them)
     if (!parkWay || !guide || !slice.race || !leftRace) return false;
     const wallet = leftRace.wallet(), store = leftRace.kept();
-    const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });
-    parkTrip = null;
+    const trip = reserved ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad, at });
     if (!trip) return false;
     shift = createFareSession(fareHost(), { kept: store, tick, storage: hintStore });
     bumps = createRideBumps();
@@ -3649,6 +3673,7 @@ export function createDriveCore(source, options = {}) {
    * standstill), handbrake the drift button, kickdown the boost button.
    */
   function stepDigital(keys = {}) {
+    handsOn = 'gaze';
     if (waterTick()) return frame();
     // (main.js manualInput: `if (!pad || keys.size || touch.active) gamepadDriving = false`)
     if (Object.values(keys).some(Boolean)) padDriving = false;
@@ -3682,6 +3707,7 @@ export function createDriveCore(source, options = {}) {
    * itself. In a race the race key map (race/input.mjs) reads the same pad, lb (buttons[4]) a boost too.
    */
   function stepPad(pad = {}) {
+    handsOn = 'pad';
     if (waterTick()) return frame();
     const axis = finite(pad.stickX);
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;

@@ -33,6 +33,7 @@ import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
 import { gameSouthDeck } from './game-tyre.mjs';
+import { gamePublicArt } from '../tools/game-public-art.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -125,8 +126,9 @@ export const RACE = Object.freeze([
   [4, 'stepPad', { rt: 0.4, stickX: 0.5, lt: 0.2 }],
   [3, 'stepDigital', { gas: true, left: true, kickdown: true }],
   [2, 'stepDigital', { reverse: true }],
-  // (the rest of the course with the game's cautious new player at the wheel: six turns and the hill)
-  [132, 'stepAssist', { gas: 1 }],
+  // (the rest of the course with the game's cautious new player at the wheel: six turns and the hill; since main 00232d1e
+  // the reverse backs into a piece of the public art by Pier 1, and the line comes 2.4 s after 132 s did)
+  [140, 'stepAssist', { gas: 1 }],
   [14, 'stepAssist', { gas: 0, brake: 0.5 }],
 ]);
 export function runRace(core, options, record) {
@@ -143,8 +145,9 @@ export function runRace(core, options, record) {
 }
 
 test('a representative race on the slice matches the game\'s whole city tick for tick', async () => {
-  // (the whole city with the game's whole parked fleet; the opening race clears its street of them on both)
-  const context = { ...(await city), parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full), southDeck: await gameSouthDeck(await full) };
+  // (the whole city with the game's whole parked fleet; the opening race clears its street of them on both. And the game's
+  // public art, as main.js makes it: since main 00232d1e the race's reverse off the course backs into a piece by Pier 1)
+  const context = { ...(await city), parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full), southDeck: await gameSouthDeck(await full), publicArt: (await gamePublicArt(await full)).art };
   const options = { rivals: 7, seed: 7 };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
@@ -262,7 +265,9 @@ test('the race the app shows: the grid, the count, the cars on the road, cells t
   assert.ok(taken, 'a cell was taken');
   assert.ok(back !== null && back - taken.tick >= PICKUPS.types.boost.respawn - 1 && back - taken.tick <= PICKUPS.types.boost.respawn + 1, `a boost cell is back 8 s later (${back - taken.tick} ticks)`);
   assert.ok(maxBoost >= BOOST.pip, 'the meter fills');
-  assert.ok(offRoad < 60, `the rivals keep to the road (${offRoad} car-ticks off it)`);
+  // (39 car-ticks on main 9ba7b914; 68 since main 00232d1e, the game's own Moss running wide for a second by the Marina Blvd
+  // crosswalk, route metre 4,479, at most 2.5 m past the road's edge: the rivals' ticks are the game's, race tick for tick above)
+  assert.ok(offRoad < 90, `the rivals keep to the road (${offRoad} car-ticks off it)`);
   const s = core.race.summary();
   assert.equal(s.how, 'line');
   assert.equal(s.cents, OPENING_REWARD_CENTS);

@@ -129,7 +129,11 @@ export function coastalSites(slice) {
 /** Hashes of everything the pictures depend on: the game's sources, the slice's tiles, this tool. */
 export function coastalInputs() {
   const out = Object.fromEntries(SOURCES.map((f) => [f, sha(readFileSync(new URL(f, root)))]));
-  out.tiles = sha(JSON.stringify(readSlice().render.tiles));
+  const slice = readSlice();
+  out.tiles = sha(JSON.stringify(slice.render.tiles));
+  // (the ground the sites lie on, as the slice's tiles hold it: the game's street levels move it without a change to any
+  // file above, main 00232d1e's road-level.json by up to 10 cm under the west lawn and the Marina's)
+  out.ground = sha(JSON.stringify(slice.tiles.map((t) => [t.tileId, t.ground?.heights ?? null])));
   out.weather = DRIVE_WEATHER;
   return out;
 }

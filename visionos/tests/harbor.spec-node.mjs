@@ -41,21 +41,31 @@ test('the slice holds the ground the game measured its harbour on, before it gra
   for (const [g, k] of world.harborGrade.undo) assert.ok(held.has(tileOf.get(g)), `the slice holds the harbour's tile ${tileOf.get(g)}`);
   assert.equal(record.original.length, [...before.keys()].filter((key) => held.has(key.slice(0, key.lastIndexOf('|')))).length);
   const harbours = new Set(world.harborGrade.undo.map(([g, k]) => `${tileOf.get(g)}|${k}`));
-  let changed = 0, asBefore = 0;
+  const listed = new Map();
+  for (const [g, k, height] of world.harborGrade.undo) { const key = `${tileOf.get(g)}|${k}`; listed.set(key, (listed.get(key) ?? []).concat([height])); }
+  let changed = 0, asBefore = 0, readBack = 0;
   for (const [id, k, height] of record.original) {
     const g = fieldOf.get(id);
     assert.equal(before.get(`${id}|${k}`), height, `${id} sample ${k}`);
     // (the harbour's own samples: its grade's copy of the field; grade.mjs keeps only the samples it changed)
     if (!harbours.has(`${id}|${k}`)) continue;
     assert.equal(world.harborGrade.original.get(g).heights[k], height, `${id} sample ${k}`);
-    if (g.heights[k] === height) asBefore++;
+    // (a sample the grade lists twice from the same height is one its write left as it was: where its level is the ground's own,
+    // grade.mjs's `Math.max(original(x, z), level)` reads the ground between the lattice's corners, a last bit off the sample,
+    // and the field's Float32Array rounds that back to the height already there; so a second box over the same sample finds
+    // it unchanged and lists it again)
+    const lists = listed.get(`${id}|${k}`);
+    if (g.heights[k] === height) { if (lists.length > 1 && lists.every((h) => h === height)) readBack++; else asBefore++; }
     changed++;
   }
-  assert.equal(changed, world.harborGrade.undo.length, 'every sample of the harbour\'s grade');
+  // (every sample the grade wrote, each once: since main 00232d1e the grade lists 1,664 samples on t-8_-3 and t-9_-3
+  // twice, two of its boxes over them, and the record holds the height before the first)
+  assert.equal(changed, harbours.size, 'every sample of the harbour\'s grade');
   // (today's whole city ends with five of them, all on t-10_-3, back at their surveyed height: a later step of world.mjs writes
   // them with no grade's record. The drive's ground is the city's as it ends, which the slice's tiles hold; these are only the
   // ground the harbour's levels were measured on.)
-  assert.ok(asBefore <= 0.01 * changed, `${asBefore} of the harbour's ${changed} samples back at their surveyed height`);
+  // (since main 00232d1e, 104 on t-8_-3 and t-9_-3 are the grade's own writes that left the height as it was, above)
+  assert.ok(asBefore <= 0.01 * changed, `${asBefore} of the harbour's ${changed} samples back at their surveyed height (and ${readBack} the grade wrote as they were)`);
   // (every 2 m along the drive's ways and 0.5 m across, out past where the cab is turned back)
   assert.ok(record.checked.outM >= OUT_M + 3, `checked out to ${record.checked.outM} m`);
   assert.ok(record.checked.points > 3e6 && record.checked.decked > 1000 && record.checked.railed > 5000, JSON.stringify(record.checked));

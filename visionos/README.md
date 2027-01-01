@@ -69,6 +69,15 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   function. A triangle further than 120 m from the route keeps its one flat face unless that
   would sink it to within 4 cm of the ground or leave it hanging half a metre over where the
   game draws it (the game's rule everywhere would be fifteen times the road triangles).
+  Where the game levels a street (`road-level/`; since Jan 1 on 26 more of the course's tiles,
+  the Marina's, Bay St's and Beach St's among them) or grades a hill on a lattice of its own, it
+  also redraws the ground's changed 10 m cells on that tile's 2.5 m lattice as the tile loads
+  (`city-surfaces/telegraph-render.js`, calling `marine-drive/render.js` `regradeGround`). The
+  exporter and the grass layout call that same function (`tools/ground-cover.mjs` `gameRegrade`)
+  on 71 tiles: on every changed cell within 120 m of the drive, and farther off on each one where
+  the shipped cell would stand more than 4 cm off the graded ground (three in four do, more than a
+  third by over 30 cm). That is some 880,000 more ground triangles in the city file (236 MB, was
+  189 MB), about 12,000 a tile, of which a few tiles' worth are drawn at once.
   `tools/capture-drawn-road.mjs` asks the running web game for the height of its own drawn
   ground and road at 1,550 points along the course (ten places, the Bay St climb, crest and
   descent among them), and a test holds the exported road to those: the worst is 0.6 mm off.
@@ -1212,9 +1221,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   which is the view's own mix. A grass bit is written twice, its back turned round with its
   normal turned over, as three's two-sided lighting turns a back face's. In Node an untouched
   copy of the game's view fed the same tyre patches draws the same bits as the core reports,
-  each matrix to the bit and each colour within float32's rounding: over the whole test drive
-  (up to 185 bits at once as the cab crosses the grass beside the Embarcadero before it is put
-  back) and, held on each soft ground, a pool of 720 flying, resting and fading into the turf
+  each matrix to the bit and each colour within float32's rounding: over the soil's drive
+  (`SOIL_DRIVE`: the test drive, but slower across the Embarcadero Plaza after its put-back, so
+  that it lands on the lawn by Market St, up to 146 bits at once; since Jan 1 the test drive's own
+  dash flies over that lawn) and, held on each soft ground, a pool of 720 flying, resting and fading into the turf
   (every one of the palette's 19 colours drawn). Here the bits are posed once a tick, where the
   game draws its view once a frame between ticks no differently; a clod receives the sun's
   shadow, which the game's earth does not. `-tyreSoil NO` leaves them out.
@@ -1786,7 +1796,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The street capture holds each bike's and each row's triangles of the far model it takes under
   the knock key (`holdBikeShare`: a far bike's triangles are the nearest close-up bike's along the
   row, every corner within 0.45 m), so the app lifts a struck one out as it does a bench: 8
-  stations, 96 things, the same 8,086,028 triangles. `bike-share.spec-node.mjs` holds the core's
+  stations, 96 things, the same 8,135,433 triangles (Jan 1). `bike-share.spec-node.mjs` holds the core's
   things to the layer's own code over the whole model files and to the pack, and drives the cab
   at the station by Pier 27 beside the game's own knocks: three bikes come loose on tick 92, then
   the row and the rest, all twelve told 833 times, each drawn as the game draws it, until they lie
@@ -1802,7 +1812,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   placing) now offer their placed sets as the layer's source does, added after the kit's as
   main.js adds the layer, and the struck ones are told as "knock" events. The street capture
   holds each set the layer's far batch draws under its key (`holdPatios`: 6 sets, 7,776
-  triangles, the same 8,086,028 in all), so the app lifts a struck table out as it does a bench.
+  triangles, the same 8,135,433 in all on Jan 1), so the app lifts a struck table out as it does a bench.
   `patio.spec-node.mjs` holds the core's offer to the layer's own code 882 times round the
   standing sets and the pack's sets to the plan, and drives the cab from course metre 1754 onto
   the terrace beside the game's own knocks: two tables go over on tick 195, told as the layer
@@ -2055,6 +2065,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   lane's spot, nobody inside a moving car; one standing where a car is set down steps out to the
   game's 0.3 m round it at once; and the bundle parts them as the module does. It costs about
   0.2 ms a tick with a JIT.
+- **The calm ride to Crissy Field** (CORE_VERSION 88, the web game's issue 911, the owner on Dec 30:
+  "I have them pick someone up at Crissy field and drop them off in the presidio as a chill game").
+  The list after the opening race has a second row under the getaway, "Passenger at Crissy Field ·
+  A calm ride to Fort Point · the Presidio" (`sticky/index.js` offerAfterOpening over
+  `sticky/pickup-card.mjs` afterOpening: only after the Ferry Building's race, whose line is on Marina
+  Blvd). Picked, it takes the finish's note away and books the game's own ride from where the cab
+  stands (`marina-fare.mjs` makeMarinaFare at 'crissy': the rider on Mason St within 150 m of the
+  game's point, set down on Marine Dr short of the Fort Point gate), and the loop takes the drive on
+  as that ride's. From then to the stop one card stands over the dashboard in the game's words
+  (`pickupCard`: "Your passenger", "Passenger at Crissy Field", "1.8 km · to Fort Point · the
+  Presidio", and how to stop), in the words of the hands on the wheel: "LT to stop in the green
+  circle" with the controller, and with look and pinch the headset's own "Pinch Brake to stop in the
+  green circle" (the game names a keyboard's S there); near the drop the circle is gold. While it
+  shows the arrow only points (its words are on the card), the trip meter waits for the rider, the
+  dashboard says "Hold the brake" no more, and under the finish's note no card shows, as the game's
+  `body.calm-ride`, `body.calm-pickup` and `calmCardFrame` have it; riding along there is none. A
+  trainer rider's calm cruise (`calm-ride.mjs`, the game steering the trainer's ride) is not carried:
+  the headset has no trainer, so the ride is never booked at once after the line. `calm-ride.spec-node.mjs`
+  holds the card to `pickupCard` for every hand, and races the slice to its line, picks the row, checks
+  the ride's stops and the card at the wheel, and drives it with the guided cab to Fort Point, paid in
+  full with no put-back; `export-slice.mjs` checkParkRide holds the slice's calm ride (its way, stops
+  and quote) to the whole city's with every export; kit `ParkRideTests` picks the row through the
+  `DriveLoop` under JavaScriptCore and reads the card in the headset's words.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2667,12 +2700,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`, and the
     ground conform and road drape still match `waterfront/city.js` and
     `src/render/tile-streamer.ts`;
-  - what the cab strikes: every impact of the representative drive (75 kerb strikes, three
-    walls, a jump's landing and a softer one, the tree it topples) is played through the game's
+  - what the cab strikes: every impact of the representative drive (77 kerb strikes, four
+    walls, a jump's landing and three softer ones, the tree it topples) is played through the game's
     own Web Audio voice (`voices.js`, on a context that records what it starts, with the
     clips the game's sound bank holds) and the core's "sound" event names the same clips at the
     same gain, rate, delay and pan; the kerb is heard under the tyre that struck it, the wall at
-    18 m/s is the full crash with its crunch a moment later, the jump lands as the bank's own
+    33 m/s is the full crash with its crunch a moment later, the jump lands as the bank's own
     landing with the car's weight an octave and more under it, a clean road is silent; a rival's
     panel is a car hit with glass when it is hard and fast; a palm struck too slowly to fall is
     a pole's knock; a race repeats note for note after a reset; a street sign going over (three
@@ -3219,9 +3252,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     readings over. The drift guard pins main.js's step, recover, restart and `manualInput`
     lines, the view's ring, colours, edge and its only three writes, and the Swift that reads them.
     The soil (3 more tests in the same file): the core's readings are an untouched view's, bit
-    for bit, over the whole test drive and on each soft ground at rest and fading, and the
-    bundle reads the module's. The kit's `TyreSoilTests` check the layout the bundle packs, the
-    fullest reading of the drive's opening written into corners and normals within float32's
+    for bit, over the soil's drive onto the plaza's lawn and on each soft ground at rest and
+    fading, and the bundle reads the module's. The kit's `TyreSoilTests` check the layout the
+    bundle packs, the fullest reading of that drive's opening written into corners and normals within float32's
     rounding of three's own (`reference-tyre-soil.json`: the game's corners, normals and colours),
     the palette picture's colour at each bit's uv, readings that are not soil, and the drive's
     first 45 s under JavaScriptCore against Node's readings, timing the writes. The drift guard
@@ -4426,8 +4459,10 @@ The cloud cannot measure or judge these:
    JavaScript runs in WebKit's own process, which has one, and the game's thread already takes
    its ticks a margin behind, so it could take them from there (not built: it needs the headset
    to tell whether a web view out of sight keeps its pace). Since Dec 31 the Mac kit times it
-   (`WebEngineTimingTests`): the same tick among traffic and the crowd, driven through a hidden
-   16-point web view beside the test's own JavaScriptCore, each frame checked equal, both costs
+   (`WebEngineTimingTests`): the same tick among traffic and the crowd, driven through a worker of a
+   hidden 16-point web view (no document, window, location, navigator or fetch there, as in the app's
+   own context; since Jan 1: in the page itself the game's modules took a browser's paths and threw)
+   beside the test's own JavaScriptCore, each frame checked equal, both costs
    printed ("JSC tick among traffic and people in a hidden web view"), with and without the
    test process's JIT. In Node, profiled without a JIT on
    Dec 23: a race tick with three rivals and the people (16.7 ms median) goes a third on the
@@ -5334,6 +5369,14 @@ The cloud cannot measure or judge these:
     anybody; two who meet head on should each step to their own right, a walker should go round
     someone standing, and nobody should jerk sideways. Say whether anyone visibly slides without
     stepping or still passes through another.
+110. **The calm ride to Crissy Field** (Jan 1) has never been played on the headset. Race the opening
+    run to the line; in the list, move down to "Passenger at Crissy Field" and take it. The finish's
+    note should go at once and a dark card with a green kicker should stand over the dashboard:
+    "Passenger at Crissy Field", the distance counting down, and "LT to stop in the green circle"
+    with the Xbox controller (with look and pinch, "Pinch Brake to stop in the green circle"). Drive
+    to Mason St: the arrow should point with no words, no trip meter until the rider is in, and near
+    Fort Point the card should say the gold circle. Say whether the card is easy to read in both eyes
+    and whether it covers the road.
 
 ## Street scenery from the running game
 

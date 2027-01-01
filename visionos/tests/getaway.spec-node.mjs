@@ -43,7 +43,7 @@ const settle = () => new Promise(setImmediate);
 /** The game's own count over the list: open with AFTER_OPENING_S, one step a tick from the opening tick, the presses at `presses`. */
 function countedStart(listAt, presses = []) {
   const c = createEndChoice();
-  c.open('opening:1', ['getaway', 'next'], { pick: 'getaway', autoS: AFTER_OPENING_S });
+  c.open('opening:1', ['getaway', 'crissy', 'next'], { pick: 'getaway', autoS: AFTER_OPENING_S });
   for (let t = listAt; t < listAt + 60 * 60; t++) {
     for (const [at, d] of presses) if (at === t) c.move(d, AFTER_OPENING_S);
     if (c.step(DT)) return t;
@@ -129,8 +129,10 @@ test('after the opening race the list offers the getaway, which starts by itself
           r.lent.add(index);
         }
         r.most = Math.max(r.most, things.painted.length);
-        // (a car lent this tick has its bar from the chase's next draw)
-        if (!r.flashes.some(([, t]) => t.startsWith('-$')) && things.painted.length === r.lastLent) r.bars.push([things.boxes.length, things.painted.length]);
+        // (a car lent this tick has its bar from the chase's next draw; and chase/index.js hides the bar of a hunter whose
+        // car the traffic no longer steps, `!m.v.active`: since main 00232d1e the last one left, blind to the cab that got
+        // away, drives on out there without it)
+        if (!r.flashes.some(([, t]) => t.startsWith('-$')) && things.painted.length === r.lastLent) r.bars.push([things.boxes.length, things.painted.filter(([index]) => core.traffic.vehicles[index].active).length]);
         r.lastLent = things.painted.length;
       }
     }
@@ -143,15 +145,17 @@ test('after the opening race the list offers the getaway, which starts by itself
   assert.equal(runs[1].list.lit, 'getaway');
   assert.equal(runs[1].list.left, AFTER_OPENING_S - DT, 'counted from the tick it opened');
   assert.deepEqual(rows[0], { id: 'getaway', group: 'next', label: 'Getaway', note: 'Right here' });
+  // (since Jan 1 the calm ride's row under it, sticky/index.js offerAfterOpening, issue 911: the opening race is the Ferry Building's)
+  assert.deepEqual(rows[1], { id: 'crissy', group: 'next', label: 'Passenger at Crissy Field', note: 'A calm ride to Fort Point · the Presidio' });
   const ladder = ladderOf(info.courses), next = followOnId({ next: null, current: info.race.course, ladder });
   const races = (at) => info.courses.map((c) => ({ id: c.id, name: c.name, level: c.level, prize: c.level ? dollars(prizeFor(1, c.level)) : '', miles: miles(c.length), laps: c.laps,
     meters: Math.hypot(c.start.x - at.x, c.start.z - at.z), best: '' }));
-  const want = endList({ first: [{ id: 'getaway', label: 'Getaway', note: 'Right here' }], races: races(runs[1].listCar), next, again: true, challenges: challengesNear(still, runs[1].listCar) });
+  const want = endList({ first: [{ id: 'getaway', label: 'Getaway', note: 'Right here' }, { id: 'crissy', label: 'Passenger at Crissy Field', note: 'A calm ride to Fort Point · the Presidio' }], races: races(runs[1].listCar), next, again: true, challenges: challengesNear(still, runs[1].listCar) });
   assert.deepEqual(rows, want.map(({ id, group, label, note }) => ({ id, group, label, note })), 'endList\'s rows: the next race, this one again, every other course of the drive by distance, the challenges close by');
   // (the drive's courses besides the opening run: the Fisherman's Wharf stake race, docs: visionos-courses; it is the next race too;
   // then one challenge of each kind, nearest first: the time trial from Pier 39 and the Embarcadero's speed trap)
   const tried = rows.filter((c) => c.id.startsWith('try:'));
-  assert.ok(info.courses.length >= 1 && rows.length === 2 + info.courses.length + tried.length, rows.map((c) => c.id).join(', '));
+  assert.ok(info.courses.length >= 1 && rows.length === 3 + info.courses.length + tried.length, rows.map((c) => c.id).join(', '));
   assert.deepEqual(tried.map((c) => c.id), ['try:tt-pier39-ghirardelli', 'try:trap-embarcadero'], 'the nearest of each kind');
 
   // The start: the game's count, from the list's tick (and again from the press)

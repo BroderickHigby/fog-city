@@ -12,7 +12,7 @@ import { readGroundEdits } from '../tools/capture-ground-edits.mjs';
 import { groundCuts, cutGround, groundPaints, clipUnderPaint, blendShore, isWaterColour } from '../tools/ground-edits.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
-import { coverLayout, coverUv, COVER } from '../tools/ground-cover.mjs';
+import { coverLayout, coverUv, COVER, gameRegrade } from '../tools/ground-cover.mjs';
 import { readGroundCover, groundCoverStale, GROUND_COVER_FORMAT, GROUND_COVER_FORMAT_VERSION, AMOUNT_SCALE, COVER_EDITS } from '../tools/capture-ground-cover.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -42,6 +42,11 @@ test('the layout is the game\'s own tint on the course\'s tiles, every covered c
   assert.ok(layout.stats.parked > 1000, `${layout.stats.parked} vertices in the parks' green`);
   assert.equal(layout.tiles.length, slice.render.tiles.length);
   assert.ok(layout.stats.green > 10000, `${layout.stats.green} green vertices`);
+  // (on the tiles whose streets the game levels, the ground city.js loadTile redraws on the graded lattice, near the drive
+  // as the game draws it: gameRegrade, on the cells regradeCells picks)
+  const { regraded } = layout.stats;
+  assert.ok(regraded.tiles >= 60 && regraded.tiles === layout.regradedCells.size, `${regraded.tiles} tiles regraded`);
+  assert.ok(regraded.added > 8 * regraded.removed && regraded.near > 100000, JSON.stringify(regraded));
   // the places: inside the atlas, none overlapping, each the size its texel gives, even (for the half-size amount)
   const { width, height } = layout.atlas, used = new Uint8Array(width * height);
   for (const s of layout.slots) {
@@ -78,7 +83,10 @@ test('the layout is the game\'s own tint on the course\'s tiles, every covered c
   for (const t of layout.tiles) {
     // (the ground as the export reads it: its colours before the game's tint, which the blend reads, and its
     // positions to the export's own precision, which a piece's cut reads)
-    const { ground } = await readTile(t.name);
+    // (and on a tile whose streets the game levels, the ground city.js loadTile redraws there, as the export redraws it)
+    const { ground: shipped } = await readTile(t.name);
+    const cells = layout.regradedCells.get(t.name), graded = cells ? gameRegrade(shipped, layout.fields.get(t.name), cells) : null;
+    const ground = graded ? { ...shipped, pos: Float64Array.from(graded.pos), nrm: Float64Array.from(graded.nrm), col: Float64Array.from(graded.col) } : shipped;
     const plain = { pos: ground.pos, nrm: ground.nrm, col: ground.col, indices: t.indices };
     const blend = blendShore(plain, t.green, isWaterColour);
     const blended = blend.ground ?? plain, flags = blend.green ?? t.green;

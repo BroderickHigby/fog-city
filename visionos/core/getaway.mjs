@@ -240,7 +240,7 @@ export function createGetaway(host) {
   }
   // race-end/view.js: the list on the screen, its count and the pad
   const choice = createEndChoice();
-  let spec = null, from = null, on = null, afterOpening = 0;
+  let spec = null, from = null, on = null, afterOpenings = 0;
   const dropped = () => { const s = spec; spec = null; s?.gone?.(); };
   const take = (id) => { const c = spec?.choices.find((it) => it.id === id); const s = spec; spec = null; if (c) c.run(); else if (id === 'drive') s?.drive?.(); };
   /**
@@ -252,7 +252,7 @@ export function createGetaway(host) {
    */
   /** globalThis.__fogPlayground as race-end/offer.mjs asks it: the nearest challenges (`nearest`) and "Start now" (`startFromMap`). */
   const listPlayground = () => (host.challenges ? { nearest: (x, z, n) => host.challenges(x, z, n), startFromMap: (id) => host.startChallenge?.(id) ?? false } : null);
-  function offerAfterOpening(raced) {
+  function offerAfterOpening(raced, crissyRow = false) {
     const wantSecond = loop.phase === 'race' && secondWanted(null);
     const next = host.next?.() ?? null;
     const at = car ? { x: car.x, z: car.z, heading: car.heading, speed: car.speed } : { x: 0, z: 0, heading: 0, speed: 0 };
@@ -263,9 +263,15 @@ export function createGetaway(host) {
     };
     const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, next: next?.id ?? null,
       not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') loop = runOff(loop); },
-      first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { loop = startSecond() ? raceDone(loop, raced, runT, 'mission') : runOff(loop); } }] : [],
+      first: [
+        ...(wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { loop = startSecond() ? raceDone(loop, raced, runT, 'mission') : runOff(loop); } }] : []),
+        // (the calm ride, issue 911: only from the Ferry Building's line on Marina Blvd, where its way to Crissy Field starts; the
+        // finish note goes with it, `finishNote?.remove()`: event 'park-off')
+        ...(crissyRow ? [{ id: 'crissy', label: 'Passenger at Crissy Field', note: 'A calm ride to Fort Point · the Presidio',
+          run: () => { loop = host.startParkRide?.({ at: 'crissy' }) ? raceDone(loop, raced, runT, 'fare') : runOff(loop); events.push({ type: 'park-off' }); } }] : []),
+      ],
       again: () => { loop = createLoopRun(); events.push({ type: 'race-end', go: 'again' }); } });
-    const s = { key: 'opening:' + ++afterOpening, choices, pick: wantSecond ? SECOND.id : 'next', autoS: wantSecond ? AFTER_OPENING_S : null, stays: !wantSecond,
+    const s = { key: 'opening:' + ++afterOpenings, choices, pick: wantSecond ? SECOND.id : 'next', autoS: wantSecond ? AFTER_OPENING_S : null, stays: !wantSecond,
       drive: () => { loop = runOff(loop); }, gone: () => { if (loop.phase === 'race') loop = runOff(loop); } };
     if (!choice.open(s.key, choices.map((c) => c.id), { pick: s.pick, autoS: s.autoS, stays: s.stays })) { loop = runOff(loop); return false; }
     spec = s; from = at ? { x: at.x, z: at.z, gas: 0 } : null; on = null;
@@ -318,11 +324,11 @@ export function createGetaway(host) {
       car = host.car();
       return after ? offerAfterRace(after) : false;
     },
-    afterLine(raced, { booked = false } = {}) {
+    afterLine(raced, { booked = false, crissyRow = false } = {}) {
       // (sticky reads `get().car` as the list opens: the car after this tick)
       car = host.car();
       if (booked) { loop = raceDone(loop, raced, runT, 'fare'); return false; }
-      return offerAfterOpening(raced);
+      return offerAfterOpening(raced, crissyRow);
     },
     /** One tick, after the car's (missions/index.js frame with one tick in it). `g`: { car, gas (0 to 1), racing, driver (the player at the wheel) }. */
     step(g) {

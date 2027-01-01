@@ -12,16 +12,26 @@
 // the ground lattice that holds a triangle with a green corner is given a place in one picture (the
 // atlas) at a texel by how near the course it comes: its own square near the course, a 50 m block's
 // farther off.
+//
+// Before all that, where the game levels a tile's streets (road-level/) or grades it on a finer lattice of its own
+// (Telegraph Hill, the road bench), city.js loadTile has prepareTelegraphMesh redraw the ground's changed 10 m cells on
+// that tile's graded 2.5 m lattice (marine-drive/render.js regradeGround): gameRegrade below, for both, on the cells
+// regradeCells picks.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { BufferAttribute, BufferGeometry, Matrix4 } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh } from 'three';
+import { regradeGround } from '../../waterfront/marine-drive/render.js';
+import { levelSource } from '../../waterfront/road-level/index.mjs';
+import { telegraphSource } from '../../waterfront/city-surfaces/telegraph.mjs';
+import { benchSource } from '../../waterfront/city-surfaces/road-bench.mjs';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { createGroundCover } from '../../waterfront/city/ground-cover.js';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
+import { heightOnField } from '../../src/sim/world.ts';
 import { wayPoints } from '../core/slices.mjs';
 import { parkShapes, tintParks } from '../../src/render/parks.ts';
 
@@ -78,6 +88,62 @@ async function tileGround(name) {
   return null;
 }
 
+/**
+ * Which of a levelled tile's changed 10 m cells the headset redraws as the game does (REGRADE_KEEP): every one whose
+ * middle lies within `nearM` of the drive, drawn there on the game's 2.5 m lattice (so the road the app draws is the
+ * game's to the millimetre: scene.spec), and farther off only those where the shipped cell's two triangles, on the driven
+ * heights at its corners (where the conform puts them), would stand more than `offM` off the graded ground. The game's
+ * redraw is eleven triangles for each shipped one, a million on the course's tiles; most of it lies past 150 m, where the
+ * shipped cell is within a few centimetres of it. null where the game leaves the tile as shipped.
+ */
+export const REGRADE_KEEP = Object.freeze({ nearM: 120, offM: 0.04 });
+export function regradeCells(field, near) {
+  const source = field ? levelSource(field) ?? telegraphSource(field) ?? benchSource(field) : null;
+  if (!source) return null;
+  const o = source.original, cells = o.nx - 1, sub = o.cellSizeM / field.cellSizeM, step = field.cellSizeM, picked = new Set();
+  const h = (x, z) => heightOnField(field, x, z);
+  for (const cell of source.changed) {
+    const x0 = o.x0 + (cell % cells) * o.cellSizeM, z0 = o.z0 + Math.floor(cell / cells) * o.cellSizeM;
+    if (near(x0 + o.cellSizeM / 2, z0 + o.cellSizeM / 2) < REGRADE_KEEP.nearM) { picked.add(cell); continue; }
+    // (the shipped cell's own split, as regradeGround's lerpCell: tx + tz <= 1 is the (00, 10, 01) triangle)
+    const c = [h(x0, z0), h(x0 + o.cellSizeM, z0), h(x0, z0 + o.cellSizeM), h(x0 + o.cellSizeM, z0 + o.cellSizeM)];
+    let worst = 0;
+    for (let b = 0; b <= sub; b++) for (let a = 0; a <= sub; a++) {
+      const tx = a / sub, tz = b / sub;
+      const flat = tx + tz <= 1 ? c[0] + (c[1] - c[0]) * tx + (c[2] - c[0]) * tz : c[3] + (c[2] - c[3]) * (1 - tx) + (c[1] - c[3]) * (1 - tz);
+      worst = Math.max(worst, Math.abs(h(x0 + a * step, z0 + b * step) - flat));
+    }
+    if (worst > REGRADE_KEEP.offM) picked.add(cell);
+  }
+  return picked;
+}
+
+/**
+ * A tile's ground after city.js loadTile's prepareTelegraphMesh (city-surfaces/telegraph-render.js), given its driven
+ * field (the ground loadWorld hands the game's terrain): where the game levels that tile's streets, or grades it on a
+ * lattice of its own, the game's own regradeGround redraws the ground's changed 10 m cells on the graded lattice, its
+ * new corners on the graded heights and after the shipped ones (`shipped` of them, kept as they were). null where the
+ * game leaves the ground as shipped. `ground`: world positions, normals, RGBA colours, triangles, as tileGround's;
+ * `cells`: the changed cells redrawn (regradeCells'; the game redraws all of them).
+ */
+export function gameRegrade({ pos, nrm, col, indices }, field, cells) {
+  const source = field ? levelSource(field) ?? telegraphSource(field) ?? benchSource(field) : null;
+  if (!source) return null;
+  const shipped = pos.length / 3, geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3));
+  geo.setAttribute('normal', new BufferAttribute(Float32Array.from(nrm), 3));
+  geo.setAttribute('color', new BufferAttribute(Float32Array.from(col), 4));
+  geo.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
+  const mesh = new Mesh(geo);
+  mesh.updateMatrixWorld(true);
+  const got = regradeGround(mesh, source.original, field, cells ?? source.changed, source.base);
+  if (!got) throw new Error('a levelled tile\'s ground is not the 10 m lattice the game regrades');
+  if (!got.removed && !got.added) return null;
+  const out = mesh.geometry;
+  return { pos: out.getAttribute('position').array, nrm: out.getAttribute('normal').array, col: out.getAttribute('color').array,
+    indices: Uint32Array.from(out.getIndex().array), shipped, removed: got.removed, added: got.added };
+}
+
 /** The drive's points (the itinerary's and the park ride's streets', as the far city measures nearness), indexed by 50 m squares. */
 function courseIndex(slice) {
   const grid = new Map();
@@ -111,6 +177,7 @@ export async function coverLayout(slice, { log = () => {} } = {}) {
   const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
   const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
   const cover = createGroundCover({ roads: loaded.roads, cells: loaded.world.cells });
+  const fieldOf = new Map(loaded.world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground])), regradedCells = new Map();
   // (city.js: the districts layer the manifest names, its park districts)
   const manifest = JSON.parse(read('manifest.json'));
   const parks = parkShapes(JSON.parse(read(manifest.layers?.districts ?? 'districts.json')));
@@ -118,9 +185,18 @@ export async function coverLayout(slice, { log = () => {} } = {}) {
   const { cellM, blockM, border } = COVER, lastNear = COVER.near.at(-1)[0];
   const tiles = [], cells = new Map();
   let green = 0, vertices = 0, dropped = 0, parked = 0;
+  const regraded = { tiles: 0, removed: 0, added: 0, near: 0 };
   for (const name of slice.render.tiles) {
-    const g = await tileGround(name);
+    let g = await tileGround(name);
     if (!g) continue;
+    const picked = regradeCells(fieldOf.get(name), near);
+    const graded = picked?.size ? gameRegrade({ pos: g.positions, nrm: g.normals, col: g.colours, indices: g.indices }, fieldOf.get(name), picked) : null;
+    if (graded) {
+      regradedCells.set(name, picked);
+      g = { positions: graded.pos, normals: graded.nrm, colours: graded.col, indices: graded.indices };
+      regraded.tiles++; regraded.removed += graded.removed; regraded.added += graded.added;
+      for (let t = 0; t < g.indices.length; t += 3) if (g.indices[t] >= graded.shipped && near(g.positions[g.indices[t] * 3], g.positions[g.indices[t] * 3 + 2]) < 150) regraded.near++;
+    }
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(g.positions, 3));
     geo.setAttribute('color', new BufferAttribute(Float32Array.from(g.colours), 4));
@@ -170,9 +246,10 @@ export async function coverLayout(slice, { log = () => {} } = {}) {
   }
   const slots = list.map(({ key, kind, x0, z0, sizeM, texel, px, near: n, ax, ay }) => ({ key, kind, x0, z0, sizeM, texel, px, near: n, ax, ay }));
   const { liftM: _, ...drawn } = COVER;
-  const hash = sha(JSON.stringify({ COVER: drawn, slots, green: tiles.map((t) => [t.name, sha(t.green)]) }));
-  log(`ground cover: ${green} of ${vertices} vertices green, ${dropped} water triangles dropped, ${cells.size} cells in ${slots.length} places, atlas ${COVER.atlasWidth} x ${height}`);
-  return { tiles, slots, atlas: { width: COVER.atlasWidth, height }, hash, stats: { green, vertices, parked, cells: cells.size, places: slots.length },
+  const hash = sha(JSON.stringify({ COVER: drawn, REGRADE_KEEP, slots, green: tiles.map((t) => [t.name, sha(t.green)]) }));
+  log(`ground cover: ${green} of ${vertices} vertices green (${regraded.tiles} tiles regraded: ${regraded.removed} triangles for ${regraded.added}, ${regraded.near} within 150 m of the drive), ${dropped} water triangles dropped, ${cells.size} cells in ${slots.length} places, atlas ${COVER.atlasWidth} x ${height}`);
+  return { tiles, slots, atlas: { width: COVER.atlasWidth, height }, hash, fields: fieldOf, regradedCells, stats: { green, vertices, parked, regraded, cells: cells.size, places: slots.length },
+    /** (fields: the driven ground of every tile, by name, as loadWorld has it; regradedCells: the cells gameRegrade redrew, by tile) */
     /** The place a point's cell has (null when its cell holds no cover). */
     placeOf: (x, z) => cellPlace.get(`${Math.floor(x / cellM)},${Math.floor(z / cellM)}`) ?? null };
 }

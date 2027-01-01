@@ -2769,6 +2769,12 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Room between a car's body and a thin post, metres: pressed against several of them at once it still ends a tick a little inside one. */
 	var POST_ROOM_M = .05;
+	var postCircle = (w) => w.post === void 0 ? null : {
+		x: (w.ax + w.bx) / 2,
+		z: (w.az + w.bz) / 2,
+		r: w.post + POST_ROOM_M,
+		person: false
+	};
 	/**
 	* Push that sends an oriented box back to the side of one wall (boundary.ts) that it started
 	* the tick on, or null. Every box sample point whose path from its place in the reference pose
@@ -2777,12 +2783,8 @@ var FogCityDriveCore = (function(exports) {
 	* box (where the shore is cut for a road) pushes the box off it along the box's shallower axis.
 	*/
 	function boxWallPush(cx, cz, fx, fz, rx, rz, hl, hw, w, ref, ends = true) {
-		if (w.post !== void 0) return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, {
-			x: (w.ax + w.bx) / 2,
-			z: (w.az + w.bz) / 2,
-			r: w.post + POST_ROOM_M,
-			person: false
-		}) : null;
+		const post = postCircle(w);
+		if (post) return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, post) : null;
 		let px = 0;
 		let pz = 0;
 		let best = 0;
@@ -3077,8 +3079,9 @@ var FogCityDriveCore = (function(exports) {
 			if (!blocksBand(b, y, top)) continue;
 			if (boxPolygonPush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, b.footprint)) return true;
 		}
-		if (world.walls) {
-			for (const k of wallsNear(world.walls, box.x, box.z, box.hl + box.hw + 1)) if (wallInBox(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, world.walls.segments[k])) return true;
+		if (world.walls) for (const k of wallsNear(world.walls, box.x, box.z, box.hl + box.hw + 1)) {
+			const w = world.walls.segments[k], post = postCircle(w);
+			if (post ? boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, post) : wallInBox(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, w)) return true;
 		}
 		for (const c of circles) if (boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, c)) return true;
 		return false;
@@ -7592,23 +7595,36 @@ var FogCityDriveCore = (function(exports) {
 		label: "Fort Point · Golden Gate Bridge",
 		short: "Fort Point"
 	});
-	function makeMarinaFare({ roads, world, parked, kerb, dispatch = createCityDispatch(roads, world, parked, kerb), car, viewer = car, sequence, canLoad, manual = true }) {
+	/** The calm ride's pickup (owner, 2026-12-30: "I have them pick someone up at Crissy field and drop them off in the presidio as a chill
+	* game"): Mason St at Crissy Field (the Crissy Field node, n51233000, the time trial's stop), with this much room each way (m). */
+	var CRISSY_PICKUP = Object.freeze({
+		x: -5338,
+		z: -863.4,
+		street: "Mason St",
+		label: "Crissy Field",
+		within: 150
+	});
+	/** `at`: 'marina' (the old loop's pickup on Marina Blvd, 100 to 140 m on) or 'crissy' (Mason St at Crissy Field, CRISSY_PICKUP). */
+	function makeMarinaFare({ roads, world, parked, kerb, dispatch = createCityDispatch(roads, world, parked, kerb), car, viewer = car, sequence, canLoad, manual = true, at = "marina" }) {
 		const { route, start, stop } = dispatch.routeTo(car, PRESIDIO_DROP);
 		if (!route || route.street(start).name !== "Marina Blvd" || route.street(stop.s).name !== PRESIDIO_DROP.street) return null;
 		if (route.nearest(car.x, car.z).dist > route.street(start).width / 2 + 1 || Math.cos(car.heading - route.at(start).heading) <= 0) return null;
 		const loading = dispatch.loadingAt(route, viewer, canLoad, manual);
 		const dropFrom = stop.s - 160;
+		const crissy = at === "crissy" ? route.nearest(CRISSY_PICKUP.x, CRISSY_PICKUP.z) : null;
+		if (crissy && (crissy.dist > CRISSY_PICKUP.within || route.street(crissy.s).name !== CRISSY_PICKUP.street)) return null;
 		const available = (p) => {
 			const street = route.street(p.s);
-			const pickup = street.name === "Marina Blvd" && p.s - start >= 100 && p.s - start <= 140;
+			const pickup = crissy ? street.name === CRISSY_PICKUP.street && Math.abs(p.s - crissy.s) <= CRISSY_PICKUP.within : street.name === "Marina Blvd" && p.s - start >= 100 && p.s - start <= 140;
 			const drop = street.name === PRESIDIO_DROP.street && p.s >= dropFrom && p.s <= stop.s;
 			return (pickup || drop) && loading(p);
 		};
-		const fare = startFare(route, start, available, null, manual, sequence, stop.s, true);
+		const fare = startFare(route, crissy ? crissy.s - 126 : start, available, null, manual, sequence, stop.s, true);
 		if (!fare || route.street(fare.drop.s).name !== PRESIDIO_DROP.street) return null;
 		fare.allowance = Math.max(fare.allowance, Math.ceil((fare.drop.s - fare.pickup.s) / 9));
 		fare.parkRide = true;
-		fare.pickup.label = "Marina Boulevard";
+		fare.pickup.label = crissy ? CRISSY_PICKUP.label : "Marina Boulevard";
+		if (crissy) fare.calm = true;
 		fare.drop.label = PRESIDIO_DROP.label;
 		return {
 			route,
@@ -25918,6 +25934,12 @@ var FogCityDriveCore = (function(exports) {
 		brake: 0,
 		actions: 0
 	};
+	var braking = {
+		throttle: 0,
+		steer: 0,
+		brake: 1,
+		actions: 0
+	};
 	/** A car on its roof scrapes to a stop; it goes, for another to come, once the player is this far off, m. */
 	var scraping = {
 		throttle: 0,
@@ -26989,7 +27011,7 @@ var FogCityDriveCore = (function(exports) {
 					const fraction = Math.max(0, Math.min(1, (65 - (end - pos.s)) / 38));
 					lane += (curbLane - lane) * fraction;
 				}
-				let inputs = v.hitTime ? neutral : tourInput(v.path, c, pos, target, cruise, lane);
+				let inputs = v.hitTime ? cruise < v.cruise && c.speed > cruise ? braking : neutral : tourInput(v.path, c, pos, target, cruise, lane);
 				const yieldTo = (other) => inFront(c, other.x, other.z);
 				let wait = cruise < .5 ? "people" : target?.kind && target.s - pos.s < 12 ? target.kind : null;
 				v.held = wait === "signal" || wait === "stop" || wait === "box" ? (v.held ?? 0) + DT$1 : 0;
@@ -37534,6 +37556,7 @@ var FogCityDriveCore = (function(exports) {
 	function dodgeSpot(state, w, v, others) {
 		const track = trackOf(state, w);
 		const rx = -v.fz, rz = v.fx, side = Math.sign((w.x - v.x) * rx + (w.z - v.z) * rz) || 1;
+		const d0 = w.dodge, run = d0?.phase === "dive" && !d0.leap && sweepClearance(v, d0.tx, d0.tz) > 0 ? Math.sign((d0.tx - v.x) * rx + (d0.tz - v.z) * rz) : 0;
 		let best = null;
 		for (const k of [side, -side]) for (const d of [
 			1.3,
@@ -37547,6 +37570,7 @@ var FogCityDriveCore = (function(exports) {
 			.5,
 			-.5
 		]) {
+			if (run && k !== run) continue;
 			const ca = Math.cos(a), sa = Math.sin(a), dx = (rx * ca - v.fx * sa) * k, dz = (rz * ca - v.fz * sa) * k;
 			const x = w.x + dx * d, z = w.z + dz * d;
 			const u = walkable$1(state, track, x, z, w.s);
@@ -69096,7 +69120,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5004.11,
 					-850.76,
-					4.32,
+					4.31,
 					3.6,
 					3.6,
 					3.6,
@@ -69108,7 +69132,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5008.21,
 					-853.62,
-					4.18,
+					4.16,
 					3.6,
 					3.6,
 					3.6,
@@ -69120,7 +69144,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5012.36,
 					-856.41,
-					4.08,
+					4.05,
 					3.6,
 					3.6,
 					3.6,
@@ -69132,7 +69156,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5016.56,
 					-859.13,
-					4.01,
+					3.97,
 					3.6,
 					3.6,
 					3.6,
@@ -69144,7 +69168,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5020.81,
 					-861.77,
-					3.99,
+					3.92,
 					3.6,
 					3.6,
 					3.6,
@@ -69156,7 +69180,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5025.09,
 					-864.34,
-					3.97,
+					3.88,
 					3.6,
 					3.6,
 					3.6,
@@ -69168,7 +69192,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5029.41,
 					-866.87,
-					3.96,
+					3.84,
 					3.6,
 					3.6,
 					3.6,
@@ -69180,7 +69204,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5033.76,
 					-869.33,
-					3.96,
+					3.8,
 					3.6,
 					3.6,
 					3.6,
@@ -69192,7 +69216,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5038.18,
 					-871.66,
-					3.97,
+					3.77,
 					3.6,
 					3.6,
 					3.6,
@@ -69204,7 +69228,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5042.72,
 					-873.78,
-					3.99,
+					3.75,
 					3.6,
 					3.6,
 					3.6,
@@ -69216,7 +69240,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5047.34,
 					-875.68,
-					4.01,
+					3.73,
 					3.6,
 					3.6,
 					3.6,
@@ -69228,7 +69252,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5052.05,
 					-877.37,
-					4.05,
+					3.73,
 					3.6,
 					3.6,
 					3.6,
@@ -69240,7 +69264,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5056.71,
 					-879.18,
-					4.09,
+					3.72,
 					3.6,
 					3.6,
 					3.6,
@@ -69252,7 +69276,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5061.52,
 					-880.53,
-					4.13,
+					3.73,
 					3.6,
 					3.6,
 					3.6,
@@ -69264,7 +69288,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5066.46,
 					-881.27,
-					4.19,
+					3.74,
 					3.6,
 					3.6,
 					3.6,
@@ -69276,7 +69300,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5071.41,
 					-881.99,
-					4.25,
+					3.78,
 					3.6,
 					3.6,
 					3.6,
@@ -69295,7 +69319,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5071.41,
 					-881.99,
-					4.25,
+					3.78,
 					3.6,
 					3.6,
 					3.6,
@@ -69307,7 +69331,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5075.29,
 					-885.07,
-					4.21,
+					3.76,
 					3.6,
 					3.6,
 					3.6,
@@ -69319,7 +69343,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5079.21,
 					-888.1,
-					4.15,
+					3.75,
 					3.6,
 					3.6,
 					3.6,
@@ -69331,7 +69355,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5083.59,
 					-890.4,
-					4.1,
+					3.73,
 					3.6,
 					3.6,
 					3.6,
@@ -69343,7 +69367,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5088.22,
 					-892.17,
-					4.04,
+					3.71,
 					3.6,
 					3.6,
 					3.6,
@@ -69355,7 +69379,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5092.77,
 					-894.12,
-					3.98,
+					3.7,
 					3.6,
 					3.6,
 					3.6,
@@ -69367,7 +69391,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5097.44,
 					-895.79,
-					3.92,
+					3.68,
 					3.6,
 					3.6,
 					3.6,
@@ -69379,7 +69403,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5102.19,
 					-897.19,
-					3.86,
+					3.66,
 					3.6,
 					3.6,
 					3.6,
@@ -69391,7 +69415,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5107.02,
 					-898.28,
-					3.8,
+					3.65,
 					3.6,
 					3.6,
 					3.6,
@@ -69403,7 +69427,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5111.89,
 					-899.22,
-					3.75,
+					3.63,
 					3.6,
 					3.6,
 					3.6,
@@ -69415,7 +69439,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5116.77,
 					-900.07,
-					3.7,
+					3.61,
 					3.6,
 					3.6,
 					3.6,
@@ -69427,7 +69451,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5121.67,
 					-900.82,
-					3.66,
+					3.59,
 					3.6,
 					3.6,
 					3.6,
@@ -69439,7 +69463,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5126.58,
 					-901.48,
-					3.62,
+					3.57,
 					3.6,
 					3.6,
 					3.6,
@@ -69451,7 +69475,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5131.5,
 					-902.04,
-					3.59,
+					3.56,
 					3.6,
 					3.6,
 					3.6,
@@ -69463,7 +69487,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5136.44,
 					-902.5,
-					3.58,
+					3.56,
 					3.6,
 					3.6,
 					3.6,
@@ -69475,7 +69499,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5141.38,
 					-902.85,
-					3.58,
+					3.57,
 					3.6,
 					3.6,
 					3.6,
@@ -85003,14 +85027,17 @@ var FogCityDriveCore = (function(exports) {
 	/** (x, z, nx, nz) => { m, y }: from a point along the unit normal, how far off the path's edge is and how high the paving stands there; null when it is farther than EDGE_REACH, or when other paving lies up to it (`paved(x, z)`: the harbor's deck on Marina Boulevard). */
 	function trailEdge(trail, sections, paved = () => false) {
 		const HALF = TRAIL_WIDTH / 2, cells = /* @__PURE__ */ new Map(), key = (i, j) => (i + 32768) * 65536 + j + 32768, points = [];
-		for (let i = 0; i <= sections.count; i++) {
-			const s = Math.min(trail.length, i * sections.step), p = trail.at(s, -HALF);
+		const point = (s, o) => {
+			const p = trail.at(s, o);
 			points.push([
 				p.x,
 				p.z,
-				sections.height(s, -HALF)
+				sections.height(s, o)
 			]);
-		}
+		};
+		point(0, HALF);
+		for (let i = 0; i <= sections.count; i++) point(Math.min(trail.length, i * sections.step), -HALF);
+		point(trail.length, HALF);
 		for (let i = 1; i < points.length; i++) {
 			const [ax, az] = points[i - 1], [bx, bz] = points[i];
 			for (let a = Math.floor((Math.min(ax, bx) - 3) / CELL$3); a <= Math.floor((Math.max(ax, bx) + 3) / CELL$3); a++) for (let b = Math.floor((Math.min(az, bz) - 3) / CELL$3); b <= Math.floor((Math.max(az, bz) + 3) / CELL$3); b++) {
@@ -88315,6 +88342,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/air-perf/ready.js
 	/** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
+	*  `built`: the near city stands, and only its pictures and programs may still be on their way (main.js; unknown before the first look).
 	*  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
 	var phase = globalThis.__fcAirPhase ??= {
 		settling: false,
@@ -115874,7 +115902,7 @@ var FogCityDriveCore = (function(exports) {
 		throw Error("the drive core loads no glTF models (visionos/core/no-gltf-loader.mjs)");
 	}
 	//#endregion
-	//#region node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
+	//#region ../fog-city-sync/node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
 	/**
 	* Clones the given 3D object and its descendants, ensuring that any `SkinnedMesh` instances are
 	* correctly associated with their bones. Bones are also cloned, and must be descendants of the
@@ -118212,6 +118240,7 @@ var FogCityDriveCore = (function(exports) {
 			nearby: () => [],
 			people: () => []
 		};
+		const robot = () => false;
 		return {
 			/** run-club.js update(dt,camera) for one tick (the view's camera: the cab). */
 			step(view, dt) {
@@ -118228,7 +118257,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			},
 			nearby: (p) => Math.hypot(p.x - bench[0], p.z - bench[1]) < 34 ? [
-				...people.filter((w) => Math.hypot(p.x - w.x, p.z - w.z) < 8).map((w) => ({
+				...people.filter((w) => Math.hypot(p.x - w.x, p.z - w.z) < 8 && !robot(w.id)).map((w) => ({
 					x: w.x,
 					z: w.z,
 					r: .33,
@@ -145202,7 +145231,7 @@ var FogCityDriveCore = (function(exports) {
 				440,
 				6,
 				20,
-				1.25
+				1.35
 			],
 			[
 				1388,
@@ -153974,7 +154003,7 @@ var FogCityDriveCore = (function(exports) {
 		let key = null, ids = [], at = 0, left = null, life = 0;
 		const api = {
 			open(k, list, { pick = null, autoS = null, stays = false } = {}) {
-				if (k === key || !list.length) return false;
+				if (typeof k !== "string" || !k || k === key || !list?.length) return false;
 				key = k;
 				ids = list.slice();
 				at = Math.max(0, ids.indexOf(pick));
@@ -153983,7 +154012,7 @@ var FogCityDriveCore = (function(exports) {
 				return true;
 			},
 			close(prefix = "") {
-				if (key !== null && key.startsWith(prefix)) {
+				if (key !== null && (typeof key !== "string" || key.startsWith(String(prefix ?? "")))) {
 					key = null;
 					ids = [];
 					left = null;
@@ -154603,7 +154632,7 @@ var FogCityDriveCore = (function(exports) {
 			return true;
 		}
 		const choice = createEndChoice();
-		let spec = null, from = null, on = null, afterOpening = 0;
+		let spec = null, from = null, on = null, afterOpenings = 0;
 		const dropped = () => {
 			const s = spec;
 			spec = null;
@@ -154628,7 +154657,7 @@ var FogCityDriveCore = (function(exports) {
 			nearest: (x, z, n) => host.challenges(x, z, n),
 			startFromMap: (id) => host.startChallenge?.(id) ?? false
 		} : null;
-		function offerAfterOpening(raced) {
+		function offerAfterOpening(raced, crissyRow = false) {
 			const wantSecond = loop.phase === "race" && secondWanted(null);
 			const next = host.next?.() ?? null;
 			const at = car ? {
@@ -154663,14 +154692,22 @@ var FogCityDriveCore = (function(exports) {
 				leave: (id) => {
 					if (id !== "again") loop = runOff(loop);
 				},
-				first: wantSecond ? [{
+				first: [...wantSecond ? [{
 					id: "getaway",
 					label: "Getaway",
 					note: "Right here",
 					run: () => {
 						loop = startSecond() ? raceDone(loop, raced, runT, "mission") : runOff(loop);
 					}
-				}] : [],
+				}] : [], ...crissyRow ? [{
+					id: "crissy",
+					label: "Passenger at Crissy Field",
+					note: "A calm ride to Fort Point · the Presidio",
+					run: () => {
+						loop = host.startParkRide?.({ at: "crissy" }) ? raceDone(loop, raced, runT, "fare") : runOff(loop);
+						events.push({ type: "park-off" });
+					}
+				}] : []],
 				again: () => {
 					loop = createRun$2();
 					events.push({
@@ -154680,7 +154717,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			});
 			const s = {
-				key: "opening:" + ++afterOpening,
+				key: "opening:" + ++afterOpenings,
 				choices,
 				pick: wantSecond ? SECOND.id : "next",
 				autoS: wantSecond ? 10 : null,
@@ -154834,13 +154871,13 @@ var FogCityDriveCore = (function(exports) {
 				car = host.car();
 				return after ? offerAfterRace(after) : false;
 			},
-			afterLine(raced, { booked = false } = {}) {
+			afterLine(raced, { booked = false, crissyRow = false } = {}) {
 				car = host.car();
 				if (booked) {
 					loop = raceDone(loop, raced, runT, "fare");
 					return false;
 				}
-				return offerAfterOpening(raced);
+				return offerAfterOpening(raced, crissyRow);
 			},
 			/** One tick, after the car's (missions/index.js frame with one tick in it). `g`: { car, gas (0 to 1), racing, driver (the player at the wheel) }. */
 			step(g) {
@@ -155011,6 +155048,92 @@ var FogCityDriveCore = (function(exports) {
 		const at = ladder.findIndex((c) => c.id === current);
 		if (at < 0) return ladder[0]?.id ?? current ?? null;
 		return ladder[(at + 1) % ladder.length].id;
+	}
+	/**
+	* A trainer rider's "Next race" (owner, 2026-12-30: "there should be a lot longer races with maybe less curves"): the long
+	* courses (`long: true`, PR 850), the one after this one, round to the first; null when there are none (then followOnId).
+	*/
+	function longOnId({ current = null, longs = [] } = {}) {
+		if (!longs.length) return null;
+		return longs[(longs.findIndex((c) => c.id === current) + 1) % longs.length].id;
+	}
+	/**
+	* The "Next race" after `current` (race/index.js followOnCourse, the list after a race and its count all go by this one id): for a
+	* trainer rider (`long`) the next long course, longOnId; for anyone else, or with no long courses, the ladder's next (`fieldNext`,
+	* the result's own next, first), followOnId. `listed`: the courses of the list. After the opening race a player without a trainer
+	* goes on to Level 1, a trainer rider to a long course (issue 833).
+	*/
+	function nextAfter({ current = null, listed = [], long = false, fieldNext = null, ladderOf = (cs) => cs } = {}) {
+		return (long ? longOnId({
+			current,
+			longs: listed.filter((c) => c.long)
+		}) : null) ?? followOnId({
+			next: fieldNext,
+			current,
+			ladder: ladderOf(listed)
+		});
+	}
+	//#endregion
+	//#region waterfront/sticky/pickup-card.mjs
+	/** How to stop in the circle, by device ('keys' | 'pad' | 'touch' | 'trainer' | 'auto'). */
+	var STOP_WORDS = Object.freeze({
+		keys: "S to stop in the green circle",
+		pad: "LT to stop in the green circle",
+		touch: "Pull the right stick to stop in the green circle",
+		trainer: "Stop pedalling in the green circle",
+		auto: "The car stops for you at the green circle"
+	});
+	/** Meters as a player reads them: "350 m" under a kilometre, "1.4 km" from there. */
+	function way(m) {
+		const tens = Math.max(10, Math.round(Math.max(0, m) / 10) * 10);
+		return tens < 1e3 ? tens + " m" : (tens / 1e3).toFixed(1) + " km";
+	}
+	/**
+	* The card, or null when no calm ride is on. `fare`: { phase ('pickup' | 'drop'), calm, pickup: { label }, drop: { label } }.
+	* `left`: meters to the stop ahead. `device`: as STOP_WORDS. Returns { kicker, title, line, how }: `how` names the control only
+	* near the stop and for the pickup; at the drop it says the same once the car is close.
+	*/
+	function pickupCard({ fare = null, left = null, device = "keys" } = {}) {
+		if (!fare?.calm || fare.phase !== "pickup" && fare.phase !== "drop") return null;
+		const how = STOP_WORDS[device] ?? STOP_WORDS.keys;
+		const far = left === null ? "" : way(left);
+		if (fare.phase === "pickup") return {
+			kicker: "Your passenger",
+			title: "Passenger at " + fare.pickup.label,
+			line: [far, "to " + placeOf(fare.drop.label)].filter(Boolean).join(" · "),
+			how
+		};
+		return {
+			kicker: "Taking them to",
+			title: placeOf(fare.drop.label),
+			line: far,
+			how: left !== null && left < 150 ? how.replace("green", "gold") : ""
+		};
+	}
+	/** "Fort Point · Golden Gate Bridge" -> "Fort Point · the Presidio": where it is, in the words the owner uses. */
+	var placeOf = (label) => (label ?? "").split(" · ")[0] + " · the Presidio";
+	/**
+	* After the opening race (sticky/index.js showFinish): which passenger is booked at once, and whether the list has the calm ride's row.
+	* `ferry`: the race began at the Ferry Building (its line is on Marina Blvd, where the way to Crissy Field starts). `loopFare`: ?loopFare=1,
+	* the old loop's rider on Marina Blvd. `rider`: a trainer rider (the calm ride is the cooldown after the effort, issue 911).
+	* Returns { book: 'marina' | 'crissy' | null, row: boolean }.
+	*/
+	function afterOpening({ ferry = false, loopFare = false, rider = false } = {}) {
+		if (!ferry) return {
+			book: null,
+			row: false
+		};
+		if (loopFare) return {
+			book: "marina",
+			row: false
+		};
+		return rider ? {
+			book: "crissy",
+			row: false
+		} : {
+			book: null,
+			row: true
+		};
 	}
 	//#endregion
 	//#region waterfront/hail-dwell.mjs
@@ -155194,6 +155317,8 @@ var FogCityDriveCore = (function(exports) {
 		parkArrowDrop: "Fort Point",
 		dropArrow: "Drop-off",
 		pickupArrow: "Pick-up",
+		calmPickup: (label) => "Pick up at " + label,
+		calmArrow: (label) => "Passenger at " + label,
 		urgentS: 12,
 		noRiderMs: 3e3
 	});
@@ -155205,6 +155330,29 @@ var FogCityDriveCore = (function(exports) {
 		formatDistance,
 		greenNote
 	});
+	/**
+	* The headset's own words for stopping, in STOP_WORDS' form (sticky/pickup-card.mjs names a keyboard, a controller, a phone's
+	* thumbs, a trainer and the hands-off ride): its look and pinch, whose Brake stops the cab.
+	*/
+	var HEADSET_STOP = "Pinch Brake to stop in the green circle";
+	/**
+	* sticky/index.js calmCardFrame's card (pickup-card.mjs pickupCard): { kicker, title, line, how } while a calm ride is on, else
+	* null, and `pickup`, the leg: on the way to the rider the game hides the trip meter (`body.calm-pickup #trip-meter`). `hands`:
+	* 'pad', 'gaze' (the headset's look and pinch, HEADSET_STOP) or 'keys'.
+	*/
+	function calmCard(fare, left, hands = "keys") {
+		const card = pickupCard({
+			fare,
+			left,
+			device: hands === "gaze" ? "keys" : hands
+		});
+		if (!card) return null;
+		if (card.how && hands === "gaze") card.how = card.how.replace(STOP_WORDS.keys.split(" in the ")[0], HEADSET_STOP.split(" in the ")[0]);
+		return {
+			...card,
+			pickup: fare.phase === "pickup"
+		};
+	}
 	/**
 	* The fare's stop as waterfront/markers.js draws it, a page file (a drift guard holds each number
 	* to its line): a bright band on the road round the stop over a pool of light, a low curtain of
@@ -155749,10 +155897,11 @@ var FogCityDriveCore = (function(exports) {
 				const pickup = fare.phase === "pickup";
 				const boarding = pickup && ["approaching", "boarding"].includes(riderState);
 				const close = distance < (fare.manual ? 8 : 5);
-				note = pickup ? boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : "" : FARE_WORDS.dropIn(Math.ceil(fare.left));
-				dir = boarding ? FARE_WORDS.boardingDir : close ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + " · " + formatDistance(distance);
+				note = pickup ? boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.calm ? FARE_WORDS.calmPickup(fare.pickup.label) : fare.parkRide ? FARE_WORDS.marinaPickup : "" : FARE_WORDS.dropIn(Math.ceil(fare.left));
+				if (fare.calm) note = boarding ? FARE_WORDS.boardingDir : "";
+				dir = boarding ? FARE_WORDS.boardingDir : close && !fare.calm ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + " · " + formatDistance(distance);
 				arrow = close ? "●" : mapArrow(turn);
-				if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop + " · " + Math.ceil(fare.left) + " s" : "";
+				if (!pickup && fare.tripId && !fare.calm) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop + " · " + Math.ceil(fare.left) + " s" : "";
 			} else if (lastReceipt) note = receiptLine(lastReceipt, now * DT$1);
 			else if (fare?.depleted) note = FARE_WORDS.ranOut;
 			else if (riderState === "exiting" || riderState === "alighting") note = FARE_WORDS.gettingOut;
@@ -155790,7 +155939,8 @@ var FogCityDriveCore = (function(exports) {
 				},
 				button: lettingRiderOut() ? FARE_WORDS.exiting : letOut ? fare.phase === "drop" ? FARE_WORDS.letOut : FARE_WORDS.cancelPickup : stop ? FARE_WORDS.cancel : !tour ? riderNear(nearbyHail) ? FARE_WORDS.pickUpRider : FARE_WORDS.find : null,
 				prompt: holdCab() || door.fraction > 0 ? FARE_WORDS.wait : null,
-				goal: stop ? goalArrow(stop, car, tour) : null
+				goal: stop ? goalArrow(stop, car, tour) : null,
+				card: stop && !tour ? calmCard(fare, Math.hypot(stop.x - car.x, stop.z - car.z), host.hands?.() ?? "keys") : null
 			};
 		}
 		/**
@@ -155803,7 +155953,7 @@ var FogCityDriveCore = (function(exports) {
 			if (tour || !(fare.phase === "drop" || fare.parkRide)) return null;
 			const { bearing, metres: d } = goalDirection(stop, car);
 			return {
-				words: (fare.parkRide ? fare.phase === "drop" ? fare.drop?.label ?? FARE_WORDS.parkArrowDrop : FARE_WORDS.parkArrowPickup : fare.phase === "drop" ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow) + " · " + distanceText(d),
+				words: (fare.parkRide ? fare.phase === "drop" ? fare.drop?.label ?? FARE_WORDS.parkArrowDrop : fare.calm ? FARE_WORDS.calmArrow(fare.pickup.label) : FARE_WORDS.parkArrowPickup : fare.phase === "drop" ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow) + " · " + distanceText(d),
 				bearing,
 				metres: d,
 				hidden: d < 8
@@ -172224,7 +172374,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 87;
+	var CORE_VERSION = 88;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173397,6 +173547,23 @@ var FogCityDriveCore = (function(exports) {
 		const peopleNear = (p) => {
 			const near = streetWalkers ? streetWalkers.nearby(p) : [];
 			traffic?.nearby(p);
+			const by = (w) => Math.abs(w.x - p.x) < 14 && Math.abs(w.z - p.z) < 14;
+			const passenger = crowd?.passenger?.visible ? [crowd.passenger] : null;
+			const members = parkLife ? parkLife.standing().filter((w) => Math.hypot(w.x - p.x, w.z - p.z) <= 20) : null;
+			for (const some of [
+				crowd ? crowd.people : null,
+				guests(),
+				crowd ? crowd.others : null,
+				passenger,
+				members
+			]) if (some) {
+				for (const w of some) if (by(w)) near.push(w.person ? w : {
+					x: w.x,
+					z: w.z,
+					r: .35,
+					person: true
+				});
+			}
 			return near;
 		};
 		const guide = traffic && streets.intersections ? {
@@ -174913,6 +175080,7 @@ var FogCityDriveCore = (function(exports) {
 		const bodyFilter = createBodyFilter();
 		const trails = harness || options.tyreMarks === false ? null : createSliceTrails((x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), kerbContact);
 		let padDriving = false, nextPulse = 0;
+		let handsOn = "keys";
 		const deviceKept = {};
 		const hintStore = {
 			getItem: (k) => deviceKept[k] ?? null,
@@ -175014,10 +175182,12 @@ var FogCityDriveCore = (function(exports) {
 		};
 		let openingId = null, raceEndOf = null, courseRan = null;
 		const followOn = (current, next = null) => {
-			const id = followOnId({
-				next,
+			const id = nextAfter({
 				current,
-				ladder: ladderOf(menuCourses)
+				listed: menuCourses,
+				long: false,
+				fieldNext: next,
+				ladderOf
 			});
 			const c = id && menuCourses.find((it) => it.id === id);
 			return c ? {
@@ -175053,6 +175223,7 @@ var FogCityDriveCore = (function(exports) {
 			},
 			challenges: playground ? (x, z, n) => playground.nearest(x, z, n) : null,
 			startChallenge: (id) => Boolean(playground?.startFromMap(id)),
+			startParkRide: (how) => startParkRide(how),
 			meter: walletMeter,
 			storage: hintStore,
 			courses: raceRows,
@@ -175444,7 +175615,8 @@ var FogCityDriveCore = (function(exports) {
 				stopShift: () => run?.stopShift(),
 				streets: (at, look) => streetMap?.streets(at, look) ?? null,
 				place: (at) => streetMap?.placeAt(at) ?? null,
-				signalWait: () => guide?.signalWait ?? null
+				signalWait: () => guide?.signalWait ?? null,
+				hands: () => handsOn
 			};
 		}
 		/**
@@ -175601,7 +175773,13 @@ var FogCityDriveCore = (function(exports) {
 				getaway?.raceLeft();
 				return;
 			}
-			const booked = loopFare && startParkRide();
+			const plan = afterOpening({
+				ferry: true,
+				loopFare,
+				rider: false
+			});
+			const booked = Boolean(plan.book) && startParkRide({ at: plan.book });
+			const calm = booked && plan.book === "crissy";
 			const r = finishSeen ?? {
 				place: 1,
 				of: 1,
@@ -175617,7 +175795,7 @@ var FogCityDriveCore = (function(exports) {
 				booked,
 				title: r.reward ? PARK_NOTE.title : placeText,
 				line: r.reward ? placeText + " · " + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ""),
-				instruction: booked ? PARK_NOTE.booked : "",
+				instruction: calm ? "" : booked ? PARK_NOTE.booked : "",
 				seconds: PARK_NOTE.seconds,
 				name: PARK_NOTE.course
 			});
@@ -175626,22 +175804,27 @@ var FogCityDriveCore = (function(exports) {
 				of: r.of,
 				seconds: r.seconds,
 				cents: (r.reward ?? 0) + (r.purse ?? 0)
-			}, { booked });
+			}, {
+				booked,
+				crissyRow: plan.row
+			});
 		}
 		/**
 		* main.js startParkRide (the ride reserved at the start, or one made now from where the cab is),
 		* booked by hand on a fare session that keeps the race's wallet.
 		*/
-		function startParkRide() {
+		function startParkRide({ at = "marina" } = {}) {
+			const reserved = at === "marina" ? parkTrip : null;
+			parkTrip = null;
 			if (!parkWay || !guide || !slice.race || !leftRace) return false;
 			const wallet = leftRace.wallet(), store = leftRace.kept();
-			const trip = parkTrip ?? makeMarinaFare({
+			const trip = reserved ?? makeMarinaFare({
 				dispatch: parkDispatch(),
 				car,
 				sequence: wallet.rides + 1,
-				canLoad: canPlanLoad
+				canLoad: canPlanLoad,
+				at
 			});
-			parkTrip = null;
 			if (!trip) return false;
 			shift = createFareSession(fareHost(), {
 				kept: store,
@@ -176361,6 +176544,7 @@ var FogCityDriveCore = (function(exports) {
 		* standstill), handbrake the drift button, kickdown the boost button.
 		*/
 		function stepDigital(keys = {}) {
+			handsOn = "gaze";
 			if (waterTick()) return frame();
 			if (Object.values(keys).some(Boolean)) padDriving = false;
 			if (race?.keyMap()) return advance(race.keys({
@@ -176402,6 +176586,7 @@ var FogCityDriveCore = (function(exports) {
 		* itself. In a race the race key map (race/input.mjs) reads the same pad, lb (buttons[4]) a boost too.
 		*/
 		function stepPad(pad = {}) {
+			handsOn = "pad";
 			if (waterTick()) return frame();
 			const axis = finite(pad.stickX);
 			const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone) / (1 - MANUAL.stickDeadZone) : 0;
@@ -177249,7 +177434,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 87,
+				coreVersion: 88,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,

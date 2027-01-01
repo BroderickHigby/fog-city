@@ -128,6 +128,21 @@ public struct FareText: Decodable, Equatable {
         public var hidden: Bool
     }
     public var goal: GoalArrow?
+    /// The calm ride's card (sticky/pickup-card.mjs pickupCard, issue 911), from the opening race's
+    /// line to Fort Point: who waits and where ("Your passenger", "Passenger at Crissy Field"), how
+    /// far and where they go ("420 m · to Fort Point · the Presidio"), and the stop control in the
+    /// words of the hands on the wheel ("LT to stop in the green circle", "Pinch Brake to stop in
+    /// the green circle"; the gold circle near the drop). `pickup`: the leg, on the way to the rider
+    /// (the game hides the trip meter then). nil on any other fare and while the assisted driver has
+    /// the wheel.
+    public struct PickupCard: Decodable, Equatable {
+        public var kicker: String
+        public var title: String
+        public var line: String
+        public var how: String
+        public var pickup: Bool
+    }
+    public var card: PickupCard?
 
     /// The button does something: it asks for a ride or gives the one in hand up ("Passenger
     /// exiting" only says why it does nothing).
@@ -273,6 +288,12 @@ public struct FareHUD: Equatable {
     public var prompt: String?
     /// The arrow to the goal, its words and bearing (FareText.goal).
     public var goal: FareText.GoalArrow?
+    /// The calm ride's card (FareText.card). While it shows the arrow keeps its turn and drops its
+    /// words (the card says where: `body.calm-ride #sticky-arrow span{display:none}`), and on the way
+    /// to the rider the trip meter is not shown (`body.calm-pickup #trip-meter{display:none}`).
+    public var card: FareText.PickupCard?
+    /// The trip meter as shown: none on the way to the calm ride's rider.
+    public var shownMeter: FareText.Meter? { card?.pickup == true ? nil : meter }
     /// The button gives the ride in hand up (the others ask for one).
     public var cancels: Bool { button == FareText.cancel || button == FareText.letOut || button == FareText.cancelPickup }
 
@@ -281,6 +302,7 @@ public struct FareHUD: Equatable {
         note = text.note == FareText.ridingAlong ? nil : text.note
         meter = text.meter; shift = text.shift; button = text.button; buttonActs = text.buttonActs; prompt = text.prompt
         goal = text.goal
+        card = text.card
     }
 
     /// How a shift ended, for the end card: the wallet's words and this shift's own rides and money.

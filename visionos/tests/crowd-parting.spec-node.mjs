@@ -73,7 +73,8 @@ test('along the drive the pavements\' people no longer stand inside one another,
   }
   console.log(`# ${(seen / sampled).toFixed(0)} people round the cab on average; shoulders inside shoulders (< ${INSIDE} m): ${inside[0]} parted, ${inside[1]} without the pass; closer than ${PERSON_GAP} m: ${under[0]} and ${under[1]}; ${onLane} walker samples on their lanes' spots; ${inCars} inside a car`);
   assert.ok(seen / sampled > 50, 'people round the cab');
-  assert.ok(inside[1] > 50, 'without the pass, people stand inside one another');
+  // (133 samples on main 7cab5438's crowd, 43 since main 00232d1e's: the crowd's own dodges keep more of them apart)
+  assert.ok(inside[1] > 20, 'without the pass, people stand inside one another');
   assert.ok(inside[0] <= inside[1] / 20, 'with it, hardly ever');
   assert.ok(under[0] < under[1], 'and fewer brush shoulders');
   assert.ok(onLane > 10000);

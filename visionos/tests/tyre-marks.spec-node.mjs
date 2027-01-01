@@ -19,7 +19,7 @@ import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { withoutPage } from '../tools/game-crowd.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
-import { DRIVE } from './representative-drive.mjs';
+import { DRIVE, SOIL_DRIVE, opening } from './representative-drive.mjs';
 
 const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const DT = 1 / 60;
@@ -162,6 +162,9 @@ async function drive(script, { traffic = false } = {}) {
 /** The representative drive, run once for the marks' test and the soil's. */
 let representative = null;
 const representativeRun = () => (representative ??= drive(DRIVE));
+/** The soil's: the first 45 s of SOIL_DRIVE, the representative drive's landing on the plaza's lawn. */
+let soilDrive = null;
+const soilRun = () => (soilDrive ??= drive(opening(SOIL_DRIVE, 2700)));
 
 test('the marks the core reports are the game\'s own view\'s, quad for quad, over the representative drive', async () => {
   const run = await representativeRun();
@@ -175,8 +178,8 @@ test('the marks the core reports are the game\'s own view\'s, quad for quad, ove
   assert.ok(run.pulses.every((p) => p.duration >= 42 && p.strongMagnitude <= 0.85 && p.weakMagnitude <= 0.9));
 });
 
-test('the soil the core reports is the game\'s own view\'s, bit for bit, over the representative drive, from its own shapes and palette', async () => {
-  const run = await representativeRun();
+test('the soil the core reports is the game\'s own view\'s, bit for bit, over the soil\'s drive onto the plaza\'s lawn, from its own shapes and palette', async () => {
+  const run = await soilRun();
   const { soil } = run, info = run.core.tyreSoilInfo();
   process.stdout.write(`tyre soil: ${soil.readings} readings, up to ${soil.most} bits drawn (most of each kind: ${SOIL_KINDS.map((k, i) => `${k} ${soil.kinds[i]}`).join(', ')}), ${soil.fading} fading bits read, colours within ${soil.farthest.toExponential(1)}; ${info.rows.length} palette rows\n`);
   assert.ok(soil.most > 100, 'the drive across the grass throws a spray of soil');
@@ -271,7 +274,7 @@ test('the bundle lays the same marks and pulses as the module', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(bundled.tyreMarksInfo())), module.tyreMarksInfo());
   assert.deepEqual(JSON.parse(JSON.stringify(bundled.tyreSoilInfo())), JSON.parse(JSON.stringify(module.tyreSoilInfo())));
   let tick = 0, laid = 0, pulses = 0, thrown = 0;
-  for (const [seconds, method, input] of DRIVE) {
+  for (const [seconds, method, input] of SOIL_DRIVE) {
     for (let i = 0; i < Math.round(seconds * 60) && tick < 2700; i++, tick++) {
       const a = bundled[method](input), b = module[method](input);
       assert.equal(a.marks, b.marks, `tick ${tick}`);

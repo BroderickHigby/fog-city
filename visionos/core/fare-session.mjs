@@ -33,6 +33,7 @@ import { riderNear } from '../../waterfront/sticky/next-tip.mjs';
 import { createPassengerDoor } from '../../waterfront/passenger-door.mjs';
 import { localHail, streetHail, clearHail } from '../../waterfront/promenade/crowd.mjs';
 import { goalDirection, mapArrow } from '../../waterfront/goal-arrow.mjs';
+import { pickupCard, STOP_WORDS } from '../../waterfront/sticky/pickup-card.mjs';
 import { MathUtils } from 'three';
 
 /** A fare's phase as the frame's `farePhase` (journey.mjs: fare.phase). */
@@ -79,6 +80,9 @@ export const FARE_WORDS = Object.freeze({
   marinaPickup: 'Pick up on Marina Boulevard', parkDrop: 'Drop off at Fort Point',
   // (sticky/index.js hud: the arrow's label on the park ride, its drop's label else this)
   parkArrowPickup: 'Marina Blvd pickup', parkArrowDrop: 'Fort Point', dropArrow: 'Drop-off', pickupArrow: 'Pick-up',
+  // (the calm ride from Crissy Field, issue 911: instruments.js `'Pick up at ' + fare.pickup.label`, sticky/index.js hud
+  // `'Passenger at ' + g.fare.pickup.label`)
+  calmPickup: (label) => 'Pick up at ' + label, calmArrow: (label) => 'Passenger at ' + label,
   urgentS: 12, noRiderMs: 3000,
 });
 /** (instruments.js formatDistance: feet, then miles, units.mjs; never broken between the number and its unit) */
@@ -86,6 +90,22 @@ const formatDistance = (m) => distanceText(m).replace(' ', '\u00a0');
 /** (instruments.js greenNote: "Green in 5 s", behind the note of the drive when there is one) */
 const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
 export const fareWords = Object.freeze({ formatDistance, greenNote });
+/**
+ * The headset's own words for stopping, in STOP_WORDS' form (sticky/pickup-card.mjs names a keyboard, a controller, a phone's
+ * thumbs, a trainer and the hands-off ride): its look and pinch, whose Brake stops the cab.
+ */
+export const HEADSET_STOP = 'Pinch Brake to stop in the green circle';
+/**
+ * sticky/index.js calmCardFrame's card (pickup-card.mjs pickupCard): { kicker, title, line, how } while a calm ride is on, else
+ * null, and `pickup`, the leg: on the way to the rider the game hides the trip meter (`body.calm-pickup #trip-meter`). `hands`:
+ * 'pad', 'gaze' (the headset's look and pinch, HEADSET_STOP) or 'keys'.
+ */
+export function calmCard(fare, left, hands = 'keys') {
+  const card = pickupCard({ fare, left, device: hands === 'gaze' ? 'keys' : hands });
+  if (!card) return null;
+  if (card.how && hands === 'gaze') card.how = card.how.replace(STOP_WORDS.keys.split(' in the ')[0], HEADSET_STOP.split(' in the ')[0]);
+  return { ...card, pickup: fare.phase === 'pickup' };
+}
 
 /**
  * The fare's stop as waterfront/markers.js draws it, a page file (a drift guard holds each number
@@ -481,10 +501,12 @@ export function createFareSession(host, options = {}) {
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching', 'boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
-      note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : '') : FARE_WORDS.dropIn(Math.ceil(fare.left));
-      dir = boarding ? FARE_WORDS.boardingDir : close ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + ' · ' + formatDistance(distance);
+      note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.calm ? FARE_WORDS.calmPickup(fare.pickup.label) : fare.parkRide ? FARE_WORDS.marinaPickup : '') : FARE_WORDS.dropIn(Math.ceil(fare.left));
+      // (the calm ride's card says how to stop: one instruction at a time)
+      if (fare.calm) note = boarding ? FARE_WORDS.boardingDir : '';
+      dir = boarding ? FARE_WORDS.boardingDir : close && !fare.calm ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + ' · ' + formatDistance(distance);
       arrow = close ? '●' : mapArrow(turn);
-      if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
+      if (!pickup && fare.tripId && !fare.calm) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
     } else if (lastReceipt) note = receiptLine(lastReceipt, now * DT);
     else if (fare?.depleted) note = FARE_WORDS.ranOut;
     else if (riderState === 'exiting' || riderState === 'alighting') note = FARE_WORDS.gettingOut;
@@ -521,6 +543,8 @@ export function createFareSession(host, options = {}) {
       prompt: holdCab() || door.fraction > 0 ? FARE_WORDS.wait : null,
       // (sticky/index.js hud: the goal arrow over the road, its stop's name and how far)
       goal: stop ? goalArrow(stop, car, tour) : null,
+      // (sticky/index.js calmCardFrame: the calm ride's card, for the player at the wheel)
+      card: stop && !tour ? calmCard(fare, Math.hypot(stop.x - car.x, stop.z - car.z), host.hands?.() ?? 'keys') : null,
     };
   }
 
@@ -533,7 +557,7 @@ export function createFareSession(host, options = {}) {
   function goalArrow(stop, car, tour) {
     if (tour || !(fare.phase === 'drop' || fare.parkRide)) return null;
     const { bearing, metres: d } = goalDirection(stop, car);
-    const label = fare.parkRide ? (fare.phase === 'drop' ? (fare.drop?.label ?? FARE_WORDS.parkArrowDrop) : FARE_WORDS.parkArrowPickup) : (fare.phase === 'drop' ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow);
+    const label = fare.parkRide ? (fare.phase === 'drop' ? (fare.drop?.label ?? FARE_WORDS.parkArrowDrop) : fare.calm ? FARE_WORDS.calmArrow(fare.pickup.label) : FARE_WORDS.parkArrowPickup) : (fare.phase === 'drop' ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow);
     return { words: label + ' · ' + distanceText(d), bearing, metres: d, hidden: d < 8 };
   }
 
