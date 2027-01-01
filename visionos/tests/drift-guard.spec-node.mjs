@@ -8984,7 +8984,7 @@ test('a walker the cab nudged aside at a crosswalk is still one only the other t
   assert.ok(core.includes('const keepPeopleApart = options.apart !== false;'));
 });
 
-// park-life/near-bodies.js makeBody, rotate, aim, rotQ and pose as tools/near-pose.mjs nearFigure and the kit's FigurePose
+// park-life/near-bodies.js makeBody, rotate, aim, rotQ and pose as tools/near-pose.mjs nearFigure and the kit's CrowdBodyPose
 // copied them (squashed, SHA-256, first 16 digits)
 const FIGURE_POSE_HASH = '86e9da80e91eaa1b';
 
@@ -9027,7 +9027,7 @@ test('the nearest fans still wear the crowd\'s skinned bodies, chosen, dealt, po
   const pieces = ['  function makeBody(url, print, phones) {', '  function rotate(bone, dq) {', '  function aim(bone, child, dir) {', '  function pose(b, e, j) {']
     .map((start) => squash(body(bodies, start, '\n  }\n') + '\n  }')).join('\n') + squash(body(bodies, '  const rotQ = (R, out) =>', '\n'));
   assert.equal(createHash('sha256').update(pieces).digest('hex').slice(0, 16), FIGURE_POSE_HASH,
-    'near-bodies.js makeBody, rotate, aim, rotQ or pose changed: bring nearFigure (near-pose.mjs) and FigurePose.swift to it, run figure-bodies.spec and export-reference.mjs, then set FIGURE_POSE_HASH');
+    'near-bodies.js makeBody, rotate, aim, rotQ or pose changed: bring nearFigure (near-pose.mjs) and CrowdBodyPose.swift to it, run figure-bodies.spec and export-reference.mjs, then set FIGURE_POSE_HASH');
   // -- the core: the same deal, role, choice and switches
   inOrder(core, [
     "export const fanRole = (f) => (['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor');",
@@ -9058,7 +9058,7 @@ test('the nearest fans still wear the crowd\'s skinned bodies, chosen, dealt, po
     'return low.isFinite && low < clearance ? min(most, clearance - low) : 0',
   ];
   inOrder(mirror, steps('js'), 'near-pose.mjs nearFigure');
-  inOrder(kit('FigurePose.swift'), steps('swift'), 'FigurePose.swift');
+  inOrder(kit('CrowdBodyPose.swift'), steps('swift'), 'CrowdBodyPose.swift');
   inOrder(kit('NearBodies.swift'), ['guard !skinned.print, heights.indices.contains(skinned.body), let height = heights[skinned.body] else { return nil }'], 'NearBodies.swift');
   // -- the app: the fans in bodies drawn with the near people, their figures not drawn, their cards lifted
   inOrder(read('visionos/FogCityVision/Sources/RaceFans.swift'), ['for fan in fans where fan.fan >= 0 && fan.fan < looks.count && lifts[fan.fan] == nil { seen.insert(fan.fan) }',

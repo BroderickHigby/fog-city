@@ -2482,7 +2482,7 @@ export const REFERENCE_FAN_BODIES = Object.freeze({ rivals: 3, seed: 7, ticks: 6
  * their bones (FIGURE_BONES; null for one the body has not) with the lift draw() returned, in the
  * plain body (a print's fitted clothes are not the headset's). Then `others` of them posed otherwise
  * (toes pointed, down, not upright, the jaw open), their skinned rows saying so. The JavaScript pose
- * (tools/near-pose.mjs nearFigure) is held to the game's here too, for the app's FigurePose follows it
+ * (tools/near-pose.mjs nearFigure) is held to the game's here too, for the app's CrowdBodyPose follows it
  * line for line.
  */
 export async function exportFanBodiesReference() {

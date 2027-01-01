@@ -12,7 +12,7 @@ import simd
 /// ground: the lower foot at the lower solved ankle and the shoes lifted as HumanFeet lifts them
 /// (update(false), no floor). tools/near-pose.mjs nearFigure line for line; the drift guard holds
 /// the game's lines and FigureBodiesTests holds this to the game's own module through a fixture.
-public enum FigurePose {
+public enum CrowdBodyPose {
     /// near-bodies.js `BONES` (less `Bip01_`).
     public static let boneNames = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head", "MJaw"]
         + ["L", "R"].flatMap { s in ["Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Calf", "Foot", "Toe0"].map { "\(s)_\($0)" } }

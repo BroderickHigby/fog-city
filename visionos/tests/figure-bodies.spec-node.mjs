@@ -4,7 +4,7 @@
 //  - through a race, every tick the core gives bodies to the fans the game's own near.choose gives
 //    them among the same fans (the nearest within 32 m, 14 at most), with solvePose's mouth and the
 //    pose's switches;
-//  - each fan, posed in their body by tools/near-pose.mjs nearFigure (what the kit's FigurePose
+//  - each fan, posed in their body by tools/near-pose.mjs nearFigure (what the kit's CrowdBodyPose
 //    copies line for line), has every bone where the game's own pose() puts it, with the lift
 //    draw() returns, through a race and in poses no fan takes (toes pointed, down, not upright);
 //  - the scene's heights are the ones near-bodies.js measures;
