@@ -185,9 +185,15 @@ public struct FanSkinned: Equatable {
 
     /// The skinned fans of a packed list (DriveCore.fanBodies; an unfinished last row is left out).
     public static func bodies(packed v: [Double]) -> [FanSkinned] {
-        stride(from: 0, to: v.count - width + 1, by: width).map { at in
-            FanSkinned(fan: Int(v[at]), body: Int(v[at + 1]), mouth: v[at + 2], flags: Int(v[at + 3]))
+        // (spelled out: CI's compiler gave up type-checking the stride-and-map of this)
+        var out: [FanSkinned] = []
+        var at = 0
+        while at + width <= v.count {
+            let fan: Int = Int(v[at]), body: Int = Int(v[at + 1]), flags: Int = Int(v[at + 3])
+            out.append(FanSkinned(fan: fan, body: body, mouth: v[at + 2], flags: flags))
+            at += width
         }
+        return out
     }
 }
 
