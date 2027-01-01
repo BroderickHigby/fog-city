@@ -33,11 +33,11 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region src/sim/dmath.ts
 	var PI = 3.141592653589793;
-	var TAU$2 = 6.283185307179586;
+	var TAU$3 = 6.283185307179586;
 	var HALF_PI$1 = 1.5707963267948966;
 	/** Wrap an angle to [-PI, PI). */
 	function wrapAngle$1(a) {
-		return a - TAU$2 * Math.floor((a + PI) / TAU$2);
+		return a - TAU$3 * Math.floor((a + PI) / TAU$3);
 	}
 	/** sin(x), |error| < 1e-8 over all finite x. */
 	function dsin(x) {
@@ -81,7 +81,7 @@ var FogCityDriveCore = (function(exports) {
 		if (y < 0) return -1.5707963267948966;
 		return 0;
 	}
-	function clamp$30(v, lo, hi) {
+	function clamp$32(v, lo, hi) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
@@ -140,7 +140,7 @@ var FogCityDriveCore = (function(exports) {
 		from: 9,
 		gone: 22
 	});
-	var rearPivot = (v) => REAR_AXLE.behind * clamp$30((REAR_AXLE.gone - Math.abs(v)) / (REAR_AXLE.gone - REAR_AXLE.from), 0, 1);
+	var rearPivot = (v) => REAR_AXLE.behind * clamp$32((REAR_AXLE.gone - Math.abs(v)) / (REAR_AXLE.gone - REAR_AXLE.from), 0, 1);
 	/** One signed pedal step: opposite throttle brakes first; a tiny crawl cannot lock reverse. */
 	function referenceDriveSpeed(speed, throttle, brake, dt, kickdown = false, quickReverse = false, arcadeCab = false) {
 		if (speed * throttle < 0 && Math.abs(speed) < .05) speed = 0;
@@ -164,7 +164,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepReferenceDriving(c, input, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$30(traction, 0, 1), drift = version >= 24;
+		const mu = clamp$32(traction, 0, 1), drift = version >= 24;
 		const arcade = contact?.arcadeCab === true, roadTyres = arcade && contact?.roadTyres === true;
 		const quick = contact?.quick, turnIn = quick?.turnIn ?? 1;
 		const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
@@ -184,7 +184,7 @@ var FogCityDriveCore = (function(exports) {
 			const recovery = arcade && !handbrake ? Math.max(slipDemand, .87 * reverseSteer) : 0;
 			const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
 			if (Math.abs(tireAcceleration) > longitudinalLimit) {
-				tireAcceleration = clamp$30(tireAcceleration, -longitudinalLimit, longitudinalLimit);
+				tireAcceleration = clamp$32(tireAcceleration, -longitudinalLimit, longitudinalLimit);
 				next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H$2;
 			}
 			if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
@@ -230,20 +230,20 @@ var FogCityDriveCore = (function(exports) {
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE$1 * (arcade ? 1.85 * turnIn : 1);
 			const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
 			const yawLimit = (arcade && !handbrake ? Math.min(steeringGrip * (roadTyres ? (1 + ARCADE_CORNER.hold) * turnGrip + .72 * reverseTurn : cornerGain), lateralGrip * (.94 - .4 * slipRatio)) : steeringGrip * (arcade ? 1.38 : 1)) / Math.max(2, Math.abs(next));
-			const targetYaw = clamp$30(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$32(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, REFERENCE_DRIVE.handbrakeKick);
 			}
 			const yawStep = steeringGrip * .65 * turnIn * H$2;
-			yawRate += clamp$30((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 * turnIn : 1), -yawStep, yawStep);
+			yawRate += clamp$32((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 * turnIn : 1), -yawStep, yawStep);
 			heading = wrapAngle$1(heading + yawRate * H$2);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
 			const slip = worldX * nrx + worldZ * nrz;
 			const response = arcade && !handbrake ? TIRE_RESPONSE$1 * 3.2 * turnIn : TIRE_RESPONSE$1;
-			lateral = slip + clamp$30(-slip * response, -lateralGrip * H$2, lateralGrip * H$2);
+			lateral = slip + clamp$32(-slip * response, -lateralGrip * H$2, lateralGrip * H$2);
 			const vx = nfx * speed + nrx * lateral + gravityX * H$2, vz = nfz * speed + nrz * lateral + gravityZ * H$2;
 			speed = vx * nfx + vz * nfz;
 			lateral = vx * nrx + vz * nrz;
@@ -331,7 +331,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepRaceDriving(c, input, traction, gravityX, gravityZ, contact, race) {
 		if (race.drift && c.speed >= RACE_DRIFT.minSpeed) return stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, race.drift);
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$30(traction, 0, 1);
+		const mu = clamp$32(traction, 0, 1);
 		const cap = contact.capacity;
 		const front = cap[0] + cap[1], rear = cap[2] + cap[3], total = front + rear;
 		const staticAxle = REFERENCE_DRIVE.grip / 2;
@@ -370,7 +370,7 @@ var FogCityDriveCore = (function(exports) {
 				if (!reverse && race.steerCut) pull *= 1 - race.steerCut * steering;
 				if (!reverse && race.top !== void 0) {
 					const top = race.top + 2.5 * Math.max(0, race.kick ?? 0);
-					const fade = clamp$30((top - magnitude) / 8, 0, 1), under = Math.min(magnitude, top), hold = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * under * under;
+					const fade = clamp$32((top - magnitude) / 8, 0, 1), under = Math.min(magnitude, top), hold = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * under * under;
 					pull = pull * fade + Math.min(pull, hold * Math.abs(input.throttle)) * (1 - fade);
 				}
 				next = (reverse ? -1 : 1) * Math.min(Math.max(ceiling, rolled), rolled + pull * H$1);
@@ -391,14 +391,14 @@ var FogCityDriveCore = (function(exports) {
 			const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
 			const yawLimit = Math.min(race.maxYaw, available * frontShare / Math.max(2, Math.abs(next)));
-			const targetYaw = clamp$30(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$32(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, HANDBRAKE_KICK);
 			}
 			const yawStep = race.yawAccel * frontShare * H$1;
-			yawRate += clamp$30((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
-			if (!handbrake) yawRate = clamp$30(yawRate, -race.maxYaw, race.maxYaw);
+			yawRate += clamp$32((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
+			if (!handbrake) yawRate = clamp$32(yawRate, -race.maxYaw, race.maxYaw);
 			heading = wrapAngle$1(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
@@ -408,7 +408,7 @@ var FogCityDriveCore = (function(exports) {
 			const scrub = pedal > 0 && !handbrake ? latLimit * .6 * Math.min(1, Math.abs(slip) / Math.max(1, magnitude)) * Math.min(1, pedal) : 0;
 			const hold = Math.max(available, scrub) * RACE_LATERAL_MARGIN * (.55 + .45 * grip) * tail;
 			const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
-			lateral = slip + clamp$30(-slip * TIRE_RESPONSE * race.tire * (1 + 1.5 * turnsIn), -pathCap * H$1, pathCap * H$1);
+			lateral = slip + clamp$32(-slip * TIRE_RESPONSE * race.tire * (1 + 1.5 * turnsIn), -pathCap * H$1, pathCap * H$1);
 			const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
 			const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
 			const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
@@ -471,13 +471,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, drift) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$30(traction, 0, 1);
+		const mu = clamp$32(traction, 0, 1);
 		const cap = contact.capacity;
 		const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
 		const brakeLimit = race.brake * load;
 		const driveLimit = (race.drive ?? race.brake) * load;
 		const side = drift.side < 0 ? -1 : 1;
-		const throttle = clamp$30(input.throttle, 0, 1);
+		const throttle = clamp$32(input.throttle, 0, 1);
 		const bite = Math.min(1, load / .5);
 		for (let i = 0; i < 2; i++) {
 			const v0 = Math.sqrt(speed * speed + lateral * lateral);
@@ -487,19 +487,19 @@ var FogCityDriveCore = (function(exports) {
 			const age = drift.age + (i + 1) * H$1;
 			let along = throttle * RACE_DRIFT.holdAccel + (1 - throttle) * RACE_DRIFT.coastAccel;
 			if (!drift.exit) along -= RACE_DRIFT.deepScrub * Math.max(0, beta - RACE_DRIFT.centred);
-			if (input.brake > 0) along -= clamp$30(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
+			if (input.brake > 0) along -= clamp$32(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
 			along += gravityX * cx + gravityZ * cz;
 			let v = Math.max(0, v0 + along * H$1);
 			if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
 			v = Math.min(race.maxSpeed, v);
 			const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
-			const aLat = Math.min((race.turnCap ?? 22) * .98, latLimit * clamp$30(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+			const aLat = Math.min((race.turnCap ?? 22) * .98, latLimit * clamp$32(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
 			const sideways = gravityX * -cz + gravityZ * cx;
 			const chiRate = (side * aLat + sideways) / Math.max(2, v);
 			const target = drift.exit ? 0 : drift.slip;
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
 			const swing = race.driftIn ?? 1;
-			const rate = clamp$30((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain) * swing, -most * swing, most * swing) * bite;
+			const rate = clamp$32((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain) * swing, -most * swing, most * swing) * bite;
 			const betaNext = beta + rate * H$1;
 			const chiNext = wrapAngle$1(chi + chiRate * H$1);
 			heading = wrapAngle$1(chiNext + side * betaNext);
@@ -514,7 +514,7 @@ var FogCityDriveCore = (function(exports) {
 				dz -= race.driftPivot * (dcos(was) - dcos(heading));
 			}
 			const lock = REFERENCE_DRIVE.steerLock;
-			const want = clamp$30(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
+			const want = clamp$32(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
 			steer += (want - steer) * STEER_RESPONSE * race.steer;
 			grip = Math.min(1, grip + 3.2 * H$1);
 		}
@@ -1329,7 +1329,7 @@ var FogCityDriveCore = (function(exports) {
 			tx: 0,
 			tz: -1
 		};
-		const t = clamp$30(s, 0, p.len);
+		const t = clamp$32(s, 0, p.len);
 		let lo = 0;
 		let hi = n - 1;
 		while (hi - lo > 1) {
@@ -1382,7 +1382,7 @@ var FogCityDriveCore = (function(exports) {
 			const ez = p.zs[i + 1] - az;
 			const l2 = ex * ex + ez * ez;
 			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
-			t = clamp$30(t, 0, 1);
+			t = clamp$32(t, 0, 1);
 			const px = ax + ex * t;
 			const pz = az + ez * t;
 			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
@@ -1470,13 +1470,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The part of a path between arc lengths s0 and s1 (kept at least minLen long, centred, when it would vanish). */
 	function subPath(p, s0, s1, minLen = .3) {
-		let a = clamp$30(s0, 0, p.len);
-		let b = clamp$30(s1, 0, p.len);
+		let a = clamp$32(s0, 0, p.len);
+		let b = clamp$32(s1, 0, p.len);
 		if (b - a < minLen) {
-			const mid = clamp$30((a + b) / 2, 0, p.len);
+			const mid = clamp$32((a + b) / 2, 0, p.len);
 			const h = Math.min(minLen, p.len) / 2;
-			a = clamp$30(mid - h, 0, p.len);
-			b = clamp$30(mid + h, 0, p.len);
+			a = clamp$32(mid - h, 0, p.len);
+			b = clamp$32(mid + h, 0, p.len);
 		}
 		const xs = [];
 		const zs = [];
@@ -1708,7 +1708,7 @@ var FogCityDriveCore = (function(exports) {
 			n.bearings = dirs.map(([dx, dz]) => datan2(dx, -dz));
 			if (inc.length >= 3) {
 				n.radius = Math.min(15, halfW + 1.5);
-				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$30(sharp, 1, 1.5) + 1;
+				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$32(sharp, 1, 1.5) + 1;
 			} else if (inc.length === 2) {
 				const [ax, az] = dirs[0];
 				const [bx, bz] = dirs[1];
@@ -3383,7 +3383,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$30(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
+		const jt = clamp$32(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const px = circle.x + nx * circle.r;
@@ -3431,7 +3431,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$30(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
+		const jt = clamp$32(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const kick = spinKick(self.mass, self.k2, g.x - self.x, g.z - self.z, jx, jz);
@@ -3469,7 +3469,7 @@ var FogCityDriveCore = (function(exports) {
 	* gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz, most = CAR.maxSpinKick) {
-		return clamp$30(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -most, most);
+		return clamp$32(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -most, most);
 	}
 	/** The car's collision rectangle. */
 	function carBox(c) {
@@ -3611,7 +3611,7 @@ var FogCityDriveCore = (function(exports) {
 			const drive = thr0 > 0 && speed >= -.1 ? thr0 * Math.min(CAR.accel, CAR.powerPerKg / Math.max(absV, 1)) : 0;
 			const longUse = Math.min(muG, Math.max(pedal * CAR.brakeDecel, drive));
 			const latBudget = Math.sqrt(Math.max(0, muG * muG - longUse * longUse));
-			const transfer = clamp$30(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
+			const transfer = clamp$32(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
 			const frontGrip = latBudget * (1 + transfer);
 			const rearGrip = latBudget * (1 - transfer);
 			let drifting = false;
@@ -3632,7 +3632,7 @@ var FogCityDriveCore = (function(exports) {
 				const want = kin * (1 + CAR.driftYawBoost * slip);
 				const wantAbs = want < 0 ? -want : want;
 				scrub = wantAbs > lim ? CAR.understeerScrub * (wantAbs - lim) / wantAbs : 0;
-				let target = clamp$30(want, -lim, lim);
+				let target = clamp$32(want, -lim, lim);
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT$1);
 			} else yawRate -= yawRate * .5 * DT$1;
@@ -3650,7 +3650,7 @@ var FogCityDriveCore = (function(exports) {
 				let engine = 0;
 				const brake = Math.min(muG, pedal * CAR.brakeDecel) + (drifting ? CAR.handbrakeDecel * input.brake * mu : 0);
 				if (thr > 0 && speed >= -.1) engine += Math.min(drive, muG);
-				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$30((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
+				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$32((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT$1;
@@ -3677,14 +3677,14 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		const rigid = Boolean(tireContact?.race) || Boolean(tireContact?.quick);
-		speed = clamp$30(speed, -15, rigid ? CAR.quickCap : CAR.speedCap);
+		speed = clamp$32(speed, -15, rigid ? CAR.quickCap : CAR.speedCap);
 		let x = c.x;
 		let z = c.z;
 		vx = speed * fx + lateral * rx;
 		vz = speed * fz + lateral * rz;
 		const moveVx = reference ? reference.dx / DT$1 : vx, moveVz = reference ? reference.dz / DT$1 : vz;
 		const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT$1;
-		const n = clamp$30(Math.ceil(travel / (rigid && travel > .6 ? .15 : .3)), 1, 8);
+		const n = clamp$32(Math.ceil(travel / (rigid && travel > .6 ? .15 : .3)), 1, 8);
 		const colY = c.y + ROOF_STEP_M;
 		const topY = c.y + dimensions.bodyHeight;
 		const ref = {
@@ -3881,7 +3881,7 @@ var FogCityDriveCore = (function(exports) {
 						if (race && body.breakSpeed !== void 0) {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += clamp$30(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+							yawRate += clamp$32(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
 						} else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
 							const k = Math.min(1, RACE_CONTACT.rearPass * -vn * body.mass / h.contact.j);
 							vx += (h.vx - vx) * k;
@@ -3905,7 +3905,7 @@ var FogCityDriveCore = (function(exports) {
 						} else {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += race ? clamp$30(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+							yawRate += race ? clamp$32(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
 						}
 						contacts.push(box ? {
 							...h.contact,
@@ -3926,7 +3926,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				if (!res.person) scrape += -vn;
 				const glancing = race && !res.person && sinIn < RACE_CONTACT.glancingSin;
-				const soft = slip > 0 && !res.person && sinIn > RACE_CONTACT.steepSin && -vn > .8 ? clamp$30(.35 - (-vn - 3) * .05, 0, .35) : 0;
+				const soft = slip > 0 && !res.person && sinIn > RACE_CONTACT.steepSin && -vn > .8 ? clamp$32(.35 - (-vn - 3) * .05, 0, .35) : 0;
 				const e = glancing ? 0 : -vn > CAR.restitutionMin ? CAR.restitution : soft;
 				const tx = vx - vn * res.nx;
 				const tz = vz - vn * res.nz;
@@ -3946,7 +3946,7 @@ var FogCityDriveCore = (function(exports) {
 				const turnBy = beside ? delta * SLIP.align : race && light ? delta * Math.min(1, DT$1 / RACE_CONTACT.alignSeconds) : delta;
 				const most = beside ? SLIP.turn : CAR.wallAlign * DT$1;
 				if (beside && yawRate * delta < 0) yawRate = 0;
-				const aligned = wrapAngle$1(heading + clamp$30(turnBy, -most, most));
+				const aligned = wrapAngle$1(heading + clamp$32(turnBy, -most, most));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -6068,7 +6068,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/journey.mjs
-	var clamp$29 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$31 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$5 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
@@ -6226,7 +6226,7 @@ var FogCityDriveCore = (function(exports) {
 	var CURB_BRAKE = 2.1;
 	function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
 		const s = projection.s, velocity = Math.max(0, car.speed);
-		const look = clamp$29(4 + velocity * .62, 4, 16);
+		const look = clamp$31(4 + velocity * .62, 4, 16);
 		let speedLimit = cruiseSpeed;
 		for (const distance of [
 			4,
@@ -6238,7 +6238,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const turn = Math.abs(angle$5(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2 || turn > .04 && besideParkedRow(route, s + distance, laneOffset)) {
-				const cornerSpeed = clamp$29(7 / Math.sqrt(turn + .12), 3.5, 17.5);
+				const cornerSpeed = clamp$31(7 / Math.sqrt(turn + .12), 3.5, 17.5);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 2 * TOUR_BRAKE * Math.max(0, distance - 11)));
 			}
 		}
@@ -6246,7 +6246,7 @@ var FogCityDriveCore = (function(exports) {
 		const remaining = destination.s - s;
 		const lane = laneOffset ?? route.lane(s);
 		const curb = route.nearest(destination.x, destination.z).d;
-		const near = clamp$29(1 - remaining / 34, 0, 1);
+		const near = clamp$31(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
 		const bend = angle$5(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
@@ -6254,7 +6254,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
 		const error = angle$5(bearing - car.heading);
-		const steer = clamp$29(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
+		const steer = clamp$31(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 75) speedLimit = Math.min(speedLimit, Math.sqrt(2 * (stop?.kind ? TOUR_BRAKE : CURB_BRAKE) * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
@@ -6262,15 +6262,15 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
-				steer: clamp$29(-reverseError * 1.6, -1, 1),
+				steer: clamp$31(-reverseError * 1.6, -1, 1),
 				actions: 0
 			};
 		}
 		if (distance < 1.8 || remaining < -.8) speedLimit = 0;
 		if (Math.abs(error) > .85) speedLimit = Math.min(speedLimit, 4);
 		return {
-			throttle: clamp$29((speedLimit - velocity) * .55, 0, 1),
-			brake: speedLimit === 0 ? 1 : clamp$29((velocity - speedLimit) * .32, 0, 1),
+			throttle: clamp$31((speedLimit - velocity) * .55, 0, 1),
+			brake: speedLimit === 0 ? 1 : clamp$31((velocity - speedLimit) * .32, 0, 1),
 			steer,
 			actions: 0
 		};
@@ -11118,7 +11118,7 @@ var FogCityDriveCore = (function(exports) {
 		again: .6
 	});
 	var G$4 = 9.81;
-	var clamp$28 = (v, m) => Math.max(-m, Math.min(m, v));
+	var clamp$30 = (v, m) => Math.max(-m, Math.min(m, v));
 	/** How this jump comes down: { bank, dip, and the slide it leaves with and lands in: from, slide }, rad. The same lip at the same speed gives the same landing. */
 	function crooked(car, t) {
 		const chance = (n) => {
@@ -11126,13 +11126,13 @@ var FogCityDriveCore = (function(exports) {
 			return v - Math.floor(v);
 		};
 		const long = Math.min(1, t / FLIGHT.full), pick = ([a, b], n) => a + (b - a) * chance(n);
-		const turning = clamp$28((car.yawRate ?? 0) * t * FLIGHT.carry, FLIGHT.carryMost);
+		const turning = clamp$30((car.yawRate ?? 0) * t * FLIGHT.carry, FLIGHT.carryMost);
 		const side = Math.abs(turning) > .02 ? Math.sign(turning) : chance(1) < .5 ? -1 : 1;
 		const slide = Math.atan2(car.lateral, Math.max(1, Math.abs(car.speed))), more = (turning + side * pick(FLIGHT.aside, 3) * long) * Math.min(1, FLIGHT.calm / Math.max(1, Math.abs(car.speed)));
 		return {
 			bank: -side * pick(FLIGHT.bank, 2) * long,
 			from: slide,
-			slide: clamp$28(slide - more, FLIGHT.slide),
+			slide: clamp$30(slide - more, FLIGHT.slide),
 			dip: (chance(4) * 2 - 1) * FLIGHT.dip * long
 		};
 	}
@@ -11196,12 +11196,12 @@ var FogCityDriveCore = (function(exports) {
 		const path = Math.atan2(vy, Math.max(8, Math.abs(car.speed))) * Math.sign(car.speed || 1) * FLIGHT.arc;
 		const wantPitch = (road ? path + (road.pitch + (air.big ? -FLIGHT.flare : FLIGHT.flare) - path) * near : path) + (air.crook?.dip ?? 0) * near, wantRoll = (road ? road.roll * near : 0) + (air.crook?.bank ?? 0);
 		const quick = Math.max(FLIGHT.quick, 3 / Math.max(.1, t));
-		const toward = (now, rate, want) => clamp$28(rate + (quick * quick * (want - now) - 2 * quick * rate) * dt, FLIGHT.most);
+		const toward = (now, rate, want) => clamp$30(rate + (quick * quick * (want - now) - 2 * quick * rate) * dt, FLIGHT.most);
 		const pitchRate = toward(car.pitch, air.pitchRate, wantPitch), rollRate = toward(car.roll, air.rollRate, wantRoll);
 		let pitch = car.pitch + pitchRate * dt, roll = car.roll + rollRate * dt;
 		let deep = sunk(car, ground, pitch, roll);
 		if (deep > FLIGHT.give && air.t > .15) {
-			const here = roadUnder(ground, car.x, car.z, car.heading), slam = (d) => clamp$28(d, FLIGHT.slam * dt);
+			const here = roadUnder(ground, car.x, car.z, car.heading), slam = (d) => clamp$30(d, FLIGHT.slam * dt);
 			pitch += slam(here.pitch - pitch);
 			roll += slam(here.roll - roll);
 			deep = sunk(car, ground, pitch, roll);
@@ -11309,14 +11309,14 @@ var FogCityDriveCore = (function(exports) {
 		q[3]
 	], x, y, z);
 	/** I^-1 applied to a world vector. */
-	function ease$4(s, x, y, z) {
+	function ease$5(s, x, y, z) {
 		const [a, b, c] = back$1(s.q, x, y, z);
 		return turn$6(s.q, a / s.ix, b / s.iy, c / s.iz);
 	}
 	/** How much a unit push along n at r (from the center) moves that point: 1/m + the turning part. */
 	function give(s, rx, ry, rz, nx, ny, nz) {
 		const cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx;
-		const [a, b, c] = ease$4(s, cx, cy, cz);
+		const [a, b, c] = ease$5(s, cx, cy, cz);
 		return 1 / s.kg + a * cx + b * cy + c * cz;
 	}
 	/** An impulse (jx, jy, jz) at r from the center. Changes `s`. A sleeping body needs wake() too. */
@@ -11324,7 +11324,7 @@ var FogCityDriveCore = (function(exports) {
 		s.vx += jx / s.kg;
 		s.vy += jy / s.kg;
 		s.vz += jz / s.kg;
-		const [a, b, c] = ease$4(s, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
+		const [a, b, c] = ease$5(s, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
 		s.wx += a;
 		s.wy += b;
 		s.wz += c;
@@ -11589,7 +11589,7 @@ var FogCityDriveCore = (function(exports) {
 		], roll));
 	}
 	/** The compass bearing of the nose, on the level. */
-	function bearing$1(q) {
+	function bearing$2(q) {
 		const [x, , z] = turn$6(q, 0, 0, -1);
 		return Math.atan2(x, -z);
 	}
@@ -11627,7 +11627,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** I^-1 (per kg) times a world vector. */
-	var ease$3 = (q, v) => {
+	var ease$4 = (q, v) => {
 		const l = turn$6(back(q), ...v);
 		return turn$6(q, l[0] / ROLL$2.k2[0], l[1] / ROLL$2.k2[1], l[2] / ROLL$2.k2[2]);
 	};
@@ -11704,7 +11704,7 @@ var FogCityDriveCore = (function(exports) {
 				on.push({
 					r,
 					mu: rubber ? ROLL$2.tire : ROLL$2.body,
-					give: 1 + dot$3(c, ease$3(q, c)),
+					give: 1 + dot$3(c, ease$4(q, c)),
 					sum: 0,
 					aim: Math.max(vn < -ROLL$2.bounceFrom ? -vn * ROLL$2.bounce : 0, Math.min(1.5, deep * 9))
 				});
@@ -11723,7 +11723,7 @@ var FogCityDriveCore = (function(exports) {
 					v[1] + j[1],
 					v[2] + j[2]
 				];
-				const a = ease$3(q, cross$1(r, j));
+				const a = ease$4(q, cross$1(r, j));
 				w = [
 					w[0] + a[0],
 					w[1] + a[1],
@@ -11744,7 +11744,7 @@ var FogCityDriveCore = (function(exports) {
 					v[2] + u[2] - vn * N[2]
 				], sl = Math.hypot(...s);
 				if (sl < 1e-6) continue;
-				const d = s.map((a) => a / sl), cd = cross$1(c.r, d), j = Math.min(c.mu * jn, sl / (1 + dot$3(cd, ease$3(q, cd))));
+				const d = s.map((a) => a / sl), cd = cross$1(c.r, d), j = Math.min(c.mu * jn, sl / (1 + dot$3(cd, ease$4(q, cd))));
 				push(c.r, d.map((a) => -a * j));
 			}
 			touched ||= on.length > 0;
@@ -11797,7 +11797,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Where its nose points once it stands: its own bearing, turned toward the way it slides when it is quick (it drives on at once). */
 	function noseAfter(q, v, planar) {
-		const own = bearing$1(q);
+		const own = bearing$2(q);
 		if (planar < 4) return own;
 		const way = Math.atan2(v[0], -v[2]);
 		return own + Math.atan2(Math.sin(way - own), Math.cos(way - own)) * Math.min(1, planar / 9);
@@ -11847,7 +11847,7 @@ var FogCityDriveCore = (function(exports) {
 	var rollArm = .45;
 	var pitchArm = .5;
 	var limitAcceleration = (value) => Math.max(-1.6 * gravity, Math.min(1.6 * gravity, value));
-	var clamp$27 = (value, limit) => Math.max(-limit, Math.min(limit, value));
+	var clamp$29 = (value, limit) => Math.max(-limit, Math.min(limit, value));
 	var planeLimit = [
 		4,
 		2,
@@ -11869,9 +11869,9 @@ var FogCityDriveCore = (function(exports) {
 		if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
 		if (!before.pitch && !before.roll && !before.speed && !before.lateral) return null;
 		return [
-			clamp$27((car.y - before.y) / dt, planeLimit[0]),
-			clamp$27((car.pitch - before.pitch) / dt, planeLimit[1]),
-			clamp$27((before.roll - car.roll) / dt, planeLimit[2])
+			clamp$29((car.y - before.y) / dt, planeLimit[0]),
+			clamp$29((car.pitch - before.pitch) / dt, planeLimit[1]),
+			clamp$29((before.roll - car.roll) / dt, planeLimit[2])
 		];
 	}
 	var terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow$2 * t[3 * k]);
@@ -12152,7 +12152,7 @@ var FogCityDriveCore = (function(exports) {
 			dt
 		});
 		const body = n.body, up = uprightness(body.q);
-		const heading = n.done ? bearing$1(body.q) : car.heading;
+		const heading = n.done ? bearing$2(body.q) : car.heading;
 		let next = {
 			...car,
 			...inFrame$1(heading, n.vx, n.vz),
@@ -13719,7 +13719,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/marina-landmarks/sites.mjs
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
-	var bearing = (dx, dz) => Math.atan2(dx, -dz);
+	var bearing$1 = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
 	function frame$6(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
@@ -13736,8 +13736,8 @@ var FogCityDriveCore = (function(exports) {
 				return [dx * e[0] + dz * e[1], dx * n[0] + dz * n[1]];
 			},
 			/** Compass bearing of +s and of +t. */
-			sHeading: bearing(e[0], e[1]),
-			tHeading: bearing(n[0], n[1])
+			sHeading: bearing$1(e[0], e[1]),
+			tHeading: bearing$1(n[0], n[1])
 		};
 	}
 	/**
@@ -19554,7 +19554,7 @@ var FogCityDriveCore = (function(exports) {
 		"hydrant"
 	]);
 	var knockMass = (kind) => weightOf(kind).kg;
-	var clamp$26 = (v, a, b) => Math.max(a, Math.min(b, v));
+	var clamp$28 = (v, a, b) => Math.max(a, Math.min(b, v));
 	/** A steady number in [-1, 1) from a key: how one part scatters differently from the next. */
 	function scatter(key, n) {
 		let h = 2166136261 ^ n;
@@ -19655,8 +19655,8 @@ var FogCityDriveCore = (function(exports) {
 			if (tf === Infinity && tr === Infinity) return null;
 			let nx, nz, aside = 0;
 			if (tf <= tr) {
-				const heavy = clamp$26((s.kg - KNOCK.lightKg) / (KNOCK.heavyKg - KNOCK.lightKg), 0, 1);
-				const off = clamp$26(across / CAR.halfWidth, -1, 1);
+				const heavy = clamp$28((s.kg - KNOCK.lightKg) / (KNOCK.heavyKg - KNOCK.lightKg), 0, 1);
+				const off = clamp$28(across / CAR.halfWidth, -1, 1);
 				nx = fx * sf;
 				nz = fz * sf;
 				aside = sr * Math.max(KNOCK.sideLeast * (1 - .35 * heavy), Math.abs(off)) * (KNOCK.shed + (KNOCK.shedHeavy - KNOCK.shed) * heavy);
@@ -19665,8 +19665,8 @@ var FogCityDriveCore = (function(exports) {
 				nz = rz * sr;
 			}
 			const [low, high] = span$1(s);
-			const height = clamp$26(s.floor + KNOCK.bumper, low + .02, Math.max(low + .02, high - .02));
-			const pa = clamp$26(along, -CAR.halfLength, CAR.halfLength), pc = clamp$26(across, -CAR.halfWidth, CAR.halfWidth);
+			const height = clamp$28(s.floor + KNOCK.bumper, low + .02, Math.max(low + .02, high - .02));
+			const pa = clamp$28(along, -CAR.halfLength, CAR.halfLength), pc = clamp$28(across, -CAR.halfWidth, CAR.halfWidth);
 			const px = car.x + fx * pa + rx * pc, pz = car.z + fz * pa + rz * pc;
 			const ax = px - s.x, ay = height - s.y, az = pz - s.z;
 			const [ux, , uz] = velocityAt(s, ax, ay, az);
@@ -19751,7 +19751,7 @@ var FogCityDriveCore = (function(exports) {
 				const y = floor(s.x, s.z);
 				s.home ??= y;
 				if (Math.abs(y - s.home) > .07) s.over = 0;
-				else s.over ??= clamp$26(s.floor - y, -.4, .4);
+				else s.over ??= clamp$28(s.floor - y, -.4, .4);
 				if (Number.isFinite(y) && y + s.over < s.floor + .35) ground = y + s.over;
 			}
 			moveBody(s, dt, ground);
@@ -19782,7 +19782,7 @@ var FogCityDriveCore = (function(exports) {
 					const dx = f.x - s.x, dz = f.z - s.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
 					const vn = s.vx * nx + s.vz * nz;
 					if (vn < 1 || d > f.r + reach$3(s, nx, nz) || span$1(s)[0] > (it.y ?? 0) + 1) continue;
-					const other = free(it), ay = clamp$26(s.y, other.floor + .1, other.floor + 2 * other.half[1]) - other.y;
+					const other = free(it), ay = clamp$28(s.y, other.floor + .1, other.floor + 2 * other.half[1]) - other.y;
 					const j = 1.1 * vn / (1 / s.kg + give(other, 0, ay, 0, nx, 0, nz));
 					push$1(other, 0, ay, 0, j * nx, 0, j * nz);
 					s.vx -= j * nx / s.kg;
@@ -19877,7 +19877,7 @@ var FogCityDriveCore = (function(exports) {
 					if (clock - s.struck >= KNOCK.again) lose(blow(now, s, key, at));
 					if (s.kg > KNOCK.pushedKg) {
 						const df = CAR.halfLength + ef - Math.abs(at.along), dr = CAR.halfWidth + er - Math.abs(at.across);
-						const front = df < dr, by = clamp$26(front ? df : dr, 0, .05 + Math.abs(now.speed - (s.vx * fx + s.vz * fz)) * dt) * Math.sign(front ? at.along : at.across);
+						const front = df < dr, by = clamp$28(front ? df : dr, 0, .05 + Math.abs(now.speed - (s.vx * fx + s.vz * fz)) * dt) * Math.sign(front ? at.along : at.across);
 						const x = s.x + (front ? fx : rx) * by, z = s.z + (front ? fz : rz) * by;
 						if (!blocked?.(x, z, wallReach(s)) && !reaches(s, x, z)) {
 							s.x = x;
@@ -24682,7 +24682,7 @@ var FogCityDriveCore = (function(exports) {
 	* (v14; before, 0.6 s plus 0.025 s per m/s and a 9 m/s leap).
 	*/
 	function horizonS(speed) {
-		return clamp$30(1 + .05 * speed, 1, 2.5);
+		return clamp$32(1 + .05 * speed, 1, 2.5);
 	}
 	var DODGE_PROFILE = {
 		person: {
@@ -25048,7 +25048,7 @@ var FogCityDriveCore = (function(exports) {
 			while (i + 2 < route.length && route[i + 1].d <= dist) i++;
 			const a = route[i];
 			const b = route[i + 1];
-			const f = b.d > a.d ? clamp$30((dist - a.d) / (b.d - a.d), 0, 1) : 0;
+			const f = b.d > a.d ? clamp$32((dist - a.d) / (b.d - a.d), 0, 1) : 0;
 			const tx = a.tx + (b.tx - a.tx) * f;
 			const tz = a.tz + (b.tz - a.tz) * f;
 			const tl = Math.sqrt(tx * tx + tz * tz);
@@ -25301,7 +25301,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function leapShape(prof, dist) {
 		return {
-			dur: clamp$30(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
+			dur: clamp$32(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
 			peak: Math.min(prof.leapPeak, .2 + .45 * dist)
 		};
 	}
@@ -27610,7 +27610,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/race/autopilot.mjs
 	var wrap$11 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$25 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$27 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var AUTOPILOT = Object.freeze({
 		grip: .78,
 		driftGrip: .9,
@@ -27670,14 +27670,14 @@ var FogCityDriveCore = (function(exports) {
 			const room = Math.max(0, d - 6 - (route.air?.(s, s + d) ?? 0));
 			limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * room));
 		}
-		const look = clamp$25(lookMin + AUTOPILOT.lookPerMps * v, lookMin, lookMax);
+		const look = clamp$27(lookMin + AUTOPILOT.lookPerMps * v, lookMin, lookMax);
 		const target = route.at(s + look, lane ?? route.lane(s + look));
-		let steer = clamp$25(wrap$11(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22) / turn, -1, 1);
+		let steer = clamp$27(wrap$11(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22) / turn, -1, 1);
 		if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
 		const over = v - limit;
-		const nose = clamp$25((Math.abs(wrap$11(car.heading - route.at(s).heading)) - EXIT$1.from) / (EXIT$1.to - EXIT$1.from), 0, 1);
-		const throttle = over > 0 ? 0 : clamp$25(-over * .8, 0, 1) * (1 - EXIT$1.cut * nose);
-		const brake = over > 0 ? clamp$25(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
+		const nose = clamp$27((Math.abs(wrap$11(car.heading - route.at(s).heading)) - EXIT$1.from) / (EXIT$1.to - EXIT$1.from), 0, 1);
+		const throttle = over > 0 ? 0 : clamp$27(-over * .8, 0, 1) * (1 - EXIT$1.cut * nose);
+		const brake = over > 0 ? clamp$27(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
 		const straight = Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength)) < AUTOPILOT.straight && Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength / 2)) < AUTOPILOT.straight;
 		const boost = useBoost && pips >= 1 && !firing && straight && v > AUTOPILOT.boostSpeed && over < 0;
 		return {
@@ -28485,7 +28485,7 @@ var FogCityDriveCore = (function(exports) {
 		again: 4
 	});
 	var wrap$10 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$24 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$26 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Did he run on past a corner? ctx: { route, near (route.nearest of his car), car, v (his speed),
 	* halfRoad (half the street's width there) }. Returns the corner's metre or null.
@@ -28578,7 +28578,7 @@ var FogCityDriveCore = (function(exports) {
 			input: {
 				throttle: car.speed > -M.backSpeed ? -.55 : 0,
 				brake: car.speed < -M.backSpeed - .8 ? .3 : 0,
-				steer: clamp$24(-err * M.steer, -1, 1),
+				steer: clamp$26(-err * M.steer, -1, 1),
 				drift: false,
 				boost: false,
 				actions: 0
@@ -28806,7 +28806,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** The offset nearest to his own that is clear of every standing car on the way to his place, or the one that is clear the furthest. */
 	function rollLane(near, cars, park, half) {
-		const own = pastStanding(near, cars, clamp$23(park.lane, -half, half), half);
+		const own = pastStanding(near, cars, clamp$25(park.lane, -half, half), half);
 		const still = cars.filter((q) => q.speed < 3 && q.s > near.s - 2 && q.s < Math.min(near.s + ROLL$1.ahead, park.s + 3));
 		const free = (l) => Math.min(Infinity, ...still.filter((q) => Math.abs(q.d - l) < ROLL$1.side).map((q) => q.s));
 		if (free(own) === Infinity) return own;
@@ -28929,7 +28929,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	var wrap$9 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$23 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$25 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Dax on the grid at route metre `s`, offset `offset`, at rest. `ground(x, z)`: the road height;
 	* `tireHeight(x, z)`: the tyres' contact over it (main.js), for his springs. In a car that is
@@ -29135,7 +29135,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let ds = 0; ds <= far; ds += SIDE$1.bucket) {
 			const q = sidesAt(world, route, near.s + ds);
 			if (!q) continue;
-			const swing = SIDE$1.swing * clamp$23((v - 12) / 25, 0, 1);
+			const swing = SIDE$1.swing * clamp$25((v - 12) / 25, 0, 1);
 			out.left = Math.max(out.left, Math.min(0, q.left + swing));
 			out.right = Math.min(out.right, Math.max(0, q.right - swing));
 			const over = near.d > q.right ? near.d - q.right : near.d < q.left ? q.left - near.d : 0;
@@ -29253,7 +29253,7 @@ var FogCityDriveCore = (function(exports) {
 				const touch = CAR.halfWidth + (q.r ?? .3);
 				return {
 					...q,
-					reach: clamp$23(now - W.nearer, touch + W.nearer, touch + W.person)
+					reach: clamp$25(now - W.nearer, touch + W.nearer, touch + W.person)
 				};
 			});
 		}
@@ -29334,7 +29334,7 @@ var FogCityDriveCore = (function(exports) {
 		const { route } = ctx, R = DAX_DRIVE.race, W = DAX_DRIVE.path;
 		const st = route.street(near.s), half = st.width / 2, room = Math.max(0, half - DAX_DRIVE.edge);
 		const base = ctx.targetOffset(near.s);
-		let want = clamp$23(base, -room, room);
+		let want = clamp$25(base, -room, room);
 		const P = ctx.player, rel = P ? P.s - near.s : null;
 		const shape = [];
 		let slip = false;
@@ -29362,7 +29362,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!cell || c.s < cell.s - 5 || Math.abs(c.s - cell.s) <= 5 && Math.abs(c.offset - near.d) < Math.abs(cell.offset - near.d)) cell = c;
 		}
 		if (cell) {
-			want = clamp$23(cell.offset, -room, room);
+			want = clamp$25(cell.offset, -room, room);
 			why = "cell";
 		}
 		if (P && rel !== null) {
@@ -29373,12 +29373,12 @@ var FogCityDriveCore = (function(exports) {
 				const sides = [P.d + DAX_DRIVE.laneStep, P.d - DAX_DRIVE.laneStep].filter((o) => Math.abs(o) <= room + .2);
 				sides.sort((a, b) => (Math.sign(b - P.d) === side ? 1 : 0) - (Math.sign(a - P.d) === side ? 1 : 0) || Math.abs(a - want) - Math.abs(b - want));
 				if (sides.length) {
-					want = clamp$23(sides[0], -room, room);
+					want = clamp$25(sides[0], -room, room);
 					why = "pass";
 				}
 			}
 			if (rel > 0 && rel < R.inside.ahead && Math.abs(turn) > .5 && (P.d - base) * side < -R.inside.wide) {
-				want = clamp$23(base + side * R.inside.shift, -room, room);
+				want = clamp$25(base + side * R.inside.shift, -room, room);
 				why = "inside";
 			}
 			const behind = -rel;
@@ -29386,7 +29386,7 @@ var FogCityDriveCore = (function(exports) {
 				const dir = Math.sign(P.d - near.d), st = d.style ?? {};
 				d.defend = {
 					until: d.clock + (st.defendHold ?? R.defend.hold),
-					to: clamp$23(near.d + dir * Math.min(st.defendMove ?? R.defend.move, 2), -room, room)
+					to: clamp$25(near.d + dir * Math.min(st.defendMove ?? R.defend.move, 2), -room, room)
 				};
 				d.defended = near.s;
 				tally(d, "defend");
@@ -29403,7 +29403,7 @@ var FogCityDriveCore = (function(exports) {
 		const ends = (side) => straight ? Math.max(room, ((side > 0 ? st.right : st.left) ?? half) - WAY.comes.edge) : room;
 		if (ctx.lanes) comesFast(d, near, v, you, lead, ends, ctx);
 		if (lead > 0 && d.yields > d.clock) {
-			want = clamp$23(d.way * Math.max(d.way * near.d, d.way * you.d + WAY.comes.clear), -ends(-1), ends(1));
+			want = clamp$25(d.way * Math.max(d.way * near.d, d.way * you.d + WAY.comes.clear), -ends(-1), ends(1));
 			why = "way";
 			d.defend = null;
 		} else if (lead > 0 && lead < WAY.ahead && (ctx.pace ?? 1) < DAX_DRIVE.eased) {
@@ -29416,7 +29416,7 @@ var FogCityDriveCore = (function(exports) {
 		const margin = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4 ? W.tight : W.clear;
 		const length = Math.max(W.ahead, v * v / (2 * DAX_DRIVE.stopBrake) + W.extra);
 		const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
-		const slope = Math.tan(clamp$23(wrap$9(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
+		const slope = Math.tan(clamp$25(wrap$9(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
 		const seen = withinReach(ctx, near, c, Math.max(length + 4, W.ahead + W.extra), Math.abs(near.d) + half + W.offRoad);
 		const room0 = (o) => pathRoom(seen, near, v, o, length, shape, margin, slope);
 		if (room0(want) === Infinity) {
@@ -29502,7 +29502,7 @@ var FogCityDriveCore = (function(exports) {
 		if (moving && rel <= 2 * CAR.halfLength) {
 			const hold = d.laneNow ?? near.d, toWall = (o) => pathRoom(seen, near, v, o, length, [], margin, slope), wall = toWall(hold);
 			if (wall !== Infinity) return {
-				lane: options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0] ?? clamp$23(hold, -room, room),
+				lane: options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0] ?? clamp$25(hold, -room, room),
 				why: "door",
 				block: wall > v * .8 ? null : {
 					s: near.s + wall + 2 * CAR.halfLength,
@@ -29615,7 +29615,7 @@ var FogCityDriveCore = (function(exports) {
 	* car at the player's, for less than a second, and looks at nothing else.
 	*/
 	function attackLine(d, near, v, ctx) {
-		const c = d.car, slope = Math.tan(clamp$23(wrap$9(c.heading + Math.atan2(c.lateral ?? 0, Math.max(1, c.speed)) - ctx.route.at(near.s).heading), -.6, .6)), shapes = [];
+		const c = d.car, slope = Math.tan(clamp$25(wrap$9(c.heading + Math.atan2(c.lateral ?? 0, Math.max(1, c.speed)) - ctx.route.at(near.s).heading), -.6, .6)), shapes = [];
 		for (const q of carsOf(ctx)) if (q !== ctx.you && Math.abs(q.s - near.s) < 40) {
 			const shape = q.shape ??= playerShape(q);
 			if (shape) shapes.push({
@@ -29635,7 +29635,7 @@ var FogCityDriveCore = (function(exports) {
 				slip: false
 			};
 		}
-		const half = ctx.route.street(near.s).width / 2, length = Math.max(12, v * .45), aim = clamp$23(lane, -half + CAR.halfWidth, half - CAR.halfWidth);
+		const half = ctx.route.street(near.s).width / 2, length = Math.max(12, v * .45), aim = clamp$25(lane, -half + CAR.halfWidth, half - CAR.halfWidth);
 		if (pathRoom(withinReach(ctx, near, c, length + 4, Math.abs(near.d) + half), near, v, aim, length, shapes, DAX_DRIVE.path.tight, slope) !== Infinity) return null;
 		d.commit = null;
 		d.defend = null;
@@ -29664,8 +29664,8 @@ var FogCityDriveCore = (function(exports) {
 			const gap = Math.max(0, ds - 2 * CAR.halfLength), t = gap / closing;
 			if (t > MEET$1.seconds) continue;
 			const slip = wrap$9(P.heading - ctx.route.at(P.s).heading), drift = (P.speed ?? 0) * Math.sin(slip) + (P.lateral ?? 0) * Math.cos(slip);
-			const half = ctx.route.street(P.s).width / 2, his = clamp$23(P.d + clamp$23(drift, -MEET$1.across, MEET$1.across) * Math.min(t, MEET$1.lead), -half, half);
-			const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp$23(lane - near.d, -reach, reach);
+			const half = ctx.route.street(P.s).width / 2, his = clamp$25(P.d + clamp$25(drift, -MEET$1.across, MEET$1.across) * Math.min(t, MEET$1.lead), -half, half);
+			const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp$25(lane - near.d, -reach, reach);
 			if (Math.abs(mine - his) > 2 * CAR.halfWidth + .25 + MEET$1.spare) continue;
 			const air = ctx.route.air?.(near.s, P.s) ?? 0;
 			cap = Math.min(cap, Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5 - air)));
@@ -29960,7 +29960,7 @@ var FogCityDriveCore = (function(exports) {
 			right: Infinity,
 			cap: Infinity
 		} : narrowsAhead(ctx, near, v);
-		if (sides.left <= sides.right) line.lane = clamp$23(line.lane, sides.left, sides.right);
+		if (sides.left <= sides.right) line.lane = clamp$25(line.lane, sides.left, sides.right);
 		d.queued = line.why === "queue" && moving < 3 ? (d.queued ?? 0) + dt : Math.max(0, (d.queued ?? 0) - dt / 2);
 		if (line.why !== d.why && [
 			"cell",
@@ -29973,7 +29973,7 @@ var FogCityDriveCore = (function(exports) {
 		const rate = (P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + .5 && Math.sign(line.lane - (d.laneNow ?? near.d)) === Math.sign(P.d - (d.laneNow ?? near.d)) ? W.alongside : acrossRate(v)) * dt;
 		const from = d.laneNow ?? near.d;
 		const attack = line.why === "attack" ? ctx.attack : null;
-		d.laneNow = line.why === "round" || line.why === "blocked" || attack ? line.lane : from + clamp$23(line.lane - from, -rate, rate);
+		d.laneNow = line.why === "round" || line.why === "blocked" || attack ? line.lane : from + clamp$25(line.lane - from, -rate, rate);
 		d.lane = d.laneNow;
 		const P0 = DAX_DRIVE.race.push;
 		const pace0 = (ctx.pace ?? 1) * (st.pace ?? 1);
@@ -30024,7 +30024,7 @@ var FogCityDriveCore = (function(exports) {
 			input = {
 				...input,
 				throttle: 0,
-				brake: clamp$23(over * .5, .2, 1),
+				brake: clamp$25(over * .5, .2, 1),
 				drift: false,
 				boost: false
 			};
@@ -30066,7 +30066,7 @@ var FogCityDriveCore = (function(exports) {
 			} else if (!caps.hold) {
 				if (Math.abs(aimErr) > R.behind) d.turn = d.turn || (Math.abs(aimErr) > R.across && Math.abs(near.d) > 2 ? Math.sign(near.d) : Math.sign(aimErr)) || 1;
 				else if (Math.abs(aimErr) < 1) d.turn = 0;
-				const fast = v > (ctx.pack && (Math.abs(off) > R.facing || near.dist > halfRoad) ? R.back : R.speed), steer = d.turn ? d.turn : clamp$23(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
+				const fast = v > (ctx.pack && (Math.abs(off) > R.facing || near.dist > halfRoad) ? R.back : R.speed), steer = d.turn ? d.turn : clamp$25(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
 				input = {
 					throttle: fast ? 0 : Math.abs(aimErr) > .6 ? .6 : 1,
 					steer,
@@ -30127,7 +30127,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 		} else if (Math.abs(off) > DAX_DRIVE.backwards && (d.rejoin === void 0 || d.rejoin === null)) input = {
 			throttle: .55,
-			steer: clamp$23(off * 2, -1, 1),
+			steer: clamp$25(off * 2, -1, 1),
 			brake: 0,
 			drift: false,
 			boost: false,
@@ -30449,7 +30449,7 @@ var FogCityDriveCore = (function(exports) {
 		const after = bodyAfter(body, k);
 		const s = Math.sin(c.heading), co = Math.cos(c.heading);
 		const jx = (after.vx - body.vx) * body.mass, jz = (after.vz - body.vz) * body.mass;
-		const kick = clamp$23(spinKick(body.mass, CAR.yawK2, k.x - c.x, k.z - c.z, jx, jz), -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick);
+		const kick = clamp$25(spinKick(body.mass, CAR.yawK2, k.x - c.x, k.z - c.z, jx, jz), -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick);
 		const v0 = Math.hypot(body.vx, body.vz), dv = Math.hypot(after.vx - body.vx, after.vz - body.vz);
 		const sinIn = v0 > 1 ? Math.min(1, dv / Math.max(1e-6, v0 + dv)) : 1;
 		const floor = sinIn < RACE_CONTACT.glancingSin ? RACE_CONTACT.glancingGrip : sinIn < RACE_CONTACT.steepSin ? RACE_CONTACT.middleGrip : CAR.impactGrip;
@@ -30509,7 +30509,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Dax's car pose between two ticks (alpha 0..1) for drawing. */
 	function daxPoseAt(d, alpha = 1) {
-		const a = d.prev ?? d.car, b = d.car, t = clamp$23(alpha, 0, 1);
+		const a = d.prev ?? d.car, b = d.car, t = clamp$25(alpha, 0, 1);
 		return {
 			...b,
 			x: a.x + (b.x - a.x) * t,
@@ -32192,7 +32192,7 @@ var FogCityDriveCore = (function(exports) {
 	var RPM_SMOOTH_S = .05;
 	/** Level of the engine against the gain vehicle-sound.ts asks for: keeps it as loud as the old synth. */
 	var ENGINE_TRIM = 1.85;
-	var clamp$22 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
+	var clamp$24 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
 	var finite$2 = (v, fallback) => Number.isFinite(v) ? v : fallback;
 	/** A fixed LCG in 0..1, so every run renders the same loops (no Math.random in the repo's style). */
 	function lcg(seed) {
@@ -32317,12 +32317,12 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function bankWeights(rpm, rpms = BANK_RPMS, idle = 850) {
 		const first = rpms[0], last = rpms[rpms.length - 1];
-		const r = clamp$22(finite$2(rpm, idle), first, last);
+		const r = clamp$24(finite$2(rpm, idle), first, last);
 		const w = rpms.map(() => 0);
 		let i = 0;
 		while (i < rpms.length - 2 && r > rpms[i + 1]) i++;
 		const lo = rpms[i], hi = rpms[i + 1];
-		const x = clamp$22(Math.log(r / lo) / Math.log(hi / lo), 0, 1);
+		const x = clamp$24(Math.log(r / lo) / Math.log(hi / lo), 0, 1);
 		const s = x * x * (3 - 2 * x);
 		w[i] = Math.cos(s * Math.PI / 2);
 		w[i + 1] = Math.sin(s * Math.PI / 2);
@@ -32330,7 +32330,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The on-load and off-load takes' levels at a load (0..1), at equal power. Even idle carries a little load. */
 	function loadWeights(load) {
-		const l = .1 + .9 * clamp$22(finite$2(load, 0), 0, 1);
+		const l = .1 + .9 * clamp$24(finite$2(load, 0), 0, 1);
 		return {
 			on: Math.sin(l * Math.PI / 2),
 			off: Math.cos(l * Math.PI / 2)
@@ -32361,8 +32361,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 		step(rpm, power, dtS) {
 			const r = finite$2(rpm, 850);
-			const l = clamp$22(finite$2(power, 0), 0, 1);
-			const dt = clamp$22(finite$2(dtS, 0), 0, .25);
+			const l = clamp$24(finite$2(power, 0), 0, 1);
+			const dt = clamp$24(finite$2(dtS, 0), 0, .25);
 			this.peakPower = Math.max(l, this.peakPower * Math.exp(-dt / 2.5));
 			if (l < LIFT_POWER) this.liftS += dt;
 			else {
@@ -32593,10 +32593,10 @@ var FogCityDriveCore = (function(exports) {
 			this.out.gain.setTargetAtTime(p ? 1 : 0, t, p ? SMOOTH_S : .15);
 			if (!p) return;
 			const e = this.profile;
-			const rpm = clamp$22(finite$2(p.firingHz, e.idleRpm / 120 * e.cylinders) * (120 / e.cylinders), e.idleRpm * .5, e.redlineRpm * 1.1);
-			const load = clamp$22(finite$2(p.load, finite$2(p.throttle, 0)), 0, 1);
+			const rpm = clamp$24(finite$2(p.firingHz, e.idleRpm / 120 * e.cylinders) * (120 / e.cylinders), e.idleRpm * .5, e.redlineRpm * 1.1);
+			const load = clamp$24(finite$2(p.load, finite$2(p.throttle, 0)), 0, 1);
 			const level = Math.max(0, finite$2(p.engineGain, 0)) * ENGINE_TRIM * e.trim;
-			const rev = clamp$22((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm), 0, 1);
+			const rev = clamp$24((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm), 0, 1);
 			const banks = bankWeights(rpm, e.bankRpms, e.idleRpm);
 			const takes = loadWeights(load);
 			e.bankRpms.forEach((bankRpm, i) => {
@@ -32617,7 +32617,7 @@ var FogCityDriveCore = (function(exports) {
 			this.intakeFilter.frequency.setTargetAtTime(600 + .22 * rpm, t, SMOOTH_S);
 			this.intakeGain.gain.setTargetAtTime(.07 * load * (.3 + rev), t, SMOOTH_S);
 			this.road.set(p, t);
-			const pops = this.crackle.step(rpm, clamp$22(finite$2(p.throttle, 0), 0, 1), dt);
+			const pops = this.crackle.step(rpm, clamp$24(finite$2(p.throttle, 0), 0, 1), dt);
 			if (e.crackle > 0) for (const pop of pops) this.pop({
 				...pop,
 				gain: pop.gain * e.crackle
@@ -32776,7 +32776,7 @@ var FogCityDriveCore = (function(exports) {
 	var RAMP_S = .03;
 	/** The engine level the synthesised engine's engineGain maps to unity. */
 	var UNITY_GAIN = .06;
-	var clamp$21 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
+	var clamp$23 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
 	var fin = (v, d) => v !== void 0 && Number.isFinite(v) ? v : d;
 	/**
 	* Each loop's gain at an engine speed: the two loops either side of `rpm` (rpms sorted, rising),
@@ -32798,14 +32798,14 @@ var FogCityDriveCore = (function(exports) {
 		}
 		let i = 0;
 		while (i < last - 1 && r > rpms[i + 1]) i++;
-		const x = clamp$21(Math.log(r / rpms[i]) / Math.log(rpms[i + 1] / rpms[i]), 0, 1);
+		const x = clamp$23(Math.log(r / rpms[i]) / Math.log(rpms[i + 1] / rpms[i]), 0, 1);
 		g[i] = Math.cos(x * Math.PI / 2);
 		g[i + 1] = Math.sin(x * Math.PI / 2);
 		return g;
 	}
 	/** The on and off sets' levels at a load (0..1), equal power. Boost pushes it to full load. Pure. */
 	function loadBlend(load, boost = 0) {
-		const l = Math.max(clamp$21(fin(load, 0), 0, 1), clamp$21(fin(boost, 0), 0, 1));
+		const l = Math.max(clamp$23(fin(load, 0), 0, 1), clamp$23(fin(boost, 0), 0, 1));
 		return {
 			on: Math.sin(l * Math.PI / 2),
 			off: Math.cos(l * Math.PI / 2)
@@ -32830,13 +32830,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function v8PlaybackRpm(mapped, speed, set) {
 		const span = set.maxRpm - set.idleRpm;
-		const high = clamp$21(((mapped - set.idleRpm) / span - .5) * 2, 0, 1);
-		const stretch = clamp$21((fin(speed, 0) - 48) / 37, 0, 1);
+		const high = clamp$23(((mapped - set.idleRpm) / span - .5) * 2, 0, 1);
+		const stretch = clamp$23((fin(speed, 0) - 48) / 37, 0, 1);
 		return Math.min(mapped, set.maxRpm) - span * high * high * (.17 - .13 * stretch);
 	}
 	/** A loop's playback rate for an engine speed. Pure. */
 	function loopRate(rpm, loopRpm) {
-		return clamp$21(fin(rpm, loopRpm) / loopRpm, .25, 4);
+		return clamp$23(fin(rpm, loopRpm) / loopRpm, .25, 4);
 	}
 	/** Fetch and decode one loop file; Ogg Opus first where the browser plays it, else the MP3. */
 	async function loadBuffer(ctx, base, loop, preferOgg) {
@@ -32995,10 +32995,10 @@ var FogCityDriveCore = (function(exports) {
 			if (!p) return;
 			const s = this.engineSet;
 			const mapped = mapRpm(fin(p.rpm, s.idleRpm), fin(p.idleRpm, s.idleRpm), fin(p.redlineRpm, s.redlineRpm), s);
-			const rpm = clamp$21(s.id === "v8" ? v8PlaybackRpm(mapped, p.speed, s) : mapped, s.idleRpm * .6, Math.max(s.maxRpm, s.redlineRpm) * 1.15);
+			const rpm = clamp$23(s.id === "v8" ? v8PlaybackRpm(mapped, p.speed, s) : mapped, s.idleRpm * .6, Math.max(s.maxRpm, s.redlineRpm) * 1.15);
 			const pitch = this.tuning.pitch;
-			const boost = clamp$21(fin(p.boost, 0), 0, 1);
-			const load = clamp$21(fin(p.load, 0), 0, 1);
+			const boost = clamp$23(fin(p.boost, 0), 0, 1);
+			const load = clamp$23(fin(p.load, 0), 0, 1);
 			const blend = loadBlend(load, boost);
 			for (const [slots, level] of [[this.on, blend.on], [this.off, blend.off]]) {
 				const g = loopGains(rpm, slots.map((x) => x.rpm));
@@ -33008,8 +33008,8 @@ var FogCityDriveCore = (function(exports) {
 					if (x.src) this.send(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
 				});
 			}
-			const rev = clamp$21((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
-			const high = clamp$21((rev - .46) / .34, 0, 1);
+			const rev = clamp$23((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
+			const high = clamp$23((rev - .46) / .34, 0, 1);
 			const edge = high * high * (3 - 2 * high);
 			if (this.exhaust) {
 				const e = this.exhaust;
@@ -33068,7 +33068,7 @@ var FogCityDriveCore = (function(exports) {
 	var ENGINE_DUCKED = .6;
 	//#endregion
 	//#region waterfront/car-sound.mjs
-	var ease$2 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
+	var ease$3 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 	var unit$5 = (n) => Math.max(0, Math.min(1, n));
 	/** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 	var TAXI_FOUR = {
@@ -33347,9 +33347,9 @@ var FogCityDriveCore = (function(exports) {
 		if (boost > .5) kickdown = true;
 		const last = before?.model === model ? before : void 0;
 		const lastThrottle = last?.throttle ?? 0;
-		const throttle = ease$2(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
+		const throttle = ease$3(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
 		const speedChange = (v - (last?.speed ?? v)) / Math.max(.001, dt);
-		const acceleration = ease$2(last?.acceleration ?? 0, speedChange, dt, .24);
+		const acceleration = ease$3(last?.acceleration ?? 0, speedChange, dt, .24);
 		const overrun = unit$5((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$5(-acceleration / 2));
 		if (pt.kind === "electric") {
 			const rpm = v * pt.motorRpmPerMps;
@@ -33403,7 +33403,7 @@ var FogCityDriveCore = (function(exports) {
 		const wheel = v * (speed < 0 ? g[0] * .8 : g[gear]);
 		const target = Math.min(e.redlineRpm, Math.max(e.idleRpm + 500 * throttle, wheel + slip));
 		const lastRpm = last?.rpm ?? e.idleRpm;
-		const rpm = ease$2(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
+		const rpm = ease$3(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
 		const pulling = cut > 0 ? throttle * .2 : throttle;
 		const rolling = unit$5(v / 29);
 		return {
@@ -35221,14 +35221,14 @@ var FogCityDriveCore = (function(exports) {
 		wave: 1.9,
 		waveLoop: 1.59 / .62
 	});
-	var clamp$20 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$22 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/** The run's pace (m/s) with `d` metres still to go to the door: a run, a jog, then a slow step at the door. */
 	function eagerPace(d) {
 		if (!(d > 0)) return 0;
 		if (d >= LIVELY.slowFrom) return LIVELY.run;
 		if (d >= LIVELY.stopFrom) return LIVELY.jog + (LIVELY.run - LIVELY.jog) * (d - LIVELY.stopFrom) / (LIVELY.slowFrom - LIVELY.stopFrom);
 		const k = d / LIVELY.stopFrom;
-		return clamp$20(.9 + (LIVELY.jog - .9) * k * k, .9, LIVELY.jog);
+		return clamp$22(.9 + (LIVELY.jog - .9) * k * k, .9, LIVELY.jog);
 	}
 	/** The metres left along an approach path (waypoints [{x,z}]) from (x, z). */
 	function pathLeft(x, z, path) {
@@ -35982,9 +35982,9 @@ var FogCityDriveCore = (function(exports) {
 	var STAND$2 = BODY$1.ankle + LEG * .985;
 	var LEFT = 0;
 	var RIGHT = 1;
-	var clamp$19 = (v, a, b) => Math.max(a, Math.min(b, v));
+	var clamp$21 = (v, a, b) => Math.max(a, Math.min(b, v));
 	var smooth$8 = (t) => {
-		const k = clamp$19(t, 0, 1);
+		const k = clamp$21(t, 0, 1);
 		return k * k * (3 - 2 * k);
 	};
 	var flat = (v) => {
@@ -36208,7 +36208,7 @@ var FogCityDriveCore = (function(exports) {
 				return Math.hypot(a.feet[i][0] - h[0], a.feet[i][2] - h[2]);
 			}), i = off[0] > off[1] ? LEFT : RIGHT;
 			if (off[i] > (speed > .5 ? .14 : .07)) {
-				const time = clamp$19(.34 - speed * .035, .15, .32) / pace, ahead = Math.min(time * 1.45, time + .36 / Math.max(.5, speed));
+				const time = clamp$21(.34 - speed * .035, .15, .32) / pace, ahead = Math.min(time * 1.45, time + .36 / Math.max(.5, speed));
 				a.swing = {
 					i,
 					t: 0,
@@ -36250,7 +36250,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function turnActor(a, to, rate) {
 		const d = turnTo(a.heading, to);
-		a.heading += clamp$19(d, -rate * DT$1, rate * DT$1);
+		a.heading += clamp$21(d, -rate * DT$1, rate * DT$1);
 		return Math.abs(d);
 	}
 	/** The actor's hips fly at V, vy. The shoes go from where they left the ground to where they come down. */
@@ -36466,7 +36466,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Two ways as one, `k` of the way round (never through nothing). */
 	function swingTo(a, b, k) {
-		const c = clamp$19(dot$2(a, b), -1, 1), angle = Math.acos(c);
+		const c = clamp$21(dot$2(a, b), -1, 1), angle = Math.acos(c);
 		if (angle < .02) return unit$4(mix$2(a, b, k));
 		let side = add$1(b, a, -c);
 		side = len$1(side) < .05 ? unit$4(cross(a, Math.abs(a[1]) < .8 ? [
@@ -36920,7 +36920,7 @@ var FogCityDriveCore = (function(exports) {
 			begin: w.pointsNow?.() ?? null,
 			points: null,
 			again: 0,
-			see: clamp$19(left - .66, 0, TUMBLE.see) * when,
+			see: clamp$21(left - .66, 0, TUMBLE.see) * when,
 			lead: when < .5 ? 0 : 1,
 			dazed: when,
 			mood: hash$11(w.id ^ n * 6971) < .6 ? "hands" : "fist",
@@ -37079,7 +37079,7 @@ var FogCityDriveCore = (function(exports) {
 				break;
 			}
 			case "windup": {
-				const a = actor(), t = f.t - f.see, on = Math.atan2(f.dx, -f.dz), { crouch, push } = TUMBLE, speed = f.move === "dive" ? clamp$19(f.reach / .62, 3, 4.6) : f.move === "hop" ? clamp$19(f.reach / .72, 2.2, 3.4) : clamp$19(f.reach / .66, 2.6, 4.2);
+				const a = actor(), t = f.t - f.see, on = Math.atan2(f.dx, -f.dz), { crouch, push } = TUMBLE, speed = f.move === "dive" ? clamp$21(f.reach / .62, 3, 4.6) : f.move === "hop" ? clamp$21(f.reach / .72, 2.2, 3.4) : clamp$21(f.reach / .66, 2.6, 4.2);
 				const rise = f.move === "dive" ? 1.7 : f.move === "hop" ? 2.3 : 2.1;
 				f.at ??= [...a.H];
 				if (t < crouch) {
@@ -85072,7 +85072,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/alignment.mjs
-	var clamp$18 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$20 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/** Compass heading of a tangent (radians clockwise from north, north is -z). */
 	var headingOf = (tx, tz) => Math.atan2(tx, -tz);
 	var rotate = (x, z, a) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
@@ -85132,7 +85132,7 @@ var FogCityDriveCore = (function(exports) {
 				base += prims[k].length;
 				k++;
 			}
-			const p = prims[k], u = clamp$18(a - base, 0, p.length);
+			const p = prims[k], u = clamp$20(a - base, 0, p.length);
 			if (p.kind === "line") {
 				const f = p.length ? u / p.length : 0, dx = p.b[0] - p.a[0], dz = p.b[1] - p.a[1], l = Math.hypot(dx, dz) || 1;
 				out.x[i] = p.a[0] + dx * f;
@@ -85152,7 +85152,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Reference frame point at distance a (linear between samples). */
 	function framePoint(ref, a) {
-		const n = ref.a.length, f = clamp$18(a / ref.length, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(f)), t = f - i;
+		const n = ref.a.length, f = clamp$20(a / ref.length, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(f)), t = f - i;
 		const tx = ref.tx[i] + (ref.tx[i + 1] - ref.tx[i]) * t, tz = ref.tz[i] + (ref.tz[i + 1] - ref.tz[i]) * t, l = Math.hypot(tx, tz) || 1;
 		return {
 			x: ref.x[i] + (ref.x[i + 1] - ref.x[i]) * t,
@@ -85190,7 +85190,7 @@ var FogCityDriveCore = (function(exports) {
 		let a = ref.a[bi];
 		for (let it = 0; it < 4; it++) {
 			const p = framePoint(ref, a);
-			a = clamp$18(a + (x - p.x) * p.tx + (z - p.z) * p.tz, 0, ref.length);
+			a = clamp$20(a + (x - p.x) * p.tx + (z - p.z) * p.tz, 0, ref.length);
 		}
 		const p = framePoint(ref, a);
 		return {
@@ -85200,7 +85200,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Lateral offset of a crossover at fraction t (0 at its south end on nb, 1 at its north end on sb). */
 	function crossoverOffset(t) {
-		const f = clamp$18(t, 0, 1);
+		const f = clamp$20(t, 0, 1);
 		return LAYOUT.nb + (LAYOUT.sb - LAYOUT.nb) * (1 - Math.cos(Math.PI * f)) / 2;
 	}
 	/**
@@ -85262,7 +85262,7 @@ var FogCityDriveCore = (function(exports) {
 			heading: headingOf(tx / l, tz / l),
 			a: path.a[i] + (path.a[j] - path.a[i]) * t,
 			d: path.d[i] + (path.d[j] - path.d[i]) * t,
-			s: clamp$18(s, 0, path.length)
+			s: clamp$20(s, 0, path.length)
 		};
 	}
 	/** Arc length on a path where its frame distance first reaches a. */
@@ -85293,14 +85293,14 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < na; i++) for (let j = 0; j < nd; j++) {
 			let sum = 0, count = 0;
 			for (let di = -3; di <= 3; di++) for (let dj = -1; dj <= 1; dj++) {
-				const ii = clamp$18(i + di, 0, na - 1), jj = clamp$18(j + dj, 0, 15);
+				const ii = clamp$20(i + di, 0, na - 1), jj = clamp$20(j + dj, 0, 15);
 				sum += raw[ii * nd + jj];
 				count++;
 			}
 			smooth[i * nd + j] = sum / count;
 		}
 		return function railTop(a, d) {
-			const fi = clamp$18((a - A0) / step, 0, na - 1.000001), fj = clamp$18((d - D0) / step, 0, 14.999999);
+			const fi = clamp$20((a - A0) / step, 0, na - 1.000001), fj = clamp$20((d - D0) / step, 0, 14.999999);
 			const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
 			return smooth[i * nd + j] * (1 - u) * (1 - v) + smooth[(i + 1) * nd + j] * u * (1 - v) + smooth[i * nd + j + 1] * (1 - u) * v + smooth[(i + 1) * nd + j + 1] * u * v + SPEC.railLift;
 		};
@@ -85661,7 +85661,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/streetcar/service.mjs
 	var HALF$4 = SPEC.car.length / 2;
-	var clamp$17 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$19 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var ticks = (seconds) => Math.round(seconds / DT$1);
 	function initialState$1(alignment) {
 		const car = (id, leg) => ({
@@ -85867,7 +85867,7 @@ var FogCityDriveCore = (function(exports) {
 			const others = [...vehicles, ...streetcarBoxes(alignment, state.cars, car)];
 			const curve = (d, vEnd = 0) => Math.sqrt(Math.max(0, vEnd * vEnd + 2 * SERVICE$2.brake * Math.max(0, d)));
 			let allow = SERVICE$2.lineSpeed, hold = null;
-			const player = driven && driven.id === car.id ? clamp$17(driven.setting, 0, SERVICE$2.lineSpeed) : null;
+			const player = driven && driven.id === car.id ? clamp$19(driven.setting, 0, SERVICE$2.lineSpeed) : null;
 			if (player !== null && car.mode === "dwell" && player > .05) {
 				if (obstruction(alignment, {
 					...car,
@@ -85947,19 +85947,19 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			const floor = player !== null && (hold === null || hold === "driver") ? -SERVICE$2.brake : -SERVICE$2.emergency;
-			let accel = clamp$17((allow - car.v) / DT$1, floor, SERVICE$2.accel);
+			let accel = clamp$19((allow - car.v) / DT$1, floor, SERVICE$2.accel);
 			if (car.v < 0) accel = Math.min(SERVICE$2.emergency, -car.v / DT$1);
 			const v0 = car.v;
 			car.v = car.v + accel * DT$1;
 			if (v0 >= 0 && car.v < 0) car.v = 0;
-			car.brake = clamp$17(-accel / SERVICE$2.emergency, 0, 1);
+			car.brake = clamp$19(-accel / SERVICE$2.emergency, 0, 1);
 			let s = car.s + car.v * DT$1;
 			if (s > car.s + nowGap + .02) {
 				s = car.s + Math.max(0, nowGap) + .02;
 				if (nowKey !== "cab") car.v = 0;
 				hold = "contact";
 			}
-			s = clamp$17(s, HALF$4 + .3, path.length - HALF$4 - .3);
+			s = clamp$19(s, HALF$4 + .3, path.length - HALF$4 - .3);
 			car.s = s;
 			car.hold = hold;
 			if (car.mode === "run" && car.s >= leg.s1 - .02 && car.v < .05) {
@@ -86124,7 +86124,7 @@ var FogCityDriveCore = (function(exports) {
 	var ACCEL = 2.4;
 	var PASS_S = 1.9;
 	var ALIGHT_GAP = .95;
-	var clamp$16 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$18 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var wrap$7 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
@@ -86161,7 +86161,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function platformY(p, a, d) {
 			const w = alignment.frameWorld(a, d);
-			if (p.kind === "island") return alignment.railTop(a, clamp$16(d, p.band[0] - .6, p.edge)) + ISLAND_TOP;
+			if (p.kind === "island") return alignment.railTop(a, clamp$18(d, p.band[0] - .6, p.edge)) + ISLAND_TOP;
 			const s = stripTop?.(w.x, w.z);
 			return Number.isFinite(s) ? s : ground(w.x, w.z) + STRIP_TOP;
 		}
@@ -86350,10 +86350,10 @@ var FogCityDriveCore = (function(exports) {
 		if (dist < 35) return false;
 		const fx = viewer.fx ?? Math.sin(viewer.heading), fz = viewer.fz ?? -Math.cos(viewer.heading), l = Math.hypot(fx, fz) || 1;
 		const cos = (dx * fx + dz * fz) / (dist * l);
-		return Math.acos(clamp$16(cos, -1, 1)) > SIGHT_BEHIND;
+		return Math.acos(clamp$18(cos, -1, 1)) > SIGHT_BEHIND;
 	}
 	function turnToward(r, phi, rate) {
-		r.phi = wrap$7(r.phi + clamp$16(wrap$7(phi - r.phi), -rate * DT$1, rate * DT$1));
+		r.phi = wrap$7(r.phi + clamp$18(wrap$7(phi - r.phi), -rate * DT$1, rate * DT$1));
 	}
 	/**
 	* Walk toward (ta, td) in the frame; true on arrival. A walker gives way to anyone standing
@@ -86412,8 +86412,8 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function keepIn(model, r) {
 		const p = model.plats[r.plat];
-		r.a = clamp$16(r.a, p.along[0], p.along[1]);
-		r.d = clamp$16(r.d, p.band[0], p.band[1]);
+		r.a = clamp$18(r.a, p.along[0], p.along[1]);
+		r.d = clamp$18(r.d, p.band[0], p.band[1]);
 	}
 	/** Keep clear of the cab: anyone the cab's body (plus 0.7 m) would reach steps away, on the platform. */
 	function steerClear(model, r, cab) {
@@ -86445,7 +86445,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = exit === "far" ? i : i - p.cluster.length;
 		return [end - dir * .75 * (j + 1), exit === "far" ? p.far.laneOut : p.laneOut];
 	}
-	var queueSpot$1 = (p, q, doorPos) => [doorPos + p.queue[clamp$16(q, 0, p.queue.length - 1)][0], p.queue[clamp$16(q, 0, p.queue.length - 1)][1]];
+	var queueSpot$1 = (p, q, doorPos) => [doorPos + p.queue[clamp$18(q, 0, p.queue.length - 1)][0], p.queue[clamp$18(q, 0, p.queue.length - 1)][1]];
 	var lookAtTrack = (p) => p.platSign > 0 ? -Math.PI / 2 : Math.PI / 2;
 	/**
 	* input: { cars: streetcar state.cars, cab: {x,z,heading,speed}, viewer: {x,z,heading} or {x,z,fx,fz} }
@@ -86756,9 +86756,9 @@ var FogCityDriveCore = (function(exports) {
 				x = w.x;
 				z = w.z;
 				heading = wrap$7(headingOf(w.tx, w.tz) + r.phi);
-				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$16(r.d, lo, hi));
+				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$18(r.d, lo, hi));
 				if (inset > -.45) {
-					const rail = al.railTop(r.a, p.track), f = clamp$16((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
+					const rail = al.railTop(r.a, p.track), f = clamp$18((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
 					y = top + (rail + FLOOR$1 - top) * k;
 				} else y = top;
 				visible = inset < HIDE_INSET;
@@ -87329,21 +87329,21 @@ var FogCityDriveCore = (function(exports) {
 	(local19(...next)[0] - length$4) / rear19;
 	var sideLength = Math.hypot(next[0] - south$4[0], next[1] - south$4[1]);
 	(next[0] - south$4[0]) / sideLength, (next[1] - south$4[1]) / sideLength;
-	var clamp$15 = (n) => Math.max(0, Math.min(1, n));
+	var clamp$17 = (n) => Math.max(0, Math.min(1, n));
 	function paving19(u, d, ground) {
 		const [x, z] = xy19(u, d), h = ground(x, z) + .016;
-		return h + (s$3.grade - h) * clamp$15((u + .03) / 1.18) * clamp$15((d + 4.35) / 2.6);
+		return h + (s$3.grade - h) * clamp$17((u + .03) / 1.18) * clamp$17((d + 4.35) / 2.6);
 	}
 	var apronOuter = -12.4;
 	function apronBack(q) {
-		return 15.72 - 4.97 * clamp$15((-q - 2.76) / 2.14);
+		return 15.72 - 4.97 * clamp$17((-q - 2.76) / 2.14);
 	}
 	function returnGrade(t, q, ground) {
 		const [u, d] = sidePlan(t, q), [x, z] = xy19(u, d), h = ground(x, z) + .016;
 		const datum = s$3.grade + .0186 * Math.max(t, 0) + .0035 * Math.min(5, Math.max(0, -q));
-		const street = clamp$15((d + 4.35) / 2.6);
-		const outer = clamp$15((q - apronOuter) / 6.5);
-		const back = apronBack(q), tie = clamp$15((back - d) / (back - 10)), wharf = clamp$15((-q - 3.03) / 1.64);
+		const street = clamp$17((d + 4.35) / 2.6);
+		const outer = clamp$17((q - apronOuter) / 6.5);
+		const back = apronBack(q), tie = clamp$17((back - d) / (back - 10)), wharf = clamp$17((-q - 3.03) / 1.64);
 		const rear = tie + (1 - tie) * wharf;
 		return h + (datum - h) * street * outer * rear;
 	}
@@ -87577,10 +87577,10 @@ var FogCityDriveCore = (function(exports) {
 		const [x, , z] = northWingPoint(u, 0, out);
 		return [x, z];
 	};
-	var clamp$14 = (t) => Math.max(0, Math.min(1, t));
+	var clamp$16 = (t) => Math.max(0, Math.min(1, t));
 	function northApronGrade(u, out, ground) {
 		const [x, z] = xy$1(u, out), h = ground(x, z);
-		return h + .009 + (s.grade - h - .009) * clamp$14(Math.min(u, length$3 - u) / 1.15) * clamp$14((4.76 - out) / 3.5);
+		return h + .009 + (s.grade - h - .009) * clamp$16(Math.min(u, length$3 - u) / 1.15) * clamp$16((4.76 - out) / 3.5);
 	}
 	function northApronFloor(x, z, ground) {
 		const dx = x - north$3[0], dz = z - north$3[1];
@@ -87617,10 +87617,10 @@ var FogCityDriveCore = (function(exports) {
 		const [x, , z] = gatePoint(u, 0, out);
 		return [x, z];
 	};
-	var clamp$13 = (v) => Math.max(0, Math.min(1, v));
+	var clamp$15 = (v) => Math.max(0, Math.min(1, v));
 	function gateGrade(u, out, ground) {
 		const [x, z] = xy(u, out), terrain = ground(x, z);
-		return terrain + .012 + (gate.grade - terrain - .012) * clamp$13(Math.min(u, length$2 - u) / .85) * clamp$13((3.65 - out) / 2.9);
+		return terrain + .012 + (gate.grade - terrain - .012) * clamp$15(Math.min(u, length$2 - u) / .85) * clamp$15((3.65 - out) / 2.9);
 	}
 	function gateFloor(x, z, ground) {
 		const dx = x - north$2[0], dz = z - north$2[1], a = gate.axis;
@@ -89523,7 +89523,7 @@ var FogCityDriveCore = (function(exports) {
 		return slice?.decks ? southDeckHeight(deckSurfaces(slice.decks)) : null;
 	}
 	var lerp$1 = (x, y, t) => (1 - t) * x + t * y;
-	var clamp$12 = (value, min, max) => Math.max(min, Math.min(max, value));
+	var clamp$14 = (value, min, max) => Math.max(min, Math.min(max, value));
 	function pointInRing(x, z, ring) {
 		let inside = false;
 		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -89541,7 +89541,7 @@ var FogCityDriveCore = (function(exports) {
 	var [landing$1, lowEnd] = ramp$3;
 	var dx = lowEnd[0] - landing$1[0];
 	var dz = lowEnd[1] - landing$1[1];
-	var rampLift = (x, z) => lerp$1(.864, .18, clamp$12(((x - landing$1[0]) * dx + (z - landing$1[1]) * dz) / (dx * dx + dz * dz), 0, 1));
+	var rampLift = (x, z) => lerp$1(.864, .18, clamp$14(((x - landing$1[0]) * dx + (z - landing$1[1]) * dz) / (dx * dx + dz * dz), 0, 1));
 	var platforms = [...grounds_default.stops.map((stop) => ({
 		...stop,
 		lift: () => stop.height
@@ -89732,7 +89732,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return people;
 	}
-	function advance(w, people, player, occupied, dt) {
+	function advance$1(w, people, player, occupied, dt) {
 		const p = w.person;
 		let goal = w.path[w.next];
 		if (!goal.pause && Math.hypot(goal.x - w.x, goal.z - w.z) < .4 * w.pace) {
@@ -89800,7 +89800,7 @@ var FogCityDriveCore = (function(exports) {
 			} : null;
 			const depth = (focus.x - ferry.x) * sin + (focus.z - ferry.z) * cos;
 			for (const shopper of shoppers) {
-				advance(shopper, shoppers, walker, occupied, dt);
+				advance$1(shopper, shoppers, walker, occupied, dt);
 				if (depth < 1.68 && shopper.z >= 23 && Math.abs(shopper.x) > 7) continue;
 				const p = shopper.person;
 				if (p.role === "market vendor") {
@@ -93618,7 +93618,7 @@ var FogCityDriveCore = (function(exports) {
 	* @param {number} max - The max value.
 	* @return {number} The clamped value.
 	*/
-	function clamp$11(value, min, max) {
+	function clamp$13(value, min, max) {
 		return Math.max(min, Math.min(max, value));
 	}
 	/**
@@ -93929,7 +93929,7 @@ var FogCityDriveCore = (function(exports) {
 		* @param {number} max - The max value.
 		* @return {number} The clamped value.
 		*/
-		clamp: clamp$11,
+		clamp: clamp$13,
 		/**
 		* Computes the Euclidean modulo of the given parameters that
 		* is `( ( n % m ) + m ) % m`.
@@ -94494,8 +94494,8 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector2} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$11(this.x, min.x, max.x);
-			this.y = clamp$11(this.y, min.y, max.y);
+			this.x = clamp$13(this.x, min.x, max.x);
+			this.y = clamp$13(this.y, min.y, max.y);
 			return this;
 		}
 		/**
@@ -94509,8 +94509,8 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector2} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$11(this.x, minVal, maxVal);
-			this.y = clamp$11(this.y, minVal, maxVal);
+			this.x = clamp$13(this.x, minVal, maxVal);
+			this.y = clamp$13(this.y, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -94525,7 +94525,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$11(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$13(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -94649,7 +94649,7 @@ var FogCityDriveCore = (function(exports) {
 			const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
 			if (denominator === 0) return Math.PI / 2;
 			const theta = this.dot(v) / denominator;
-			return Math.acos(clamp$11(theta, -1, 1));
+			return Math.acos(clamp$13(theta, -1, 1));
 		}
 		/**
 		* Computes the distance from the given vector to this instance.
@@ -95157,7 +95157,7 @@ var FogCityDriveCore = (function(exports) {
 		* @return {number} The angle in radians.
 		*/
 		angleTo(q) {
-			return 2 * Math.acos(Math.abs(clamp$11(this.dot(q), -1, 1)));
+			return 2 * Math.acos(Math.abs(clamp$13(this.dot(q), -1, 1)));
 		}
 		/**
 		* Rotates this quaternion by a given angular step to the given quaternion.
@@ -95899,9 +95899,9 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector3} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$11(this.x, min.x, max.x);
-			this.y = clamp$11(this.y, min.y, max.y);
-			this.z = clamp$11(this.z, min.z, max.z);
+			this.x = clamp$13(this.x, min.x, max.x);
+			this.y = clamp$13(this.y, min.y, max.y);
+			this.z = clamp$13(this.z, min.z, max.z);
 			return this;
 		}
 		/**
@@ -95915,9 +95915,9 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector3} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$11(this.x, minVal, maxVal);
-			this.y = clamp$11(this.y, minVal, maxVal);
-			this.z = clamp$11(this.z, minVal, maxVal);
+			this.x = clamp$13(this.x, minVal, maxVal);
+			this.y = clamp$13(this.y, minVal, maxVal);
+			this.z = clamp$13(this.z, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -95932,7 +95932,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$11(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$13(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -96142,7 +96142,7 @@ var FogCityDriveCore = (function(exports) {
 			const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
 			if (denominator === 0) return Math.PI / 2;
 			const theta = this.dot(v) / denominator;
-			return Math.acos(clamp$11(theta, -1, 1));
+			return Math.acos(clamp$13(theta, -1, 1));
 		}
 		/**
 		* Computes the distance from the given vector to this instance.
@@ -98249,10 +98249,10 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector4} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$11(this.x, min.x, max.x);
-			this.y = clamp$11(this.y, min.y, max.y);
-			this.z = clamp$11(this.z, min.z, max.z);
-			this.w = clamp$11(this.w, min.w, max.w);
+			this.x = clamp$13(this.x, min.x, max.x);
+			this.y = clamp$13(this.y, min.y, max.y);
+			this.z = clamp$13(this.z, min.z, max.z);
+			this.w = clamp$13(this.w, min.w, max.w);
 			return this;
 		}
 		/**
@@ -98266,10 +98266,10 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector4} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$11(this.x, minVal, maxVal);
-			this.y = clamp$11(this.y, minVal, maxVal);
-			this.z = clamp$11(this.z, minVal, maxVal);
-			this.w = clamp$11(this.w, minVal, maxVal);
+			this.x = clamp$13(this.x, minVal, maxVal);
+			this.y = clamp$13(this.y, minVal, maxVal);
+			this.z = clamp$13(this.z, minVal, maxVal);
+			this.w = clamp$13(this.w, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -98284,7 +98284,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$11(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$13(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -99631,7 +99631,7 @@ var FogCityDriveCore = (function(exports) {
 			const m31 = te[2], m32 = te[6], m33 = te[10];
 			switch (order) {
 				case "XYZ":
-					this._y = Math.asin(clamp$11(m13, -1, 1));
+					this._y = Math.asin(clamp$13(m13, -1, 1));
 					if (Math.abs(m13) < .9999999) {
 						this._x = Math.atan2(-m23, m33);
 						this._z = Math.atan2(-m12, m11);
@@ -99641,7 +99641,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "YXZ":
-					this._x = Math.asin(-clamp$11(m23, -1, 1));
+					this._x = Math.asin(-clamp$13(m23, -1, 1));
 					if (Math.abs(m23) < .9999999) {
 						this._y = Math.atan2(m13, m33);
 						this._z = Math.atan2(m21, m22);
@@ -99651,7 +99651,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "ZXY":
-					this._x = Math.asin(clamp$11(m32, -1, 1));
+					this._x = Math.asin(clamp$13(m32, -1, 1));
 					if (Math.abs(m32) < .9999999) {
 						this._y = Math.atan2(-m31, m33);
 						this._z = Math.atan2(-m12, m22);
@@ -99661,7 +99661,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "ZYX":
-					this._y = Math.asin(-clamp$11(m31, -1, 1));
+					this._y = Math.asin(-clamp$13(m31, -1, 1));
 					if (Math.abs(m31) < .9999999) {
 						this._x = Math.atan2(m32, m33);
 						this._z = Math.atan2(m21, m11);
@@ -99671,7 +99671,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "YZX":
-					this._z = Math.asin(clamp$11(m21, -1, 1));
+					this._z = Math.asin(clamp$13(m21, -1, 1));
 					if (Math.abs(m21) < .9999999) {
 						this._x = Math.atan2(-m23, m22);
 						this._y = Math.atan2(-m31, m11);
@@ -99681,7 +99681,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "XZY":
-					this._z = Math.asin(-clamp$11(m12, -1, 1));
+					this._z = Math.asin(-clamp$13(m12, -1, 1));
 					if (Math.abs(m12) < .9999999) {
 						this._x = Math.atan2(m32, m22);
 						this._y = Math.atan2(m13, m11);
@@ -101381,8 +101381,8 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		setHSL(h, s, l, colorSpace = ColorManagement.workingColorSpace) {
 			h = euclideanModulo(h, 1);
-			s = clamp$11(s, 0, 1);
-			l = clamp$11(l, 0, 1);
+			s = clamp$13(s, 0, 1);
+			l = clamp$13(l, 0, 1);
 			if (s === 0) this.r = this.g = this.b = l;
 			else {
 				const p = l <= .5 ? l * (1 + s) : l + s - l * s;
@@ -101535,7 +101535,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		getHex(colorSpace = SRGBColorSpace) {
 			ColorManagement.workingToColorSpace(_color.copy(this), colorSpace);
-			return Math.round(clamp$11(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp$11(_color.g * 255, 0, 255)) * 256 + Math.round(clamp$11(_color.b * 255, 0, 255));
+			return Math.round(clamp$13(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp$13(_color.g * 255, 0, 255)) * 256 + Math.round(clamp$13(_color.b * 255, 0, 255));
 		}
 		/**
 		* Returns the hexadecimal value of this color as a string (for example, 'FFFFFF').
@@ -109022,13 +109022,13 @@ var FogCityDriveCore = (function(exports) {
 				vec.crossVectors(tangents[i - 1], tangents[i]);
 				if (vec.length() > Number.EPSILON) {
 					vec.normalize();
-					const theta = Math.acos(clamp$11(tangents[i - 1].dot(tangents[i]), -1, 1));
+					const theta = Math.acos(clamp$13(tangents[i - 1].dot(tangents[i]), -1, 1));
 					normals[i].applyMatrix4(mat.makeRotationAxis(vec, theta));
 				}
 				binormals[i].crossVectors(tangents[i], normals[i]);
 			}
 			if (closed === true) {
-				let theta = Math.acos(clamp$11(normals[0].dot(normals[segments]), -1, 1));
+				let theta = Math.acos(clamp$13(normals[0].dot(normals[segments]), -1, 1));
 				theta /= segments;
 				if (tangents[0].dot(vec.crossVectors(normals[0], normals[segments])) > 0) theta = -theta;
 				for (let i = 1; i <= segments; i++) {
@@ -110395,7 +110395,7 @@ var FogCityDriveCore = (function(exports) {
 				phiLength
 			};
 			segments = Math.floor(segments);
-			phiLength = clamp$11(phiLength, 0, Math.PI * 2);
+			phiLength = clamp$13(phiLength, 0, Math.PI * 2);
 			const indices = [];
 			const vertices = [];
 			const uvs = [];
@@ -115990,7 +115990,7 @@ var FogCityDriveCore = (function(exports) {
 		return mixamo ? "jog" : have("run") ? "run" : locomotion;
 	}
 	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
-	function ease$1(u) {
+	function ease$2(u) {
 		return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
 	}
 	/**
@@ -116008,7 +116008,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = dodge.sx - dodge.tx;
 		const dz = dodge.sz - dodge.tz;
 		if (Math.sqrt(dx * dx + dz * dz) * 1.5 > 6 * (dodge.dur / 60) + 1e-9) return out;
-		const k = 1 - ease$1((dodge.t + alpha) / dodge.dur);
+		const k = 1 - ease$2((dodge.t + alpha) / dodge.dur);
 		out.x = dx * k;
 		out.z = dz * k;
 		return out;
@@ -118201,8 +118201,10 @@ var FogCityDriveCore = (function(exports) {
 	* The run club on the drive's ground (main.js: `createRunClub(scene,ground,marinaSeed,knocks)`, the
 	* game's `ground`), its loose things added to `knocks`. `step(view, dt)` is the club's update for
 	* one tick with the cab for its camera; `nearby(point)`, `people()`, `items`, `packed(record)`.
+	* `social`: the green's visitors (core/green-visitors.mjs createGreenVisitors), which run-club.js makes
+	* itself (`const social=createGreenVisitors(scene,ground,socialSeed);`); none without.
 	*/
-	function createRunClub(ground, { knocks = null } = {}) {
+	function createRunClub(ground, { knocks = null, social: visitors = null } = {}) {
 		const people = positions.map((p, i) => ({
 			id: 761e3 + i,
 			x: p.x,
@@ -118245,7 +118247,8 @@ var FogCityDriveCore = (function(exports) {
 			homeZ: null
 		}));
 		let visible = false;
-		const social = {
+		const social = visitors ?? {
+			step() {},
 			nearby: () => [],
 			people: () => []
 		};
@@ -118253,6 +118256,7 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			/** run-club.js update(dt,camera) for one tick (the view's camera: the cab). */
 			step(view, dt) {
+				social.step(view, dt);
 				visible = Math.hypot(view.x - bench[0], view.z - bench[1]) < 265;
 				if (!visible) return;
 				for (const a of actors) {
@@ -118323,6 +118327,493 @@ var FogCityDriveCore = (function(exports) {
 				});
 				return out;
 			}
+		};
+	}
+	//#endregion
+	//#region waterfront/marina-trail/green-social.mjs
+	var LAWN_SPOTS = Object.freeze([
+		[-4241, -1198],
+		[-4222, -1207],
+		[-4221, -1188],
+		[-4205, -1198],
+		[-4253, -1208]
+	]);
+	var SOLO = ["dance", "pushup"];
+	var PAIRED = [
+		"laugh",
+		"hug",
+		"kiss"
+	];
+	var CONTACT_DISTANCE = {
+		laugh: 1.2,
+		hug: .47,
+		kiss: .34
+	};
+	var CONTACT_SECONDS = {
+		laugh: 4.3,
+		hug: 2.5,
+		kiss: 1.4
+	};
+	var TAU$2 = Math.PI * 2;
+	function generator(seed) {
+		let state = seed >>> 0;
+		return () => {
+			state = state + 1831565813 >>> 0;
+			let value = Math.imul(state ^ state >>> 15, 1 | state);
+			value = value + Math.imul(value ^ value >>> 7, 61 | value) ^ value;
+			return ((value ^ value >>> 14) >>> 0) / 4294967296;
+		};
+	}
+	function shuffled(values, random) {
+		const items = [...values];
+		for (let i = items.length - 1; i > 0; i--) {
+			const j = Math.floor(random() * (i + 1));
+			[items[i], items[j]] = [items[j], items[i]];
+		}
+		return items;
+	}
+	var ease$1 = (t) => t * t * (3 - 2 * t);
+	var clamp$12 = (t) => Math.max(0, Math.min(1, t));
+	var bearing = (dx, dz) => Math.atan2(dx, -dz);
+	function greenVisit(seed, visit, socialModels, sportModels) {
+		if (socialModels.length < 4 || sportModels.length < 2) throw new Error("Marina Green needs four social and two sport outfits");
+		const random = generator(seed >>> 0 ^ Math.imul(visit + 1, 2654435761));
+		const spots = shuffled(LAWN_SPOTS, random), social = shuffled(socialModels, random), sport = shuffled(sportModels, random);
+		const pairOrder = shuffled(PAIRED, random), soloOrder = shuffled(SOLO, random);
+		let next = 0;
+		return Array.from({ length: 4 }, (_, i) => {
+			const paired = i % 2 === 0, order = paired ? pairOrder : soloOrder, offset = Math.floor(i / 2);
+			const activities = order.map((_, j) => order[(offset + j) % order.length]);
+			const [x, z] = spots[i], direction = random() * TAU$2, models = paired ? social : sport;
+			return {
+				id: i,
+				x,
+				z,
+				ax: Math.cos(direction),
+				az: Math.sin(direction),
+				paired,
+				activities,
+				actors: Array.from({ length: paired ? 2 : 1 }, () => ({
+					id: next++,
+					model: models.pop()
+				})),
+				pace: 1.05 + .3 * random(),
+				outer: 4.6 + .65 * random(),
+				start: random() * 23,
+				tempo: .78 + .26 * random(),
+				hold: 2 + 2 * random()
+			};
+		});
+	}
+	function greenMoment(group, elapsed, role, supports) {
+		const { ax, az, outer, pace, paired } = group, sign = role === 0 ? -1 : 1;
+		const turnTime = 1.25;
+		const period = 2 * (outer / pace + .5) + (paired ? 7 : 10) + 2 * turnTime + group.hold;
+		const total = Math.max(0, elapsed) + group.start, cycle = Math.floor(total / period);
+		const t = total % period;
+		const event = group.activities[cycle % group.activities.length];
+		const supported = !supports || supports(event);
+		const gap = event === "kiss" ? group.kissDistance ?? CONTACT_DISTANCE.kiss : CONTACT_DISTANCE[event];
+		const resting = paired ? supported ? gap / 2 : .66 : 0;
+		const distance = outer - resting, walkTime = distance / pace + .5;
+		const socialTime = paired ? CONTACT_SECONDS[event] + 1.5 : 10;
+		const toward = bearing(-sign * ax, -sign * az);
+		let radius = outer, heading = toward, activity = "idle", intensity = 0, speed = 0, phase = 0;
+		const walk = (time, outward) => {
+			const ramp = .5, at = Math.min(time, walkTime);
+			const metres = at < ramp ? .5 * pace * at * at / ramp : at > walkTime - ramp ? distance - .5 * pace * (walkTime - at) ** 2 / ramp : pace * (at - .5 * ramp);
+			speed = pace * clamp$12(Math.min(at, walkTime - at) / ramp);
+			radius = outward ? resting + metres : outer - metres;
+			heading = outward ? toward + Math.PI : toward;
+			activity = speed > .06 ? "walk" : "idle";
+			phase = metres / .83 % 1;
+		};
+		if (t < walkTime) walk(t, false);
+		else if (t < walkTime + socialTime && supported) {
+			const at = t - walkTime;
+			radius = resting;
+			if (paired) {
+				intensity = ease$1(clamp$12(Math.min(at / .75, (socialTime - at) / .75)));
+				phase = (at * group.tempo + (event === "laugh" ? role * .18 : 0)) % 1;
+			} else {
+				intensity = ease$1(clamp$12(Math.min(at / .85, (socialTime - at) / .85)));
+				phase = at * group.tempo * (event === "pushup" ? .64 : 1.05) % 1;
+			}
+			activity = intensity > .001 ? event : "idle";
+		} else if (t < walkTime + socialTime) radius = resting;
+		else if (t < walkTime + socialTime + turnTime) {
+			radius = resting;
+			heading = toward + Math.PI * ease$1((t - walkTime - socialTime) / turnTime);
+		} else if (t < 2 * walkTime + socialTime + turnTime) walk(t - walkTime - socialTime - turnTime, true);
+		else {
+			const at = t - (2 * walkTime + socialTime + turnTime);
+			heading = toward + Math.PI * (1 - ease$1(clamp$12((at - group.hold) / turnTime)));
+		}
+		return {
+			activity,
+			role,
+			phase,
+			intensity,
+			speed,
+			heading,
+			x: group.x + sign * ax * radius,
+			z: group.z + sign * az * radius
+		};
+	}
+	//#endregion
+	//#region visionos/core/green-visitors.mjs
+	var CENTRE$3 = [-4230, -1197];
+	var ENTER = 118;
+	var LEAVE = 150;
+	var PERSON_ID = 761200;
+	var social = CROWD_FILES.map((file) => ({ id: file.split("/").at(-1).replace(".glb", "") }));
+	var sport = RUNNERS.map(({ id }) => ({ id }));
+	var clamp$11 = (value, min, max) => Math.max(min, Math.min(max, value));
+	var tau$1 = Math.PI * 2;
+	/**
+	* The green's numbers: its middle and the camera's reach for a visit (in and out), the first
+	* person's id, the activities green-poses.js knows (in the order GREEN_MOVE's activity counts them),
+	* the kiss reach's steps (the record's `kiss` lists from `from` every `step`), and the idle samples'
+	* rate (the record's `idle` a sixtieth of a second apart).
+	*/
+	var GREEN = Object.freeze({
+		centre: Object.freeze([...CENTRE$3]),
+		enter: ENTER,
+		leave: LEAVE,
+		personId: PERSON_ID,
+		/** green-poses.js `const activities=new Set(['walk','idle','dance','pushup','laugh','hug','kiss']);` */
+		activities: Object.freeze([
+			"walk",
+			"idle",
+			"dance",
+			"pushup",
+			"laugh",
+			"hug",
+			"kiss"
+		]),
+		kiss: Object.freeze({
+			from: -.27,
+			step: .001,
+			count: 541
+		}),
+		idleRate: 60,
+		/** The idle samples' points, in the order the record lists them. */
+		idlePoints: Object.freeze([
+			"toeL",
+			"toeR",
+			"shoulderL",
+			"head",
+			"footL"
+		]),
+		social: Object.freeze(social.map((m) => m.id)),
+		sport: Object.freeze(sport.map((m) => m.id))
+	});
+	Object.freeze([
+		"id",
+		"activity",
+		"phase",
+		"intensity",
+		"role",
+		"partnerHeightDelta"
+	]);
+	/** What a body the record lists can do (green-poses.js supports(name)). */
+	var supported = (outfit, name) => !!outfit.supports?.[name];
+	/** green-poses.js kissReach(delta) as the record samples it: null where the body has no lips to measure. */
+	function kissReach(outfit, delta) {
+		const table = outfit.kiss;
+		if (!table || !supported(outfit, "kiss")) return null;
+		const { from, step, count } = GREEN.kiss;
+		const at = (clamp$11(delta, from, from + step * (count - 1)) - from) / step, k = Math.min(count - 2, Math.floor(at)), u = at - k;
+		const a = table[k], b = table[k + 1];
+		if (a == null || b == null) return null;
+		return a + (b - a) * u;
+	}
+	/** The idle clip's point `p` (GREEN.idlePoints) of a body at the clip's time `t`, in the body's own frame. */
+	function idlePoint(outfit, t, p) {
+		const { samples } = outfit.idle, n = samples.length / 15 - 1;
+		const at = Math.min(n, Math.max(0, t * GREEN.idleRate)), k = Math.min(n - 1, Math.floor(at)), u = at - k;
+		const a = k * 15 + p * 3, b = a + 15;
+		return [
+			samples[a] + (samples[b] - samples[a]) * u,
+			samples[a + 1] + (samples[b + 1] - samples[a + 1]) * u,
+			samples[a + 2] + (samples[b + 2] - samples[a + 2]) * u
+		];
+	}
+	/**
+	* Where a push-up puts the head and the left foot (green-poses.js update's push-up: the body
+	* rolled about its toes, `pivot.rotation.x=-tilt*k` and lifted so the lower toe stays just on the
+	* ground), in the body's own frame.
+	*/
+	function pushupPoints(outfit, idleTime, phase, intensity) {
+		const k = clamp$11(intensity, 0, 1), beat = Math.sin(tau$1 * phase);
+		const toe = idlePoint(outfit, idleTime, 0), toeR = idlePoint(outfit, idleTime, 1), shoulder = idlePoint(outfit, idleTime, 2);
+		const toeY = toe[1], toeZ = toe[2];
+		const dy = shoulder[1] - toeY, dz = shoulder[2] - toeZ;
+		const extension = (.54 - .24 * beat) * outfit.idle.arm;
+		const a = -(Math.atan2(dz, dy) + Math.acos(clamp$11(extension / Math.hypot(dy, dz), 0, 1))) * k, c = Math.cos(a), s = Math.sin(a);
+		const turn = ([x, y, z]) => [
+			x,
+			c * y - s * z,
+			s * y + c * z
+		];
+		const low = turn(toe), newToeZ = low[2];
+		const lift = [
+			0,
+			(.022 - Math.min(low[1], turn(toeR)[1])) * k,
+			toeZ - newToeZ
+		];
+		const place = (p) => {
+			const q = turn(p);
+			return [
+				q[0] + lift[0],
+				q[1] + lift[1],
+				q[2] + lift[2]
+			];
+		};
+		return {
+			head: place(idlePoint(outfit, idleTime, 3)),
+			foot: place(idlePoint(outfit, idleTime, 4))
+		};
+	}
+	/** three.js's AnimationAction time after a step of `delta` (a repeating clip of `duration` s). */
+	function advance(time, delta, duration) {
+		if (delta === 0) return time;
+		let t = time + delta;
+		if (t >= duration || t < 0) t -= duration * Math.floor(t / duration);
+		return t;
+	}
+	/**
+	* The green's visitors on the drive's ground (run-club.js: `createGreenVisitors(scene,ground,socialSeed)`).
+	* `seed`: the visits' seed (the page's is `marinaSeed`, else a new one each session); `outfits()`:
+	* the near bodies' record's `green` (null: no bodies, and no visitors, as the page without its
+	* models). `step(view, dt)` is the module's update for one tick with the cab for its camera;
+	* `nearby(point)`, `people()`, `packed()`, `greenPacked()`, `fallsPacked()`, `info()`.
+	*/
+	function createGreenVisitors(ground, { seed = 1, outfits = () => null } = {}) {
+		const session = seed >>> 0;
+		let visit = 0, time = 0, started = false, ready = [], sites = [], loaded = [];
+		function start() {
+			visit++;
+			time = 0;
+			started = true;
+			loaded = [];
+			sites = greenVisit(session, visit, social.map((m) => m.id), sport.map((m) => m.id));
+			const record = outfits();
+			if (!record) return;
+			const byId = new Map([...record.social, ...record.sport].map((o) => [o.id, o]));
+			for (const site of sites) {
+				const pair = site.actors.map((member, role) => {
+					const outfit = byId.get(member.model);
+					if (!outfit) return null;
+					return {
+						person: {
+							id: PERSON_ID + site.actors[role].id,
+							x: 0,
+							z: 0,
+							heading: 0,
+							v: 0,
+							type: "walker",
+							knockable: true
+						},
+						stride: 0,
+						role,
+						model: site.actors[role].model,
+						outfit,
+						headHeight: outfit.headHeight,
+						idle: 0,
+						walk: 0,
+						plays: [],
+						state: null,
+						performed: null,
+						y: 0,
+						partnerHeightDelta: 0
+					};
+				});
+				if (pair.some((member) => !member)) continue;
+				if (site.paired && pair.every((member) => supported(member.outfit, "kiss"))) {
+					const heights = pair.map(({ role, headHeight }) => {
+						const offset = (role === 0 ? -1 : 1) * .17;
+						return headHeight + ground(site.x + site.ax * offset, site.z + site.az * offset);
+					});
+					const reaches = pair.map(({ outfit, role }) => kissReach(outfit, heights[1 - role] - heights[role]));
+					if (reaches.every((reach) => Number.isFinite(reach) && reach > 0)) site.kissDistance = reaches[0] + reaches[1];
+				}
+				loaded.push({
+					site,
+					pair,
+					lost: 0,
+					supports: (activity) => (activity !== "kiss" || site.kissDistance != null) && pair.every((m) => supported(m.outfit, activity))
+				});
+			}
+		}
+		function end() {
+			started = false;
+			ready = [];
+			sites = [];
+			loaded = [];
+		}
+		/**
+		* green-poses.js update's mixer for one step: the activity it performs (what the body cannot do
+		* is done standing), the idle, walk and contact clips' weights and the clips' times after the step.
+		*/
+		function perform(member, { activity = "idle", intensity = 1, speed = 0, dt = 0 }) {
+			const { outfit } = member;
+			if (!supported(outfit, activity)) activity = "idle";
+			const gait = activity === "walk" ? clamp$11(speed / 1.05, 0, 1) : 0;
+			const contact = activity === "kiss" && outfit.mouth ? clamp$11(intensity, 0, 1) : 0;
+			const walkScale = clamp$11(speed / 1.2, .45, 1.5), step = Math.max(0, dt);
+			member.idle = advance(member.idle, step, outfit.clips.idle[1]);
+			member.walk = advance(member.walk, walkScale * step, outfit.clips.walk[1]);
+			member.plays = [];
+			if (1 - gait - contact > 0) member.plays.push(outfit.clips.idle[0], member.idle, 1 - gait - contact);
+			if (gait > 0) member.plays.push(outfit.clips.walk[0], member.walk, gait);
+			if (contact > 0) member.plays.push(outfit.clips.idle[0], 0, contact);
+			return activity;
+		}
+		return {
+			/** green-visitors.js update(dt,camera) for one tick (the view's camera: the cab). */
+			step(view, dt) {
+				const distance = Math.hypot(view.x - CENTRE$3[0], view.z - CENTRE$3[1]);
+				if (started && distance > LEAVE) end();
+				if (!started && distance < ENTER) start();
+				if (!started) return;
+				time += Math.max(0, dt);
+				for (const group of ready) {
+					const { site, pair, supports } = group;
+					if (pair.some((m) => m.person.fall)) group.lost += Math.max(0, dt);
+					for (const member of pair) {
+						const state = greenMoment(site, time - group.lost, member.role, supports), p = member.person;
+						if (p.fall) {
+							state.x = p.x;
+							state.z = p.z;
+							state.heading = p.heading;
+							state.speed = p.v;
+							state.activity = p.v > .1 ? "walk" : "idle";
+							state.intensity = 0;
+							member.stride += p.v * dt / .83;
+							state.phase = member.stride % 1;
+						} else {
+							p.x = state.x;
+							p.z = state.z;
+							p.heading = state.heading;
+							p.v = 0;
+						}
+						const y = ground(state.x, state.z) + .045;
+						p.y = y;
+						member.state = state;
+						member.y = y;
+					}
+					for (const member of pair) {
+						const other = pair[1 - member.role], { state } = member;
+						const partnerHeightDelta = other ? other.y + other.headHeight - member.y - member.headHeight : 0;
+						member.partnerHeightDelta = partnerHeightDelta;
+						member.performed = perform(member, {
+							...state,
+							dt,
+							partnerHeightDelta
+						});
+					}
+				}
+				if (loaded.length) {
+					for (const group of loaded) {
+						ready.push(group);
+						ready.sort((a, b) => a.site.id - b.site.id);
+					}
+					loaded = [];
+				}
+			},
+			nearby(p) {
+				if (!started || Math.hypot(p.x - CENTRE$3[0], p.z - CENTRE$3[1]) > 64) return [];
+				const hit = [];
+				for (const { pair } of ready) for (const m of pair) {
+					if (!m.state || Math.hypot(m.state.x - p.x, m.state.z - p.z) >= 8) continue;
+					hit.push({
+						x: m.state.x,
+						z: m.state.z,
+						r: .29,
+						person: true
+					});
+					if (m.performed === "pushup" && m.outfit.idle) {
+						const { head: h, foot: f } = pushupPoints(m.outfit, m.idle, m.state.phase, m.state.intensity);
+						const c = Math.cos(-m.state.heading), s = Math.sin(-m.state.heading), wx = (q) => m.state.x + q[0] * c + q[2] * s, wz = (q) => m.state.z - q[0] * s + q[2] * c;
+						const hx = wx(h), hz = wz(h), feet = {
+							x: wx(f),
+							z: wz(f)
+						};
+						for (const f of [.25, .75]) hit.push({
+							x: feet.x + (hx - feet.x) * f,
+							z: feet.z + (hz - feet.z) * f,
+							r: .28,
+							person: true
+						});
+					}
+				}
+				return hit;
+			},
+			/** The people themselves, for promenade/tumble.mjs. */
+			people: () => started ? ready.flatMap(({ pair }) => pair.filter((m) => m.state).map((m) => m.person)) : [],
+			/**
+			* The visitors drawn, as the near bodies' rows (core/near-bodies.mjs NEAR_ROW, then NEAR_PLAY
+			* each): each in their body (the record's), where the page stands its anchor
+			* (`member.anchor.position.set(state.x,y,state.z);member.anchor.rotation.y=-state.heading;`),
+			* with no shoe lift (the page's visitors have no HumanFeet), playing the clips their mixer plays.
+			*/
+			packed() {
+				if (!started) return [];
+				const out = [];
+				for (const { pair } of ready) for (const m of pair) {
+					if (!m.state) continue;
+					out.push(m.person.id, m.outfit.body, m.state.x, m.y, m.state.z, m.state.heading, m.y - 1e3, 0, m.plays.length / 3, ...m.plays);
+				}
+				return out;
+			},
+			/** The activities laid over those rows' clips (GREEN_MOVE), in their order: none for one only walking or idling. */
+			greenPacked() {
+				if (!started) return [];
+				const out = [];
+				for (const { pair } of ready) for (const m of pair) {
+					if (!m.state) continue;
+					if (m.performed === "walk" || m.performed === "idle" || !(m.state.intensity > 0)) continue;
+					out.push(m.person.id, GREEN.activities.indexOf(m.performed), m.state.phase, m.state.intensity, m.role, m.partnerHeightDelta);
+				}
+				return out;
+			},
+			/**
+			* The visitors who are down (green-visitors.js: `if(member.body.pose(member.actor.root,member.person)...)`,
+			* after the pose), as the near bodies' falls (NEAR_FALL), in the order of packed()'s rows.
+			*/
+			fallsPacked() {
+				if (!started) return [];
+				const out = [];
+				for (const { pair } of ready) for (const m of pair) if (m.state && m.person.fall?.points) packNearFall(out, m.person);
+				return out;
+			},
+			/** green-visitors.js info(): the seed, the visit, its clock and the groups with their members. */
+			info: () => ({
+				seed: session,
+				visit,
+				time,
+				planned: sites.length,
+				groups: ready.map(({ site, pair }) => ({
+					id: site.id,
+					center: [site.x, site.z],
+					kissDistance: site.kissDistance,
+					members: pair.filter((m) => m.state).map((m) => ({
+						id: m.person.id,
+						model: m.model,
+						activity: m.performed,
+						role: m.role,
+						phase: m.state.phase,
+						intensity: m.state.intensity,
+						x: m.state.x,
+						y: m.y,
+						z: m.state.z,
+						heading: m.state.heading,
+						idle: m.idle,
+						walk: m.walk
+					}))
+				}))
+			})
 		};
 	}
 	//#endregion
@@ -172383,7 +172874,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 89;
+	var CORE_VERSION = 90;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173390,7 +173881,14 @@ var FogCityDriveCore = (function(exports) {
 		} });
 		let bikeShare = null;
 		if (!harness) knocks.add({ near: (point, reach) => bikeShare ? bikeShare.source.near(point, reach) : [] });
-		const runClub = harness ? null : context?.runClub !== void 0 ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
+		const greenVisitors = harness || context?.runClub !== void 0 || context?.roads ? null : createGreenVisitors(ground, {
+			seed: options.marinaSeed ?? 1,
+			outfits: () => nearRecord?.green ?? null
+		});
+		const runClub = harness ? null : context?.runClub !== void 0 ? context.runClub : context?.roads ? null : createRunClub(ground, {
+			knocks,
+			social: greenVisitors
+		});
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
 		if (!harness) knocks.add({ near: (point, reach) => streetWalkers ? streetWalkers.patios.near(point, reach) : [] });
 		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
@@ -174174,18 +174672,34 @@ var FogCityDriveCore = (function(exports) {
 		* its NEAR_PLAY clips; none without the record or on empty pavements.
 		*/
 		function nearPacked() {
-			const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
-			if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
-			return Float64Array.from([...nearBodies ? nearBodies.packed() : NO_ONE, ...club], (n) => finite(n));
+			const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE, green = greenVisitors && nearRecord ? greenVisitors.packed() : NO_ONE;
+			if (!club.length && !green.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+			return Float64Array.from([
+				...nearBodies ? nearBodies.packed() : NO_ONE,
+				...club,
+				...green
+			], (n) => finite(n));
 		}
 		/**
 		* The falls among the near bodies after the last tick (core/near-bodies.mjs NEAR_FALL each): the
 		* people knocked over, leaping or getting up whose skeleton follows the tumble's joints after the
-		* clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`).
+		* clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`), then the green's visitors
+		* (green-visitors.js `member.body.pose(member.actor.root,member.person)`).
 		*/
 		function nearFallsPacked() {
-			const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;
-			return Float64Array.from([...nearBodies ? nearBodies.fallsPacked() : NO_ONE, ...club], (n) => finite(n));
+			const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE, green = greenVisitors && nearRecord ? greenVisitors.fallsPacked() : NO_ONE;
+			return Float64Array.from([
+				...nearBodies ? nearBodies.fallsPacked() : NO_ONE,
+				...club,
+				...green
+			], (n) => finite(n));
+		}
+		/**
+		* The green's visitors who dance, do push-ups, laugh, hug or kiss after the last tick (core/green-visitors.mjs
+		* greenPacked, GREEN_MOVE each: green-poses.js laid over their clips), which the app lays over their bones.
+		*/
+		function nearGreenPacked() {
+			return Float64Array.from(greenVisitors && nearRecord ? greenVisitors.greenPacked() : NO_ONE, (n) => finite(n));
 		}
 		/**
 		* Who carries a canvas tote among the near bodies after the last tick (core/near-bodies.mjs
@@ -177443,7 +177957,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 89,
+				coreVersion: 90,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -177544,6 +178058,8 @@ var FogCityDriveCore = (function(exports) {
 			streetKit: kit,
 			/** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
 			runClub,
+			/** The visitors on Marina Green (core/green-visitors.mjs createGreenVisitors), or null. */
+			greenVisitors,
 			/** Jefferson Street's props (core/jefferson.mjs createJefferson: stands, obstacles, nearby, loosen), or null. */
 			jefferson,
 			/** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
@@ -177561,6 +178077,7 @@ var FogCityDriveCore = (function(exports) {
 			nearFallsPacked,
 			nearTotesPacked,
 			nearGesturesPacked,
+			nearGreenPacked,
 			boardingRecord,
 			boardingPacked,
 			boardingWalker,
@@ -178488,6 +179005,12 @@ var FogCityDriveCore = (function(exports) {
 			* person's id, the gesture, its weight, the view's clock and the person's offset (NearGesture).
 			*/
 			nearGestures: () => core.nearGesturesPacked(),
+			/**
+			* The green's visitors posed over their clips after the last tick (drive-core.mjs nearGreenPacked;
+			* core/green-visitors.mjs GREEN_MOVE): for each, the person's id, the activity, its phase and
+			* intensity, their role in the pair and how much higher the partner's head is.
+			*/
+			nearGreen: () => core.nearGreenPacked(),
 			/**
 			* The fare's rider getting into and out of the cab as the game draws it, from the record (the
 			* text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows

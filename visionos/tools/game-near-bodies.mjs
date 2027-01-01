@@ -27,6 +27,9 @@ import { oneDraw, sprintNote } from '../core/near-bodies.mjs';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';
 import { RUN_CLUB } from '../core/run-club.mjs';
+import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
+import { createGreenActor } from '../../waterfront/marina-trail/green-poses.js';
+import { GREEN } from '../core/green-visitors.mjs';
 
 const root = new URL('../../', import.meta.url);
 
@@ -44,6 +47,13 @@ export const runnerBytes = async (p) => p.startsWith('file:') ? new Uint8Array(w
 
 /** The runner models the view draws its joggers in (runners/index.js RUNNERS, in its order), as the repository holds them. */
 export const RUNNER_FILES = Object.freeze(RUNNERS.map((r) => relative(fileURLToPath(root), fileURLToPath(r.url)).split('\\').join('/')));
+
+/**
+ * The crowd's bodies the riders leave out (occupants/roster.mjs RIDER_FILES drops Male_Adult_10), which
+ * the Marina Green visitors wear with the rest (green-visitors.js: every one of CROWD_FILES). In the near
+ * clips file after the runners'.
+ */
+export const VISITOR_FILES = Object.freeze(CROWD_FILES.filter((file) => !RIDER_FILES.includes(file)));
 
 /** The scene's files (export-scene.mjs exportNearBodies): the clips' keyframes, and the record the drive core takes. */
 export const NEAR_CLIPS_FILE = 'near-clips.fcclip';
@@ -69,7 +79,10 @@ export async function gameNearBodies() {
   for (const r of RUNNERS) runners.push(await PlayerBodies.load(runnerBytes, false, r.url, {}));
   // (and the Marina run club's jumping jacks each runner body plays, after its own clips)
   const runClub = runners.map((k, i) => runClubClips(RUNNERS[i].id, k));
-  return { files: RIDER_FILES, kinds, bank, runners: { files: RUNNER_FILES, ids: RUNNERS.map((r) => r.id), kinds: runners, runClub } };
+  // (and the crowd's bodies the riders leave out, for the green's visitors: their own clips only)
+  const visitors = [];
+  for (const file of VISITOR_FILES) visitors.push(await PlayerBodies.load(gameBytes, false, file, {}));
+  return { files: RIDER_FILES, kinds, bank, runners: { files: RUNNER_FILES, ids: RUNNERS.map((r) => r.id), kinds: runners, runClub }, visitors: { files: VISITOR_FILES, kinds: visitors } };
 }
 
 /**
@@ -195,9 +208,10 @@ export function runnerRig(kind) {
 export function clipsOf(kind, bank) {
   return bank ? [...kind.clips, ...[...bank.clips.keys()].map((name) => bank.clipFor(name, kind.gltf.scene))] : [...kind.clips];
 }
-/** The bodies of the near clips file, in its order: RIDER_FILES' with the bank, then the runners' without ([file, kind, bank]). */
-export function nearBodiesInOrder({ files, kinds, bank, runners }) {
-  return [...kinds.map((k, i) => [files[i], k, bank]), ...runners.kinds.map((k, i) => [runners.files[i], k, null, runners.runClub?.[i] ?? {}])];
+/** The bodies of the near clips file, in its order: RIDER_FILES' with the bank, then the runners' without, then the visitors' without ([file, kind, bank]). */
+export function nearBodiesInOrder({ files, kinds, bank, runners, visitors }) {
+  return [...kinds.map((k, i) => [files[i], k, bank]), ...runners.kinds.map((k, i) => [runners.files[i], k, null, runners.runClub?.[i] ?? {}]),
+    ...(visitors?.kinds ?? []).map((k, i) => [visitors.files[i], k, null])];
 }
 
 /**
@@ -205,7 +219,7 @@ export function nearBodiesInOrder({ files, kinds, bank, runners }) {
  * the speeds PlayerBodies reads from the model's and the dodge file's notes, and the clips by name
  * and length in the order PlayerBodies looks them up; the bank's clips by name and length.
  */
-export function nearCore({ files, kinds, bank, runners }) {
+export function nearCore({ files, kinds, bank, runners, visitors }) {
   const of = (k, file) => ({ file, walkSpeedMps: k.walkSpeed, runSpeedMps: k.runSpeed, sprintSpeedMps: k.sprintSpeed, clips: k.clips.map((c) => [c.name, c.duration]) });
   return {
     source: 'src/render/crowd-humans.ts, src/render/player-body.ts, src/render/crowd-activities.ts, waterfront/promenade/runners/index.js',
@@ -213,7 +227,65 @@ export function nearCore({ files, kinds, bank, runners }) {
     activity: [...bank.clips].map(([name, c]) => [name, c.duration]),
     // (the joggers' bodies: in the near clips file after the riders', so a jogger's body there is RIDER_FILES.length + its place here)
     runners: runners.kinds.map((k, i) => ({ id: runners.ids[i], ...of(k, runners.files[i]), ...runClubOf(k, runners.runClub?.[i]) })),
+    // (the green's other crowd bodies: after the runners', so one's body there is RIDER_FILES.length + RUNNERS.length + its place here)
+    visitors: (visitors?.kinds ?? []).map((k, i) => of(k, visitors.files[i])),
+    green: greenOutfits({ files, kinds, runners, visitors }),
   };
+}
+
+const keep = (v) => Math.round(v * 1e7) / 1e7;
+/**
+ * What the drive core needs of each body the Marina Green visitors wear (marina-trail/green-visitors.js:
+ * a pair in two of CROWD_FILES, one alone in one of RUNNERS), read off the game's own green-poses.js
+ * createGreenActor on the body as loaded: its place among the near clips file's bodies (`body`), its idle
+ * and walk clips' places among the body's clips and lengths (`clips`), what it can do (`supports`, its
+ * supports(name)), whether it has the lips a kiss meets at (`mouth`), its head's height as made
+ * (`headHeight`); for a pair's body how far its lips reach ahead for a kiss (kissReach) at each difference
+ * in the two heads' heights GREEN.kiss steps through (`kiss`, m, null where the body has no lips to
+ * measure); for a runner's the idle clip's toes, left shoulder, head and left foot (GREEN.idlePoints) in
+ * the body's own frame at each sixtieth of a second over the clip and once more at its end, as the actor's
+ * own mixer steps it a sixtieth at a time from the start (`idle.samples`), and the left arm's length as made
+ * (`idle.arm`: the push-up's planted palm).
+ */
+export function greenOutfits({ files, kinds, runners, visitors }) {
+  const crowd = [...files.map((f, i) => [f, kinds[i], i]), ...(visitors?.files ?? []).map((f, i) => [f, visitors.kinds[i], files.length + runners.kinds.length + i])];
+  const bone = (actor, name) => actor.root.getObjectByName('Bip01_' + name);
+  const at = (actor, name) => { const b = bone(actor, name); return b ? b.getWorldPosition(new T.Vector3()) : null; };
+  function outfit(kind, body, { kiss = false, pushup = false }) {
+    const clip = (name) => { const i = kind.clips.findIndex((c) => c.name === name); if (i < 0 || kind.gltf.animations.findIndex((c) => c.name === name) !== i) throw new Error(`body ${body}: its ${name} clip is not where the green's actor finds it`); return [i, kind.clips[i].duration]; };
+    const actor = createGreenActor({ scene: kind.gltf.scene, animations: kind.gltf.animations });
+    actor.root.updateMatrixWorld(true);
+    const out = { body, clips: { idle: clip('idle'), walk: clip('walk') }, supports: Object.fromEntries(GREEN.activities.map((a) => [a, actor.supports(a)])),
+      mouth: !!(bone(actor, 'MUpperLip') && bone(actor, 'MBottomLip')), headHeight: actor.headHeight };
+    if (pushup) {
+      const arm = at(actor, 'L_UpperArm').distanceTo(at(actor, 'L_Forearm')) + at(actor, 'L_Hand').distanceTo(at(actor, 'L_Forearm'));
+      const toe = (side) => (bone(actor, side + '_Toe0') ? side + '_Toe0' : side + '_Foot');
+      const names = [toe('L'), toe('R'), 'L_UpperArm', 'Head', 'L_Foot'];
+      const samples = [], n = Math.round(out.clips.idle[1] * GREEN.idleRate);
+      for (let k = 0; k <= n; k++) {
+        if (k > 0) actor.update({ activity: 'idle', dt: 1 / GREEN.idleRate });
+        actor.root.updateMatrixWorld(true);
+        for (const name of names) samples.push(...at(actor, name).toArray().map(keep));
+      }
+      out.idle = { arm: keep(arm), samples };
+    }
+    if (kiss) {
+      const reach = actor.kissReach(0, 0);
+      out.kiss = reach == null ? null : Array.from({ length: GREEN.kiss.count }, (_, i) => {
+        const r = actor.kissReach(GREEN.kiss.from + i * GREEN.kiss.step, 0);
+        return r == null ? null : keep(r);
+      });
+    }
+    actor.dispose();
+    return out;
+  }
+  const social = CROWD_FILES.map((file) => {
+    const found = crowd.find(([f]) => f === file);
+    if (!found) throw new Error(`the green's visitors wear ${file}, a body the near clips file has not`);
+    return { id: file.split('/').at(-1).replace('.glb', ''), ...outfit(found[1], found[2], { kiss: true }) };
+  });
+  const sport = RUNNERS.map((r, i) => ({ id: r.id, ...outfit(runners.kinds[i], files.length + i, { pushup: true }) }));
+  return { source: 'waterfront/marina-trail/green-visitors.js, green-poses.js, green-social.mjs', social, sport };
 }
 /** A runner body's run club jumping jacks for the core: each one's place among the body's clips in the near clips file, and its root's lift a key. */
 function runClubOf(k, club) {

@@ -14,7 +14,7 @@ import vm from 'node:vm';
 import { Vector3 } from 'three';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { NEAR_ROW, NEAR_PLAY, NEAR_VIEW } from '../core/near-bodies.mjs';
-import { gameNearBodies, gameNearMaker, nearCore, writeNearClips, readNearClips, posedBones, RUNNER_FILES, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from '../tools/game-near-bodies.mjs';
+import { gameNearBodies, gameNearMaker, nearCore, writeNearClips, readNearClips, posedBones, RUNNER_FILES, VISITOR_FILES, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from '../tools/game-near-bodies.mjs';
 import { nearPoser, shoesOf, nearPose, nearVertex, FEET } from '../tools/near-pose.mjs';
 import { readSkin } from '../tools/fcskin.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -52,21 +52,28 @@ test('the scene\'s near clips and record are the game\'s, and its bodies are the
   assert.equal(scene.files[NEAR_CORE_FILE], sha256(Buffer.from(JSON.stringify(record) + '\n')), 'stale near record: run node visionos/tools/export-scene.mjs');
   assert.deepEqual([scene.nearBodies.cap, scene.nearBodies.nearM, scene.nearBodies.keepM], [NEAR_VIEW.cap, NEAR_VIEW.nearM, NEAR_VIEW.keepM]);
   assert.deepEqual(scene.nearBodies.feet, { clearance: FEET.clearance, most: FEET.most });
-  // (the riders' bodies, then the view's runners in RUNNERS' order, each its own file and node)
-  assert.deepEqual(scene.nearBodies.bodies.map((b) => b.source), [...RIDER_FILES.map((f) => 'public/' + f), ...RUNNER_FILES]);
+  // (the riders' bodies, then the view's runners in RUNNERS' order, each its own file and node, then the crowd's
+  // bodies the riders leave out, which Marina Green's visitors wear, made as the runners' are)
+  assert.deepEqual(scene.nearBodies.bodies.map((b) => b.source), [...RIDER_FILES.map((f) => 'public/' + f), ...RUNNER_FILES, ...VISITOR_FILES.map((f) => 'public/' + f)]);
+  assert.deepEqual(VISITOR_FILES, ['models/crowd/Male_Adult_10.glb']);
   assert.deepEqual(RUNNER_FILES, RUNNERS.map((r) => `waterfront/promenade/runners/models/${r.id}.glb`));
   assert.deepEqual(scene.nearBodies.bodies.slice(0, RIDER_FILES.length).map((b) => [b.file, b.skin, b.node]), scene.rider.bodies.map((b) => [b.file, b.skin, undefined]));
-  assert.deepEqual(scene.nearBodies.bodies.slice(RIDER_FILES.length).map((b) => [b.file, b.skin, b.node]), RUNNERS.map((r) => [`runner-${r.id}.fcm`, `runner-${r.id}.skin`, 'runner']));
+  assert.deepEqual(scene.nearBodies.bodies.slice(RIDER_FILES.length, RIDER_FILES.length + RUNNERS.length).map((b) => [b.file, b.skin, b.node]), RUNNERS.map((r) => [`runner-${r.id}.fcm`, `runner-${r.id}.skin`, 'runner']));
   assert.deepEqual(scene.nearBodies.runners.ids, RUNNERS.map((r) => r.id));
   assert.equal(scene.nearBodies.runners.from, RIDER_FILES.length);
+  const visitorIds = VISITOR_FILES.map((f) => f.split('/').at(-1).replace('.glb', ''));
+  assert.deepEqual(scene.nearBodies.bodies.slice(RIDER_FILES.length + RUNNERS.length).map((b) => [b.file, b.skin, b.node]), visitorIds.map((id) => [`visitor-${id}.fcm`, `visitor-${id}.skin`, 'runner']));
+  assert.deepEqual([scene.nearBodies.visitors.from, scene.nearBodies.visitors.ids], [RIDER_FILES.length + RUNNERS.length, visitorIds]);
   for (const b of scene.nearBodies.bodies) assert.ok(scene.files[b.file] && scene.files[b.skin], `${b.file} and its skin are among the scene's files`);
   const { header } = readNearClips(writeNearClips(near));
-  assert.equal(header.bodies.length, RIDER_FILES.length + RUNNERS.length);
+  assert.equal(header.bodies.length, RIDER_FILES.length + RUNNERS.length + VISITOR_FILES.length);
   for (const [i, body] of header.bodies.entries()) {
-    // (the core's clip numbers are the file's: the body's own, then the activity bank's; a runner's own only)
-    const own = i < RIDER_FILES.length ? record.bodies[i].clips : record.runners[i - RIDER_FILES.length].clips, bank = i < RIDER_FILES.length ? record.activity : [];
+    // (the core's clip numbers are the file's: the body's own, then the activity bank's; a runner's or a visitor's own only)
+    const kind = i < RIDER_FILES.length ? 'rider' : i < RIDER_FILES.length + RUNNERS.length ? 'runner' : 'visitor';
+    const mine = kind === 'rider' ? record.bodies[i] : kind === 'runner' ? record.runners[i - RIDER_FILES.length] : record.visitors[i - RIDER_FILES.length - RUNNERS.length];
+    const own = mine.clips, bank = kind === 'rider' ? record.activity : [];
     // (and a runner body's run club jumping jacks after its own: core/run-club.mjs plays them by these numbers)
-    const club = i < RIDER_FILES.length ? [] : Object.values(record.runners[i - RIDER_FILES.length].runClub ?? {});
+    const club = kind === 'runner' ? Object.values(mine.runClub ?? {}) : [];
     club.forEach((c, j) => assert.equal(c.clip, own.length + j, body.file));
     assert.deepEqual(body.clips.map((c) => c.name), [...own.map(([name]) => name), ...bank.map(([name]) => `activity:${name}`), ...club.map((c) => c.name)], body.file);
     assert.deepEqual(body.clips.map((c) => Math.fround(c.duration)), [...own, ...bank].map(([, d]) => Math.fround(d)).concat(club.map(() => 1)), body.file);

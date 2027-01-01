@@ -235,10 +235,11 @@ public final class DriveCore {
     /// the record, on empty pavements, or before the first tick): who, in which body, where its
     /// root stands and the way it faces, the floor, the head's glance and the clips weighing on it,
     /// the tumble one knocked over follows ("nearFalls": NearFall), whether the person carries a
-    /// canvas tote ("nearTotes": NearTote) and the arms of one who cheers or films ("nearGestures": NearGesture).
+    /// canvas tote ("nearTotes": NearTote), the arms of one who cheers or films ("nearGestures": NearGesture)
+    /// and what a Marina Green visitor is doing over their clips ("nearGreen": GreenMove).
     public func nearPoses() -> [NearBody] {
         NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls")), totes: NearTote.carriers(packed: numbers("nearTotes")),
-                        gestures: NearGesture.gestures(packed: numbers("nearGestures")))
+                        gestures: NearGesture.gestures(packed: numbers("nearGestures")), greens: GreenMove.moves(packed: numbers("nearGreen")))
     }
 
     /// The tyres' marks as the web game lays them (waterfront/tire-trails.js, run by the core:

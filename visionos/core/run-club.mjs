@@ -9,8 +9,8 @@
 // - `nearby(point)`, the run club's part of main.js nearbyObjects (asked first, before the street
 //   furniture kit): the runners within 8 m as people, the truck's and the boards' footprints where
 //   they stand now (knock-tagged: the car's own list leaves them to the knocks), and the green's
-//   visitors' (not carried: their bodies are posed in the page by green-poses.js, and their visits
-//   are drawn from a seed the page picks at random; the README's gap list);
+//   visitors' (core/green-visitors.mjs, made by the drive core and handed in as `social`; the
+//   club updates them first of all, as run-club.js does);
 // - `people()`, who the crowd's tumble may knock over (main.js `promenade.state.others =
 //   runClub.people().concat(...)`), while the club is drawn (its camera within 265 m of the bench);
 // - its loose things, one source of the knockables, added where main.js creates the club (after the
@@ -59,8 +59,10 @@ export const RUN_CLUB = Object.freeze({
  * The run club on the drive's ground (main.js: `createRunClub(scene,ground,marinaSeed,knocks)`, the
  * game's `ground`), its loose things added to `knocks`. `step(view, dt)` is the club's update for
  * one tick with the cab for its camera; `nearby(point)`, `people()`, `items`, `packed(record)`.
+ * `social`: the green's visitors (core/green-visitors.mjs createGreenVisitors), which run-club.js makes
+ * itself (`const social=createGreenVisitors(scene,ground,socialSeed);`); none without.
  */
-export function createRunClub(ground, { knocks = null } = {}) {
+export function createRunClub(ground, { knocks = null, social: visitors = null } = {}) {
   // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
   const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
     y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));
@@ -83,14 +85,16 @@ export function createRunClub(ground, { knocks = null } = {}) {
   // headset has them already.)
   const actors = positions.map((p, i) => ({ person: people[i], jack: i * .137, scale: .87 + (i % 5) * .029, run: null, stage: p.leading ? .461 : 0, homeX: null, homeZ: null }));
   let visible = false;
-  // (the green's visitors are not carried: none on the green, none among the circles)
-  const social = { nearby: () => [], people: () => [] };
+  // (the green's visitors, or none: none on the green, none among the circles)
+  const social = visitors ?? { step() {}, nearby: () => [], people: () => [] };
   // (run-club.js update's `taken`: a runner a robot has taken, robot-uprising/, main.js `gunplay?.active?gunplay.taken:undefined`;
   // the headset has no uprising, so nobody is)
   const robot = () => false;
   return {
     /** run-club.js update(dt,camera) for one tick (the view's camera: the cab). */
     step(view, dt) {
+      // (run-club.js update: `social.update(dt,camera,taken);` first of all)
+      social.step(view, dt);
       visible = Math.hypot(view.x - bench[0], view.z - bench[1]) < 265;
       if (!visible) return;
       for (const a of actors) {
