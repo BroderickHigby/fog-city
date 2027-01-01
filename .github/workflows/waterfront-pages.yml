@@ -37,8 +37,13 @@ jobs:
     environment:
       name: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'github-pages' || '' }}
       url: https://fogcity.fun
+    # Pages looks up a name across all attempts of a run. A preview retried alone
+    # uses the ID from the build that packed the site, not its own attempt number.
+    env:
+      PAGES_BUNDLE: github-pages-${{ github.run_attempt }}
     outputs:
       packed: ${{ steps.pack.outcome }}
+      bundle_id: ${{ steps.pack.outputs.artifact_id }}
     steps:
       # (two commits: a pull request's merge and main, for "The work of a frame" below)
       - uses: actions/checkout@v5
@@ -124,6 +129,7 @@ jobs:
         if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
+          name: ${{ env.PAGES_BUNDLE }}
           path: ${{ runner.temp }}/site
       # A build goes live when it holds everything the live site has (release.json names its commit), so a
       # re-run of an old build cannot take the site back. Main may have moved on meanwhile. Until 2026-12-24
@@ -146,6 +152,8 @@ jobs:
         id: deploy
         if: steps.latest.outputs.current == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        with:
+          artifact_name: ${{ env.PAGES_BUNDLE }}
       - name: Verify public revision and measure cold and warm drives
         if: steps.deploy.outcome == 'success'
         run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
@@ -206,7 +214,7 @@ jobs:
       - if: steps.secrets.outputs.present == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: github-pages
+          artifact-ids: ${{ needs.build.outputs.bundle_id }}
           path: ${{ runner.temp }}/pages-artifact
       - name: Unpack the released site and add the cache rules
         if: steps.secrets.outputs.present == 'true'
