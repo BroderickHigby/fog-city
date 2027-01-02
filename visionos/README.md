@@ -1765,6 +1765,28 @@ Only rendering, head tracking, comfort and native input live in Swift.
   standing there), its words said by VoiceOver as the game's live region says them. Not carried:
   the Career panel (the key I, the chip's click), the streets' and relics' prizes (those loops do
   not run on the drive) and the album's photo mode.
+- **The big tipper** (Jan 2, CORE_VERSION 98). Now and then a rider the player drove tips big at
+  the drop-off (`waterfront/big-tipper`, issue 854): about one paid fare in 20, surely by the 30th
+  since the last, twice the fare from $20 to $80 in steps of $5, into the wallet under its own line
+  (`bigtip:<trip>`). A gold card in the HUD's left column says "Big tipper!" with the rider's line,
+  and a moment later the amount in mint ("+$35 tip"); its time runs only while the player can see
+  it, and if it never could for a minute and a half one note says the amount instead.
+  `core/bigtip-session.mjs` runs the game's `rules.mjs` and `record.mjs` (the game's key in the
+  drive's one store) as they are under `index.js`'s glue and `card.js`'s writes; the drive's dice
+  are seeded, a new seed each launch in the app. The card needs the game's one-thing-at-a-time
+  column, so the port now carries `loops/hud.js`'s bookkeeping round `front.mjs` as it is
+  (`core/loops-hud.mjs`: who is up, who waits behind, `onScreen`, `notesCovered`), with the notes'
+  260 ms fade-out and the words that hold the notes back: while the tip card stands (its
+  `hands`) or Dax talks (the race's caption with words, his offer, his race card) a note waits, as
+  on a page. `bigtip.spec` holds the card and its entrance to `card.js`, the column to the game's
+  own `createHud` on a page over 6,000 random moments, made-up fares to the game's own
+  `attachBigTipper` on the same dice (late, given up, a tip behind another card), and two rides by
+  hand with the first rider tipping big (the game's `?bigtip=1`: "Big tipper!" at the drop-off,
+  "+$35 tip" 1.6 s later, gone after 4.2 s more, the rank note after it). The kit's
+  `RequestCardTests` replays the tip card and the column's choice in JavaScriptCore
+  (`reference-requests.json`); the app draws the card in the left column's one place (note,
+  request card or tip card, the core's call), in from 0.92 each step (still with Reduce Motion),
+  and VoiceOver says each step once.
 - **The riders' requests** (Jan 2, CORE_VERSION 97). A rider who gets into the cab the player
   drives may ask for one thing on the way (`waterfront/fare-requests`): the scenic way past a sight
   ("Scenic way · Ferry Building", 420 m ↗), to be there early ("I'm late", the seconds in hand),
@@ -5670,6 +5692,12 @@ The cloud cannot measure or judge these:
     wallet should show the tip. Say whether the card is readable at a glance, whether its words
     fit, whether the pop shows when a scenic or drift request is met (and stays still with Reduce
     Motion), and whether VoiceOver says the card once, not at every step of its number.
+119. **The big tipper** (Jan 2) has never been seen on the headset. Riders tip big about one paid
+    fare in 20 (surely by the 30th), so take fares by hand on a shift: at a drop-off a gold card
+    on the left says "Big tipper!", then the amount in mint, and the wallet gains the tip. Say
+    whether the card catches the eye without startling, whether its little entrance reads (and
+    stays still with Reduce Motion), whether a note waits politely until it has gone, and whether
+    VoiceOver says "Big tipper!" and the amount once each.
 
 ## Street scenery from the running game
 

@@ -9,19 +9,28 @@ import XCTest
 /// smooth ride and its tip; a rider on a call, and the horn), replayed through the bridge's calls, JavaScriptCore moves the
 /// card and the notes when Node did, reads the same each time, and keeps the same record and wallet.
 /// visionos/tests/requests.spec-node.mjs holds the core's requests to the game's own attachFareRequests, tick by tick.
+/// The same rides carry the big tipper (waterfront/big-tipper, core/bigtip-session.mjs: the first rider tips big, as the game's
+/// `?bigtip=1` makes it, DriveCore(forceBigTip:)) and the HUD's left column (loops/hud.js and front.mjs, core/loops-hud.mjs:
+/// which one of the note, the request card and the tip card shows): JavaScriptCore moves the tip card and the column when Node
+/// did, and reads the same; visionos/tests/bigtip.spec-node.mjs holds both to the game's own modules.
 final class RequestCardTests: XCTestCase {
     struct Reference: Decodable {
         struct Step: Decodable { var ticks: Int; var call: [Double] }
         struct Act: Decodable { var tick: Int; var act: String; var kind: String? }
         struct Card: Decodable { var tick: Int; var version: Int; var card: RequestCard? }
         struct Note: Decodable { var tick: Int; var version: Int; var card: HudNote? }
+        struct Tip: Decodable { var tick: Int; var version: Int; var card: BigTipCard? }
+        struct Front: Decodable { var tick: Int; var front: Int }
         var kept: [String: String]
+        var bigtipForce: Bool
         var people: Int
         var ticks: Int
         var script: [Step]
         var acts: [Act]
         var cards: [Card]
         var notes: [Note]
+        var tips: [Tip]
+        var fronts: [Front]
         var stored: [String: String]
     }
 
@@ -31,12 +40,14 @@ final class RequestCardTests: XCTestCase {
 
     func testTheRequestCardAlongTwoRidesByHandIsNodesInJavaScriptCore() throws {
         let ref = try reference()
-        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true, kept: ref.kept)
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true, kept: ref.kept, forceBigTip: ref.bigtipForce)
         XCTAssertEqual(try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8)), ref.people)
         _ = try core.startShift(kept: ref.kept)
         let start = try XCTUnwrap(core.requestCard(), "a core with the requests")
         XCTAssertNil(start.card, "no rider aboard yet")
+        XCTAssertNil(try XCTUnwrap(core.bigTipCard(), "a core with the big tipper").card)
         var tick = 0, cardSeen = Int(core.frame[.requestVersion]), noteSeen = Int(core.frame[.noteVersion]), cardAt = 0, noteAt = 0, actAt = 0
+        var tipSeen = Int(core.frame[.bigtipVersion]), frontSeen = Int(core.frame[.loopsFront]), tipAt = 0, frontAt = 0
         var stored: [String: String] = [:]
         for step in ref.script {
             let input = DriveCoreTests.input(step.call)
@@ -53,6 +64,23 @@ final class RequestCardTests: XCTestCase {
                 let frame = core.step(input)
                 for e in core.takeEvents() where e.type == "store" { if let key = e.key, let text = e.text { stored[key] = text } }
                 let cardVersion = Int(frame[.requestVersion]), noteVersion = Int(frame[.noteVersion])
+                let tipVersion = Int(frame[.bigtipVersion]), front = Int(frame[.loopsFront])
+                if tipVersion != tipSeen {
+                    tipSeen = tipVersion
+                    guard tipAt < ref.tips.count else { XCTFail("the tip card moved at tick \(tick), after Node's last"); return }
+                    let want = ref.tips[tipAt], read = core.bigTipCard()
+                    XCTAssertEqual(tick, want.tick, "tip card reading \(tipAt)")
+                    XCTAssertEqual(read?.version, want.version, "tick \(tick)")
+                    XCTAssertEqual(read?.card, want.card, "tick \(tick)")
+                    tipAt += 1
+                }
+                if front != frontSeen {
+                    frontSeen = front
+                    guard frontAt < ref.fronts.count else { XCTFail("the column changed at tick \(tick), after Node's last"); return }
+                    XCTAssertEqual(tick, ref.fronts[frontAt].tick, "column reading \(frontAt)")
+                    XCTAssertEqual(front, ref.fronts[frontAt].front, "tick \(tick)")
+                    frontAt += 1
+                }
                 if cardVersion != cardSeen {
                     cardSeen = cardVersion
                     guard cardAt < ref.cards.count else { XCTFail("the card moved at tick \(tick), after Node's last"); return }
@@ -78,11 +106,14 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(actAt, ref.acts.count, "every ask, the ride and the horn")
         XCTAssertEqual(cardAt, ref.cards.count, "every reading of the card")
         XCTAssertEqual(noteAt, ref.notes.count, "every reading of the notes")
+        XCTAssertEqual(tipAt, ref.tips.count, "every reading of the tip card")
+        XCTAssertEqual(frontAt, ref.fronts.count, "every change of the column")
         // (the record written as the drive leaves sight, as the app does on pause: fare-requests/index.js `leaving`)
         core.flowFlush()
         for e in core.takeEvents() where e.type == "store" { if let key = e.key, let text = e.text { stored[key] = text } }
         XCTAssertEqual(stored["fog-city-requests.v1"], ref.stored["fog-city-requests.v1"], "the requests' record")
         XCTAssertEqual(stored["fog-city-waterfront.wallet.v2"], ref.stored["fog-city-waterfront.wallet.v2"], "the wallet, with the tip")
+        XCTAssertEqual(stored["fog-city-bigtip.v1"], ref.stored["fog-city-bigtip.v1"], "the big tipper's record")
         // What the rides showed: the first rider's card in gold, the second's in blue, missed at the horn.
         let shown = ref.cards.compactMap(\.card)
         let spill = try XCTUnwrap(shown.first { $0.title == "Don't spill" })
@@ -96,6 +127,21 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(honked.fade, 0.7)
         let said = ref.notes.compactMap(\.card).filter { $0.kind == "request" }.map(\.title)
         XCTAssertEqual(said, ["Don't spill", "Met · tip $5", "Quiet, please", "Not this time"])
+        // The first rider tipped big: "Big tipper!" in gold at the drop-off, then the amount in mint, then gone; no note over it.
+        let steps = ref.tips.map { $0.card?.step }
+        XCTAssertEqual(steps, ["first", "then", nil])
+        let first = try XCTUnwrap(ref.tips[0].card), then = try XCTUnwrap(ref.tips[1].card)
+        XCTAssertEqual(first.title, "Big tipper!")
+        XCTAssertEqual(first.accent, RequestCard.Tones.gold)
+        XCTAssertTrue(then.paid)
+        XCTAssertTrue(then.title.hasPrefix("+$") && then.title.hasSuffix(" tip"), then.title)
+        XCTAssertEqual(then.accent, RequestCard.Tones.mint)
+        XCTAssertEqual(then.pops, 2, "each step came in")
+        let up = ref.tips[0].tick, gone = ref.tips[2].tick
+        XCTAssertTrue(ref.fronts.contains { $0.tick == up && $0.front == LoopsFront.bigTip.rawValue }, "the tip card in front")
+        XCTAssertFalse(ref.notes.contains { $0.tick > up && $0.tick <= gone && $0.card != nil }, "the notes waited for it")
+        let wallet = try XCTUnwrap(stored["fog-city-waterfront.wallet.v2"])
+        XCTAssertTrue(wallet.contains("\"bigtip:"), "the big tip's own line in the wallet")
     }
 
     func testTheCardsLooksAreCardJs() {
@@ -114,5 +160,19 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(RequestCard.Tones.hex("nothing"), RequestCard.Tones.gold, "an unknown tone is gold, as TONES[tone] ?? TONES.gold")
         XCTAssertEqual(RequestCard.Timing.pop, 0.32)
         XCTAssertEqual(RequestCard.Timing.popScale, 1.05)
+    }
+
+    func testTheTipCardsLooksAreCardJs() {
+        // (card.js: gold with the rider's line, mint for the amount; each step in from 0.92 over 0.26 s; read as title, then line)
+        let first = BigTipCard(step: "first", title: "Big tipper!", line: "Your rider is digging deep…", paid: false, pops: 1)
+        XCTAssertEqual(first.accent, "#f7c774")
+        XCTAssertEqual(first.spoken, "Big tipper!, Your rider is digging deep…")
+        let then = BigTipCard(step: "then", title: "+$35 tip", line: "A big tipper: $35 on top of the fare", paid: true, pops: 2)
+        XCTAssertEqual(then.accent, "#96f3d1")
+        XCTAssertEqual(BigTipCard.Timing.enter, 0.26)
+        XCTAssertEqual(BigTipCard.Timing.enterScale, 0.92)
+        XCTAssertEqual(BigTipCard.Colors.groundOpacity, 0.84)
+        XCTAssertEqual(LoopsFront(frame: 3), .bigTip)
+        XCTAssertEqual(LoopsFront(frame: 9), .none, "an unknown one is none")
     }
 }

@@ -9433,9 +9433,9 @@ test('the career and the HUD notes still run the game\'s own modules under caree
     'emit: (type, detail) => bus.emit(type, detail),', 'emit: (type, detail) => bus.emit(type, detail), tour: () => fareGuided,', 'finishShowEnd = tick + Math.round(SHOW_S / DT);',
     'parkNoteEnd = tick + Math.round(PARK_NOTE.againSeconds / DT);', 'parkNoteEnd = tick + Math.round(PARK_NOTE.seconds / DT);', 'fareGuided = Boolean(guided);',
     "if (e.type === 'result') bus.emit('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });",
-    'if (!flow && !career && !notes && !requests) return;', 'const notesHold = notes ? notesBusy() : false;', 'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });', 'loopsNow = loopState(g, look);',
+    'if (!flow && !career && !notes && !requests && !bigtip) return;', 'const notesHold = notes ? notesBusy() : false;', 'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: notesCovered });', 'loopsNow = loopState(g, look);',
     'if (loopsNow.racing && !loopsRaced) notes?.dismiss();', 'loopsRaced = loopsNow.racing;', 'const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };', 'if (career) career.frame(f);', 'if (flow) flow.frame(g, loopsNow);',
-    'if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;', 'return Boolean(lively?.note) || Boolean(lively?.rating);',
+    'if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;', 'return Boolean(lively?.note) || Boolean(lively?.rating) || Boolean(loopsHud?.notesCovered());',
     "rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,",
     'careerText: () => (career ? { version: career.version(), ...career.chip() } : null),', 'noteText: () => (notes ? { version: notes.version(), card: notes.card() } : null),'], 'drive-core.mjs');
   inOrder(read('visionos/core/bridge.mjs'), ['careerText: () => JSON.stringify(core.careerText()),', 'noteText: () => JSON.stringify(core.noteText()),'], 'bridge.mjs');
@@ -9447,7 +9447,7 @@ test('the career and the HUD notes still run the game\'s own modules under caree
     'return (6 * (1 - p), p)', 'public var spoken: String { [label, title, line].filter { !$0.isEmpty }.joined(separator: ", ") }',
     'public static let ground = "#0f1a1d", groundOpacity = 0.9, text = "#f8f1df", line = "#d9e0dc", glyphInk = "#16272b"', 'public static let arrive = 0.28, leave = 0.25, arriveFrom = 14.0, leaveTo = 10.0'], 'Career.swift');
   inOrder(kit('DriveFields.swift'), ['case flow, flowVersion', 'case rank, careerVersion, noteVersion'], 'DriveFields.swift');
-  inOrder(kit('DriveCore.swift'), ['context.setObject(kept as NSDictionary, forKeyedSubscript: "__fogCityKept" as NSString)', 'let options = "{ traffic: \\(traffic), loopFare: \\(loopFare), kept: __fogCityKept }"',
+  inOrder(kit('DriveCore.swift'), ['context.setObject(kept as NSDictionary, forKeyedSubscript: "__fogCityKept" as NSString)', 'let options = "{ traffic: \\(traffic), loopFare: \\(loopFare), kept: __fogCityKept, bigtipForce: \\(forceBigTip)"',
     'decoded(CareerChip.self, "careerText")', 'decoded(HudNoteText.self, "noteText")'], 'DriveCore.swift');
   inOrder(kit('DriveLoop.swift'), ['hasCareer = core.careerChip() != nil', 'hasNotes = core.hudNote() != nil',
     'let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen)',
@@ -9455,7 +9455,7 @@ test('the career and the HUD notes still run the game\'s own modules under caree
   inOrder(app('Panels.swift'), ['CareerChipView(chip: chip, still: model.reduceMotion)', '.onChange(of: chip.gains) { _, _ in gainAt = Date() }', '.onChange(of: chip.celebrations) { _, _ in upAt = Date() }',
     '.animation(still ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: CareerChip.Timing.bar), value: chip.progress)', '.overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 6) }',
     'insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45))', '.animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)'], 'Panels.swift');
-  inOrder(app('DriveSession.swift'), ['let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept)'], 'DriveSession.swift');
+  inOrder(app('DriveSession.swift'), ['let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept, dice: UInt32.random(in: .min ... .max))'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });
 
@@ -9526,7 +9526,7 @@ test('the riders\' requests still run the game\'s own rules, sights and record u
     'const requests = harness || options.requests === false ? null : createRequestSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,',
     'on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), ground, get: () => ({ fare: shift?.fare ?? null }), state: () => loopsNow,',
     'sticky: () => Boolean(run?.info().on), current: () => run?.info().current ?? null, shiftCard: () => run?.state() === FARE_RUN_STATES.over,',
-    'if (!flow && !career && !notes && !requests) return;', 'loopsT += DT;', 'const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };', 'if (flow) flow.frame(g, loopsNow);', 'if (requests) requests.frame(f);',
+    'if (!flow && !career && !notes && !requests && !bigtip) return;', 'loopsT += DT;', 'const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };', 'if (flow) flow.frame(g, loopsNow);', 'if (requests) requests.frame(f);',
     'requestVersion: requests ? requests.version() : 0,', 'flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); if (requests) requests.flush(); },',
     'requestText: () => (requests ? { version: requests.version(), card: requests.card() } : null),', 'askRequest: (kind) => (requests ? requests.ask(kind) : null),', 'requests?.honk();'], 'drive-core.mjs');
   inOrder(read('visionos/core/bridge.mjs'), ['requestText: () => JSON.stringify(core.requestText()),', "askRequest: (kind) => core.askRequest(String(kind)) ?? '',"], 'bridge.mjs');
@@ -9540,6 +9540,99 @@ test('the riders\' requests still run the game\'s own rules, sights and record u
     'let request = fresh.request.map { "\\($0.title)|\\($0.state)" }', 'if let shown = fresh.request, request != saidRequest { spoken.append(DriveLoop.speech(shown.spoken)) }', 'requestNow = core.requestCard()?.card', 'hud.request = requestNow'], 'DriveLoop.swift');
   inOrder(app('Panels.swift'), ['struct RequestCardView: View {', 'Text(card.value).font(.system(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(Color(hex: card.valueColor))',
     '.background(Color(hex: RequestCard.Colors.ground).opacity(RequestCard.Colors.groundOpacity))', 'guard !still else { return }', 'scale = RequestCard.Timing.popScale', 'withAnimation(.easeOut(duration: RequestCard.Timing.pop)) { scale = 1 }',
-    '} else if let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {', 'RequestCardView(card: request, still: model.reduceMotion)'], 'Panels.swift');
+    '} else if model.hud.loopsFront == .request, let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {', 'RequestCardView(card: request, still: model.reduceMotion)'], 'Panels.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
+});
+
+test('the big tipper still runs the game\'s own rules and record under big-tipper/index.js\'s glue, its card is card.js\'s, and the column is loops/hud.js\'s', () => {
+  const index = read('waterfront/big-tipper/index.js'), cardJs = read('waterfront/big-tipper/card.js'), rules = read('waterfront/big-tipper/rules.mjs'), recordJs = read('waterfront/big-tipper/record.mjs');
+  const loops = read('waterfront/loops/index.js'), front = read('waterfront/loops/front.mjs'), hud = read('waterfront/loops/hud.js'), notesJs = read('waterfront/hud-notes/index.js'), raceJs = read('waterfront/race/index.js');
+  const mine = read('visionos/core/bigtip-session.mjs'), column = read('visionos/core/loops-hud.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`), app = (f) => read(`visionos/FogCityVision/Sources/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the glue, word for word in the game's and the core's (the core's host in place of ctx; the drive always has the card)
+  const IMPORTS = ["import { BIG_TIP, REVEAL, bigTipCents, eligible, revealStep, revealWords, rollBigTip } from '", "import { createBigTipRecord } from '"];
+  const NOTE = ["{ kind: 'bigtip', label: 'Fare', tone: 'gold', glyph: '$', key: 'bigtip', priority: 1, ...n }"];
+  const PAID = ["if (e.type !== 'fare' || !eligible(e) || !e.tripId || record.has(e.tripId)) return;", 'if (!rollBigTip(record.data(), random(), { force })) { record.plain(); return; }', 'force = false;',
+    'const cents = bigTipCents(e.cents);', 'if (!record.tipped(e.tripId, cents)) return;', 'last = { tripId: e.tripId, cents, fare: e.cents };',
+    ".meter?.adjust?.('bigtip:' + e.tripId, cents)).catch(() => {}); } catch { /* the wallet line can be retried by nothing: it is a gift */ }", 'const words = revealWords(cents);',
+    'show = { words, born: now(), seen: 0, met: false, late: false };'];
+  const FRAME = ["}, ['fare']);", 'const t = now();', "if (!show.met && t - show.born > REVEAL.giveUp) { note({ ...show.words.then, tone: 'mint', key: 'bigtip-paid' }); tipCard.show(null); show = null; return; }",
+    'tipCard.show(revealStep(show.seen, show.met ? show : { late: t - show.born > REVEAL.late }), show.words);'];
+  const SEEN = ['if (!show.met) { show.met = true; show.late = t - show.born > REVEAL.late; tipCard.show(revealStep(0, show), show.words); }',
+    'show.seen += Math.min(REVEAL.frameMost, Math.max(0, Number(f?.ticks) || 0) / 60);', 'if (!revealStep(show.seen, show)) { tipCard.show(null); show = null; }', 'last, force, rules: BIG_TIP,', 'showing: show && { seen: show.seen, late: show.late } })'];
+  inOrder(index, [...IMPORTS, 'export function attachBigTipper(ctx, { random = Math.random, card = null, now = ', 'const record = createBigTipRecord(ctx.storage ?? null);',
+    "let force = ctx.params?.get?.('bigtip') === '1', last = null;", "if (tipCard) ctx.hud?.slot?.('left', tipCard.node, { order: 9 });", ...NOTE, ...PAID, ...FRAME, 'if (ctx.hud?.onScreen?.(tipCard.node)) {', ...SEEN], 'big-tipper/index.js');
+  inOrder(mine, [...IMPORTS, 'const record = createBigTipRecord(host.storage ?? null);', 'let force = Boolean(host.force), last = null;', ...NOTE, ...PAID, ...FRAME, 'if (host.onScreen?.()) {', ...SEEN,
+    "node: Object.freeze({ id: 'bigtip-card', there: () => tipCard.there(), has: (c) => tipCard.has(c), calm: true }),"], 'core/bigtip-session.mjs');
+  inOrder(rules, ['export const BIG_TIP = Object.freeze({ chance: 0.05, by: 30, times: 2, least: 2000, most: 8000, step: 500 });', 'export const REVEAL = Object.freeze({ first: 1.6, then: 4.2, late: 12, giveUp: 90, frameMost: 0.1 });'], 'big-tipper/rules.mjs');
+  inOrder(recordJs, ["export const KEY = 'fog-city-bigtip.v1';"], 'big-tipper/record.mjs');
+  // -- card.js: its colours, its entrance, what it writes and when
+  const SHOW = ['if (step === shown) return;', 'shown = step;', 'const w = words?.[step] ?? {};'];
+  inOrder(cardJs, ['#bigtip-card{--t:${TONES.gold};', 'background:rgba(15,26,29,.84);', 'color:#f8f1df;', '#bigtip-card.paid{--t:${TONES.mint}}', 'border-radius:50%;background:var(--t);color:#16272b;',
+    '#bigtip-card .bt-line{display:block;color:#d9e0dc}', "const IN = [{ transform: 'scale(.92)', opacity: 0 }, { transform: 'none', opacity: 1 }];", "node.dataset.calm = 'now';", ...SHOW.slice(0, 2),
+    'if (!step) { node.hidden = true; return; }', ...SHOW.slice(2), "title.textContent = w.title ?? '';", "line.textContent = w.line ?? '';", "node.classList.toggle('paid', step === 'then');",
+    "if (!still) try { node.animate?.(IN, { duration: 260, easing: 'cubic-bezier(.2,1.4,.4,1)' }); }", 'info: () => ({ step: shown, title: title.textContent, line: line.textContent })'], 'big-tipper/card.js');
+  inOrder(mine, ['export const BIG_TIP_CARD = Object.freeze({ tone: TONES.gold, paid: TONES.mint, inMs: 260, inScale: 0.92, easing: Object.freeze([0.2, 1.4, 0.4, 1]) });', ...SHOW, "paid = step === 'then';"], 'core/bigtip-session.mjs (card)');
+  // -- where the game runs it (after the requests, with the regulars and lost and found), the column round the modules, the notes covered
+  inOrder(loops, ["['requests', attachFareRequests],", "['lostfound', attachLostFound], ['bigtip', attachBigTipper],", '|| hud.notesCovered(),', 'covered: hud.notesCovered,', 'hud.update(state);', 'hud.arrange();'], 'loops/index.js');
+  inOrder(front, ["{ id: 'regular-card' },", "{ id: 'request-card' },", "{ id: 'bigtip-card', hands: true },", 'export const handsOn = (id, has) => is(id, has, \'hands\');'], 'loops/front.mjs');
+  // -- hud.js: the column's bookkeeping and its CSS; the core's the same round front.mjs
+  inOrder(hud, ['#loops-hud.hold .loops-col>:not([data-hold=keep]){display:none}', '#loops-hud.card .loops-col>*,#loops-hud.calm .loops-col>:not([data-calm=now]){display:none}', '#loops-hud .loops-col>[data-behind]{display:none}',
+    "if (name === 'left') placed.push({ node, id: node.id, order, up: false, behind: false, marked: false, has: (c) => node.classList.contains(c) });",
+    'const off = !hud || hud.hidden || q;', 'const h = Boolean(state?.hold);', 'const c = Boolean(state?.card);', 'const k = Boolean(state?.calm);', 'rest = Boolean(state?.rest);',
+    "const talking = () => Boolean(captionWords() || part('race-card'));", "const captionWords = () => { const node = part('race-caption'); return node && !node.classList.contains('name-only') ? node : null; };",
+    'if (hidden) { front = null; return; }', 't.there = !t.node.hidden;', "t.up = t.there && (!calm || t.node.dataset.calm === 'now');",
+    "if (t.id === NOTES) note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;", 'front = arrange(placed, note, rest, talking());',
+    "for (const t of placed) if (t.behind !== t.marked) { t.marked = t.behind; t.node.toggleAttribute('data-behind', t.behind); }",
+    "if (hidden !== false || hold || card || (calm && node.dataset.calm !== 'now') || coveredByCaption()) return false;", 'return leads(placed, node.id, cls, rest, talking());',
+    "const onScreen = (node) => !node.hidden && shows(node) && !node.hasAttribute('data-behind');", 'const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || talking() || coveredByCaption();'], 'loops/hud.js');
+  inOrder(column, ["import { NOTES, arrange, handsOn, leads } from '../../waterfront/loops/front.mjs';", "export const LOOPS_FRONT = Object.freeze({ none: 0, [NOTES]: 1, 'request-card': 2, 'bigtip-card': 3 });",
+    'placed.push({ node, id: node.id, up: false, there: false, behind: false, marked: false, has: (c) => Boolean(node.has?.(c)) });', 'slot({ id: NOTES, there: () => true, calm: false });',
+    'hidden = Boolean(state?.quiet);', 'hold = Boolean(state?.hold);', 'card = Boolean(state?.card);', 'calm = Boolean(state?.calm);', 'rest = Boolean(state?.rest);',
+    'if (hidden) { front = null; return; }', 't.there = Boolean(t.node.there());', 't.up = t.there && (!calm || Boolean(t.node.calm));', 'front = arrange(placed, note, rest, talking());',
+    'for (const t of placed) if (t.behind !== t.marked) t.marked = t.behind;', 'if (hidden !== false || hold || card || (calm && !t?.node.calm)) return false;', 'return leads(placed, id, cls, rest, talking());',
+    'const onScreen = (id) => Boolean(thing(id)?.node.there()) && standing(id);', 'const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || Boolean(talking());'], 'core/loops-hud.mjs');
+  // -- the notes' card fades out for 260 ms (the column's 'going'), the notes' covered(); Dax's words on the screen
+  inOrder(notesJs, ["if (card) { const old = card; card = null; old.classList.add('out'); setTimeout(() => old.remove(), 260); }", 'try { hold = Boolean(busy()); under = Boolean(covered()); } catch { hold = true; }'], 'hud-notes/index.js');
+  inOrder(read('visionos/core/loop-notes.mjs'), ['export const NOTE_OUT_MS = 260;', 'if (had && !card) outAt = ms;', "state: (ms) => (card ? 'up' : outAt !== null && ms - outAt < NOTE_OUT_MS ? 'going' : null),"], 'core/loop-notes.mjs');
+  inOrder(raceJs, ['const ticks = Math.round((2.6 + text.length * 0.045) * HZ);', 'const capOn = Boolean(caption && tk < caption.until);', "box.classList.toggle('name-only', !caption.text);"], 'race/index.js');
+  inOrder(read('visionos/core/race-session.mjs'), ["caption: [2.6, .045],", 'caption = { text, until: state.tick + Math.round((HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1]) * HZ) };',
+    'captionWords: () => Boolean(caption && state.tick < caption.until && caption.text),'], 'core/race-session.mjs');
+  inOrder(read('visionos/core/request-session.mjs'), ["node: Object.freeze({ id: 'request-card', there: () => card.isShown(), has: () => false, get calm() { return card.info().now; } }),"], 'core/request-session.mjs');
+  // -- the drive: the column round the loops, the tipper on the bus, store and wallet, the card's version and the column's choice
+  inOrder(driveCore, ["import { createLoopsHud } from './loops-hud.mjs';", "import { createBigTipSession } from './bigtip-session.mjs';", "'requestVersion',", "'bigtipVersion', 'loopsFront',",
+    "const loopsHud = harness ? null : createLoopsHud({ talking: () => Boolean(race) && (race.captionWords() || race.phase() === 'offered' || race.cardLeft() !== null) });",
+    'if (loopsHud && requests) loopsHud.slot(requests.node);', 'let bigtipDice = (Number.isFinite(options.bigtipSeed) ? options.bigtipSeed : 0x6a09e667) | 0;',
+    'const bigtip = harness || options.bigtip === false ? null : createBigTipSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,',
+    'on: bus.on, note: (n) => notes?.note(n, loopMs()), random: bigtipRand, force: options.bigtipForce === true, now: () => loopsT,', "onScreen: () => Boolean(loopsHud?.onScreen('bigtip-card')) });",
+    'if (loopsHud && bigtip) loopsHud.slot(bigtip.node);', 'if (!flow && !career && !notes && !requests && !bigtip) return;', 'const notesCovered = Boolean(loopsHud?.notesCovered());',
+    'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: notesCovered });', 'loopsNow = loopState(g, look);', 'loopsHud?.update(loopsNow);', 'if (requests) requests.frame(f);', 'if (bigtip) bigtip.frame(f);',
+    'loopsHud?.arrange(notes ? notes.state(loopMs()) : null);', 'return Boolean(lively?.note) || Boolean(lively?.rating) || Boolean(loopsHud?.notesCovered());',
+    'bigtipVersion: bigtip ? bigtip.version() : 0, loopsFront: loopsHud ? loopsHud.front(Boolean(notes?.card())) : 0,', 'bigTipText: () => (bigtip ? { version: bigtip.version(), card: bigtip.card() } : null),'], 'drive-core.mjs');
+  inOrder(read('visionos/core/bridge.mjs'), ['bigTipText: () => JSON.stringify(core.bigTipText()),'], 'bridge.mjs');
+  // -- the kit and the app: read when it moves, said at each step, card.js's colours and entrance; one thing of the column at a time
+  inOrder(kit('BigTipCard.swift'), ['public var accent: String { paid ? RequestCard.Tones.mint : RequestCard.Tones.gold }', 'public var spoken: String { [title, line].filter { !$0.isEmpty }.joined(separator: ", ") }',
+    'public static let ground = "#0f1a1d", groundOpacity = 0.84, text = "#f8f1df", line = "#d9e0dc", badgeText = "#16272b"', 'public static let enter = 0.26, enterScale = 0.92', 'public static let easing = (0.2, 1.4, 0.4, 1.0)',
+    'case none = 0, note = 1, request = 2, bigTip = 3'], 'BigTipCard.swift');
+  inOrder(kit('DriveFields.swift'), ['case requestVersion', 'case bigtipVersion, loopsFront'], 'DriveFields.swift');
+  inOrder(kit('DriveCore.swift'), ['bigtipForce: \\(forceBigTip)"', 'decoded(BigTipCardText.self, "bigTipText")'], 'DriveCore.swift');
+  inOrder(kit('DriveLoop.swift'), ['public var bigTip: BigTipCard?', 'public var loopsFront: LoopsFront = .none', 'hasBigTip = core.bigTipCard() != nil', 'let bigTipMoved = hasBigTip && Int(frame[.bigtipVersion]) != bigTipSeen',
+    'let frontMoved = Int(frame[.loopsFront]) != frontSeen', 'if let shown = fresh.bigTip, tip != saidBigTip { spoken.append(DriveLoop.speech(shown.spoken)) }', 'bigTipNow = core.bigTipCard()?.card', 'hud.bigTip = bigTipNow',
+    'hud.loopsFront = LoopsFront(frame: frame[.loopsFront])'], 'DriveLoop.swift');
+  inOrder(app('Panels.swift'), ['struct BigTipCardView: View {', 'BigTipCardFace(card: card, still: still).id(card.pops)', '.background(Color(hex: BigTipCard.Colors.ground).opacity(BigTipCard.Colors.groundOpacity))',
+    '.scaleEffect(inside ? 1 : BigTipCard.Timing.enterScale)', 'withAnimation(.timingCurve(x1, y1, x2, y2, duration: BigTipCard.Timing.enter)) { entered = true }',
+    'if model.hud.loopsFront == .note, let note = model.hud.note {', '} else if model.hud.loopsFront == .request, let request = model.hud.request,', '} else if model.hud.loopsFront == .bigTip, let tip = model.hud.bigTip {',
+    'BigTipCardView(card: tip, still: model.reduceMotion)'], 'Panels.swift');
+  inOrder(app('DriveSession.swift'), ['kept: kept, dice: UInt32.random(in: .min ... .max))'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });

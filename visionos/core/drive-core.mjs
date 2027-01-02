@@ -154,6 +154,8 @@ import { createLoopSounds, LOOP_CUES, LOOP_EVENTS } from './loop-sounds.mjs';
 import { createCareerSession } from './career-session.mjs';
 import { createRequestSession } from './request-session.mjs';
 import { createLoopNotes } from './loop-notes.mjs';
+import { createLoopsHud } from './loops-hud.mjs';
+import { createBigTipSession } from './bigtip-session.mjs';
 import { createGameEvents } from '../../waterfront/game-events.mjs';
 import { loopState } from '../../waterfront/loops/state.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
@@ -170,7 +172,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 97;
+export const CORE_VERSION = 98;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -518,6 +520,11 @@ export const FRAME_FIELDS = Object.freeze([
   // The riders' requests (core/request-session.mjs, fare-requests/index.js and card.js): a number moved on each change of the
   // request card (shown, its words, its tone, met or missed), so requestText() is read only when it moves.
   'requestVersion',
+  // The big tipper (core/bigtip-session.mjs, big-tipper/index.js and card.js): a number moved each time its card's step changes
+  // ("Big tipper!", the amount, gone), so bigTipText() is read only when it moves; and which one thing of the HUD's left column
+  // shows now (core/loops-hud.mjs front(), loops/hud.js and front.mjs: LOOPS_FRONT 0 none, 1 the note, 2 the rider's request,
+  // 3 the big tipper's card).
+  'bigtipVersion', 'loopsFront',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -2574,6 +2581,26 @@ export function createDriveCore(source, options = {}) {
     on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), ground, get: () => ({ fare: shift?.fare ?? null }), state: () => loopsNow,
     sticky: () => Boolean(run?.info().on), current: () => run?.info().current ?? null, shiftCard: () => run?.state() === FARE_RUN_STATES.over,
     claimed: () => false });
+  // The loops' left column (core/loops-hud.mjs, loops/hud.js createHud): one thing of it shows at a time (front.mjs), and the notes
+  // wait while a card the player's hands are on stands there, or somebody talks in words (hud.js talking(): the race's caption with
+  // words, Dax's race card: his offer or a course race's result). The notes' layer is placed first (loops/index.js attachNotes),
+  // then each module's card in MODULES order: the rider's request, then the big tipper's.
+  const loopsHud = harness ? null : createLoopsHud({ talking: () => Boolean(race) && (race.captionWords() || race.phase() === 'offered' || race.cardLeft() !== null) });
+  if (loopsHud && requests) loopsHud.slot(requests.node);
+  // The big tipper (core/bigtip-session.mjs, big-tipper/index.js: one of the loops, with the regulars and lost and found in MODULES):
+  // its record under its own key in the drive's store, its tip into the same wallet, its card in the column. Its dice: the page's
+  // Math.random, here SplitMix32 from the host's seed (the app's differs each launch, so that riders tip as they please; a test's is
+  // fixed, so that a drive replays), or a test's own dice. `bigtipForce` is index.js's `?bigtip=1`.
+  let bigtipDice = (Number.isFinite(options.bigtipSeed) ? options.bigtipSeed : 0x6a09e667) | 0;
+  const bigtipRand = typeof options.bigtipRandom === 'function' ? options.bigtipRandom : () => {
+    bigtipDice = (bigtipDice + 0x9e3779b9) | 0;
+    let t = bigtipDice ^ (bigtipDice >>> 16); t = Math.imul(t, 0x21f0aaad); t ^= t >>> 15; t = Math.imul(t, 0x735a2d97); t ^= t >>> 15;
+    return (t >>> 0) / 4294967296;
+  };
+  const bigtip = harness || options.bigtip === false ? null : createBigTipSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,
+    on: bus.on, note: (n) => notes?.note(n, loopMs()), random: bigtipRand, force: options.bigtipForce === true, now: () => loopsT,
+    onScreen: () => Boolean(loopsHud?.onScreen('bigtip-card')) });
+  if (loopsHud && bigtip) loopsHud.slot(bigtip.node);
   // The loop's second game and the list after the opening race (core/getaway.mjs: the game's missions/, race-end/ and sticky's
   // glue). The street's dice: the page's Math.random, here a fixed sequence so that a drive replays (SplitMix32 from one seed).
   let getawayDice = 0x9e3779b9;
@@ -3798,7 +3825,7 @@ export function createDriveCore(source, options = {}) {
    * missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
    */
   function stepFlow(guided) {
-    if (!flow && !career && !notes && !requests) return;
+    if (!flow && !career && !notes && !requests && !bigtip) return;
     const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,
       vehicles: traffic?.vehicles ?? null, simTick: tick };
     const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,
@@ -3806,9 +3833,13 @@ export function createDriveCore(source, options = {}) {
     // (hud-notes/index.js's frame comes first, its animation frame asked for before the loops' own: its busy() reads the loops'
     // state of the last frame)
     const notesHold = notes ? notesBusy() : false;
-    if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });
+    // (`covered: hud.notesCovered`: a card the player's hands are on stands in the notes' place, or somebody talks)
+    const notesCovered = Boolean(loopsHud?.notesCovered());
+    if (notes) notes.frame(loopMs(), { hold: notesHold, covered: notesCovered });
     // (loops/index.js frame: `state = look(g, dt);` ...)
     loopsNow = loopState(g, look);
+    // (`hud.update(state);`: the column's hold, card and calm of this frame)
+    loopsHud?.update(loopsNow);
     // (`if (state.racing && !raced) notes.dismiss(); raced = state.racing;`: a race takes the screen, the note that is up goes)
     if (loopsNow.racing && !loopsRaced) notes?.dismiss();
     loopsRaced = loopsNow.racing;
@@ -3817,14 +3848,20 @@ export function createDriveCore(source, options = {}) {
     const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };
     if (career) career.frame(f);
     // (a test may run the game's own career in its place, on the same frame, at the same time and with the notes held as
-    // these are: `options.careerGame(f, { ms, notesHold })`)
-    if (options.careerGame) options.careerGame(f, { ms: loopMs(), notesHold });
+    // these are: `options.careerGame(f, { ms, notesHold, notesCovered })`)
+    if (options.careerGame) options.careerGame(f, { ms: loopMs(), notesHold, notesCovered });
     if (flow) flow.frame(g, loopsNow);
     // (and the game's own flow, on the same game and look: `options.flowGame(g, look)`)
     if (options.flowGame) options.flowGame(g, look);
     // (the loops' sounds hear the bus: nothing of theirs in the frame here; then the riders' requests, and a test's game beside them)
     if (requests) requests.frame(f);
     if (options.requestsGame) options.requestsGame(f);
+    // (the big tipper, later in MODULES, and a test's game beside it)
+    if (bigtip) bigtip.frame(f);
+    if (options.bigtipGame) options.bigtipGame(f);
+    // (`// (after the modules: which one of the cards that came up shows)` `hud.arrange();`: the notes' card up, or the last one
+    // fading out)
+    loopsHud?.arrange(notes ? notes.state(loopMs()) : null);
   }
   /**
    * loops/index.js attachNotes `busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') ||
@@ -3836,7 +3873,7 @@ export function createDriveCore(source, options = {}) {
   function notesBusy() {
     if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;
     const lively = run?.shown();
-    return Boolean(lively?.note) || Boolean(lively?.rating);
+    return Boolean(lively?.note) || Boolean(lively?.rating) || Boolean(loopsHud?.notesCovered());
   }
 
   /** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
@@ -4454,6 +4491,7 @@ export function createDriveCore(source, options = {}) {
       flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0,
       rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,
       requestVersion: requests ? requests.version() : 0,
+      bigtipVersion: bigtip ? bigtip.version() : 0, loopsFront: loopsHud ? loopsHud.front(Boolean(notes?.card())) : 0,
     };
   }
 
@@ -4835,6 +4873,23 @@ export function createDriveCore(source, options = {}) {
     requestNotes: () => (requests ? requests.said() : null),
     /** Test hook (fare-requests/index.js ask): the next rider who gets in asks for `kind`; the kind, or null. */
     askRequest: (kind) => (requests ? requests.ask(kind) : null),
+    /**
+     * The big tipper's card as the game's card.js shows it now (bigtip-session.mjs card: { step ('first': "Big tipper!", 'then': the
+     * amount), title, line, paid (the amount, in mint), pops (its entrances so far) }), with its version, or null without the big
+     * tipper. `card` is null while no card is up.
+     */
+    bigTipText: () => (bigtip ? { version: bigtip.version(), card: bigtip.card() } : null),
+    /** What the big tipper knows (big-tipper/index.js info(): the record, the last big tip, the card, the reveal), or null. */
+    bigTipInfo: () => (bigtip ? bigtip.info() : null),
+    /** The notes the big tipper gave (an amount never seen on its card), the oldest first, or null. */
+    bigTipNotes: () => (bigtip ? bigtip.said() : null),
+    /** The HUD's left column (loops/hud.js info(): its hold and card, the card in front, who waits behind, who is up), or null. */
+    loopsColumn: () => (loopsHud ? loopsHud.info() : null),
+    /** The column's part of hud.js onScreen for the card `id` (`shows(node) && !node.hasAttribute('data-behind')`): a test's game
+     *  card asks it with its own node's `hidden`. */
+    loopsStanding: (id) => Boolean(loopsHud?.standing(id)),
+    /** The loops' own seconds (loops/index.js `t`: the big tipper's clock and the requests' record's), the sum of the ticks they ran. */
+    loopsSeconds: () => loopsT,
     /** The drive's bus's last events (game-events.mjs recent(): `{ ...detail, type, at }`, the oldest first). */
     gameEvents: (n = 60) => bus.recent(n),
     /** Hear the game's bus as the page's modules hear it (game-events.mjs onGameEvent: `fn(e)` for each event of `types`). */

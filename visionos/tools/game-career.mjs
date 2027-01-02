@@ -10,6 +10,8 @@ import { attachNotes, notes } from '../../waterfront/hud-notes/index.js';
 import { createPage, under } from './game-page.mjs';
 
 let page = null, layer = null;
+// (the notes' `covered()` of the career made last: attachNotes keeps the first one it was handed, so it asks through here)
+let coveredNow = () => false;
 
 /** What the page's note card shows (hud-notes/index.js draw: the card that is not on its way out), or null. */
 function cardOf() {
@@ -23,7 +25,8 @@ function cardOf() {
 /**
  * The game's career, made as loops/index.js attaches it. `host`: { storage, meter ({ adjust, read }), on(fn, types) (the
  * drive's bus), door (the garage's progress door, fogCityProgress), challenges() ([{ id, name }], __fogPlayground.list()),
- * roads, busy() (the notes' busy: loops/index.js's facts as the drive has them), now() (ms) }. Returns { career (its API),
+ * roads, busy() (the notes' busy: loops/index.js's facts as the drive has them), covered() (the notes' covered: hud.notesCovered,
+ * false when not given), now() (ms) }. Returns { career (its API),
  * chip() (what the chip shows: its number, bar and gain, and chip.info()), note() (the card and notes.info()), emitted (its
  * `rank` events), frame(f) (its frame), notesFrame(ms) (the notes' layer's animation frame) }.
  */
@@ -36,7 +39,8 @@ export function gameCareer(host) {
   page.now = host.now();
   const career = page.run(() => {
     // (loops/index.js: `attachNotes({ busy: () => state.hold || ..., covered: hud.notesCovered, place: ... })`, then the modules)
-    attachNotes({ busy: host.busy, covered: () => false, place: (node) => { layer = node; } });
+    coveredNow = host.covered ?? (() => false);
+    attachNotes({ busy: host.busy, covered: () => coveredNow(), place: (node) => { layer = node; } });
     notes.clear();
     const ctx = {
       storage: host.storage ?? null, meter: host.meter ?? null, roads: host.roads,

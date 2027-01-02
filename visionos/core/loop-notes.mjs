@@ -21,6 +21,8 @@ import { createNoteQueue } from '../../waterfront/hud-notes/queue.mjs';
 export const NOTE_TONES = Object.freeze({ gold: '#f7c774', mint: '#96f3d1', violet: '#b99bff', blue: '#62b8ff', coral: '#ff8a6b', pink: '#ff5fb4' });
 /** hud-notes/index.js `const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', ... })`, the small line over the title. */
 export const NOTE_LABELS = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Challenge', info: '' });
+/** hud-notes/index.js draw(null): the card that goes fades out and is taken away this long after (ms): `old.classList.add('out'); setTimeout(() => old.remove(), 260);`. */
+export const NOTE_OUT_MS = 260;
 
 /**
  * The notes: note(n, ms) queues (hud-notes/index.js `note(n)`: `queue.push(n, performance.now())`); frame(ms, { hold,
@@ -30,7 +32,7 @@ export const NOTE_LABELS = Object.freeze({ rank: 'Career', gig: 'Gig', street: '
 export function createLoopNotes() {
   const queue = createNoteQueue();
   let shownSeq = -1, version = 0, shown = 0;
-  let card = null;
+  let card = null, outAt = null;
   // (hud-notes/index.js draw(n): a note already up is left as it is; another takes its place; none takes the card away)
   function draw(n) {
     if (!n) {
@@ -48,7 +50,14 @@ export function createLoopNotes() {
   return {
     note: (n, ms) => queue.push(n, ms),
     /** hud-notes/index.js `const frame = (ms) => { ...; draw(queue.tick(ms, { hold, covered: under })); ... }` */
-    frame(ms, { hold = false, covered = false } = {}) { draw(queue.tick(ms, { hold: Boolean(hold), covered: Boolean(covered) })); },
+    frame(ms, { hold = false, covered = false } = {}) {
+      const had = card;
+      draw(queue.tick(ms, { hold: Boolean(hold), covered: Boolean(covered) }));
+      // (the card that went fades out: loops/hud.js arrangeCards reads it as 'going' until it is taken away)
+      if (had && !card) outAt = ms;
+    },
+    /** loops/hud.js arrangeCards: `note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;` */
+    state: (ms) => (card ? 'up' : outAt !== null && ms - outAt < NOTE_OUT_MS ? 'going' : null),
     card: () => card,
     version: () => version,
     drop: (key) => queue.drop(key),

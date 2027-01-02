@@ -644,6 +644,11 @@ export function createBridge(sliceText, options = {}) {
      * quiet, air, drift; not on a fare the game drives). The kind taken, or "" for none.
      */
     askRequest: (kind) => core.askRequest(String(kind)) ?? '',
+    /**
+     * The big tipper's card as the game's card.js shows it now, as JSON: { version, card } with card { step ('first', 'then'), title,
+     * line, paid, pops } or null while no card is up; null without the big tipper. Read it when the frame's bigtipVersion moves.
+     */
+    bigTipText: () => JSON.stringify(core.bigTipText()),
     /** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
     garageKey: (k) => core.garageKey(String(k)),
     /** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

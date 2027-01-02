@@ -74,6 +74,11 @@ public enum FrameField: Int, CaseIterable {
     // the riders' requests (visionos/core/request-session.mjs, fare-requests/card.js): a count that moves whenever the
     // request card moves (it comes up, its value or state changes, it goes), so DriveCore.requestCard() is read only then
     case requestVersion
+    // the big tipper (visionos/core/bigtip-session.mjs, big-tipper/card.js): a count that moves each time its card's step changes
+    // ("Big tipper!", the amount, gone), so DriveCore.bigTipCard() is read only then; and which one thing of the HUD's left column
+    // shows now (visionos/core/loops-hud.mjs, loops/hud.js and front.mjs: LoopsFront 0 none, 1 the note, 2 the rider's request,
+    // 3 the big tipper's card)
+    case bigtipVersion, loopsFront
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
