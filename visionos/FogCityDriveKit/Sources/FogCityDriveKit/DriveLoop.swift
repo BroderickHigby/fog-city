@@ -169,6 +169,9 @@ public struct DriveHUD: Equatable {
     public var career: CareerChip?
     /// The note the HUD shows now (hud-notes/: "Rank 2 · +$100", "Back pay: 1,495 XP"); nil while none is up.
     public var note: HudNote?
+    /// The rider's request card while a rider who asked for something is aboard (fare-requests/card.js: "Don't spill"
+    /// steady, "I'm late" 26 s); nil otherwise or from a core without the requests.
+    public var request: RequestCard?
     /// The getaway after the opening run while it is on (core/getaway.mjs, as missions/hud.js draws it): its card, goal, live
     /// line, bar and the hunters' signs, the stranger and the rider; nil otherwise.
     public var getaway: GetawayView?
@@ -680,6 +683,12 @@ public final class DriveLoop {
     private var noteSeen = -1
     private var noteNow: HudNote?
     private var saidHudNote = -1
+    /// The core has the game's riders' requests; the card as last read, at the frame's requestVersion it was read at, and
+    /// what VoiceOver last heard of it (the request and its state).
+    private let hasRequests: Bool
+    private var requestSeen = -1
+    private var requestNow: RequestCard?
+    private var saidRequest: String?
     /// The core's events taken between two frames (the flow's record written as the drive left sight), heard with
     /// the next frame's.
     private var eventsBetween: [DriveEvent] = []
@@ -785,6 +794,7 @@ public final class DriveLoop {
         hasFlow = core.flowCard() != nil
         hasCareer = core.careerChip() != nil
         hasNotes = core.hudNote() != nil
+        hasRequests = core.requestCard() != nil
         garageLoadout = hasGarage ? core.garageLoadout() : nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
@@ -1455,8 +1465,10 @@ public final class DriveLoop {
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
-        // (the rank chip's gain and glow and a new note show on the frame they come, not up to a tenth of a second later)
-        let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen)
+        // (the rank chip's gain and glow, a new note and the request card's change show on the frame they come, not up to a tenth
+        // of a second later)
+        let requestMoved = hasRequests && Int(frame[.requestVersion]) != requestSeen
+        let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen) || requestMoved
         if hudClock > 0.1 || hopShown || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || loopsMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
@@ -1525,6 +1537,11 @@ public final class DriveLoop {
             // (the notes' layer is a polite live region: a note is read as it comes up, its label, title and line)
             if let shown = fresh.note, shown.seq != saidHudNote { spoken.append(DriveLoop.speech(shown.spoken)) }
             saidHudNote = fresh.note?.seq ?? -1
+            // (the request card is a polite live region too: it is read as it comes up and as the request is met or missed,
+            // not at each step of its value, a countdown or a distance, which would talk over the drive)
+            let request = fresh.request.map { "\($0.title)|\($0.state)" }
+            if let shown = fresh.request, request != saidRequest { spoken.append(DriveLoop.speech(shown.spoken)) }
+            saidRequest = request
             if phase == .finished, before != .finished, let summary = shiftSummary {
                 if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
@@ -1723,6 +1740,15 @@ public final class DriveLoop {
                 noteNow = core.hudNote()?.card
             }
             hud.note = noteNow
+        }
+        if hasRequests {
+            // (the rider's request card, read again only when the frame's requestVersion moves)
+            let version = Int(frame[.requestVersion])
+            if version != requestSeen {
+                requestSeen = version
+                requestNow = core.requestCard()?.card
+            }
+            hud.request = requestNow
         }
         if hasPlayground {
             hud.playground = core.playgroundText()

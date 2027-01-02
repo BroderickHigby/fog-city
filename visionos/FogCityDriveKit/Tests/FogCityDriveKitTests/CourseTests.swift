@@ -130,7 +130,12 @@ final class CourseTests: XCTestCase {
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(kept.utf8)) as? [String: Any])
         let purse = line.purseCents ?? 0
         let cents = (saved["cents"] as? NSNumber)?.doubleValue ?? .nan
-        XCTAssertEqual(cents, stake + purse, "the wallet: the prize and the purse")
+        // (and the career's cash for each new rank the race's XP brings, booked under its own line as career/index.js settle
+        // books it: `meter.adjust('rank:' + n, rewardCents(n))`)
+        let recent = saved["recent"] as? [String: Any] ?? [:]
+        let ranks = recent.filter { $0.key.hasPrefix("rank:") }.reduce(0.0) { $0 + (($1.value as? NSNumber)?.doubleValue ?? 0) }
+        XCTAssertEqual(ranks, 20_000, "ranks 2 and 3, $100 each")
+        XCTAssertEqual(cents, stake + purse + ranks, "the wallet: the prize, the purse and the ranks' cash")
         let card = try XCTUnwrap(core.raceCard(), "the race's result card")
         XCTAssertTrue(card.title.hasSuffix(" OF 5"), card.title)
         XCTAssertTrue(card.text.hasPrefix("Fisherman's Wharf sprint. Level 5. "), card.text)

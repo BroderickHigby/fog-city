@@ -625,7 +625,7 @@ export function createBridge(sliceText, options = {}) {
     garageText: () => JSON.stringify(core.garageText()),
     /** The free-roam flow's card (core/flow-session.mjs card), as JSON text or "null"; read when the frame's flowVersion moves. */
     flowText: () => JSON.stringify(core.flowText()),
-    /** The flow's and the career's records written now (flow/index.js and career/index.js on pagehide): the app has left sight. */
+    /** The flow's, the career's and the requests' records written now (their index.js on pagehide): the app has left sight. */
     flowFlush: () => { core.flowFlush(); },
     /**
      * The career's chip (core/career-session.mjs chip: rank, title, progress, gain, gainText, celebrations, aria, with its
@@ -634,6 +634,16 @@ export function createBridge(sliceText, options = {}) {
     careerText: () => JSON.stringify(core.careerText()),
     /** The note the HUD shows (core/loop-notes.mjs card, or null, with the notes' version), as JSON text or "null"; read when the frame's noteVersion moves. */
     noteText: () => JSON.stringify(core.noteText()),
+    /**
+     * The riders' request card (core/request-session.mjs card: title, value, goal, state, tone, glyph, pops, or null, with its
+     * version), as JSON text or "null"; read when the frame's requestVersion moves.
+     */
+    requestText: () => JSON.stringify(core.requestText()),
+    /**
+     * For tests and pictures (fare-requests/index.js ask): the next rider who gets in asks for `kind` (scenic, late, spill,
+     * quiet, air, drift; not on a fare the game drives). The kind taken, or "" for none.
+     */
+    askRequest: (kind) => core.askRequest(String(kind)) ?? '',
     /** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
     garageKey: (k) => core.garageKey(String(k)),
     /** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

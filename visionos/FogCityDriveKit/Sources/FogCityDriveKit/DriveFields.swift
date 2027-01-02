@@ -71,6 +71,9 @@ public enum FrameField: Int, CaseIterable {
     // game's short notes (visionos/core/loop-notes.mjs, hud-notes/): a count that moves each time another note comes up or
     // the card goes, so DriveCore.hudNote() is read only then
     case rank, careerVersion, noteVersion
+    // the riders' requests (visionos/core/request-session.mjs, fare-requests/card.js): a count that moves whenever the
+    // request card moves (it comes up, its value or state changes, it goes), so DriveCore.requestCard() is read only then
+    case requestVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }

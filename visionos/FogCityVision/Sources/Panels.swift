@@ -483,6 +483,46 @@ struct HudNoteView: View {
     }
 }
 
+/// A rider's request (fare-requests/card.js): a dark card with the kind's line down the left, its glyph, the request and
+/// its live value in the kind's tone over what the rider wants, one line each. Met, the tone turns mint and the card pops
+/// (1.05 to none in 0.32 s, not with Reduce Motion); missed, the value turns coral and the words fade. The game's sizes
+/// (13 px words, a 12 px goal, 6/11/6/13 px padding, 12 px corners, a 3 px line inset 6 px) at the HUD's 1.45.
+struct RequestCardView: View {
+    let card: RequestCard
+    let still: Bool
+    @State private var scale = 1.0
+
+    var body: some View {
+        let accent = Color(hex: card.accent)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(card.glyph).font(.system(size: 19)).foregroundStyle(accent).frame(width: 23)
+                Text(card.title).font(.system(size: 19, weight: .bold)).lineLimit(2).opacity(card.fade)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(card.value).font(.system(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(Color(hex: card.valueColor))
+            }
+            Text(card.goal).font(.system(size: 17)).foregroundStyle(Color(hex: RequestCard.Colors.goal)).lineLimit(1).truncationMode(.tail)
+                .opacity(card.fade).padding(.leading, 35)
+        }
+        .foregroundStyle(Color(hex: RequestCard.Colors.text))
+        .padding(.leading, 19).padding(.trailing, 16).padding(.vertical, 9)
+        .frame(width: 362, alignment: .leading)
+        .background(Color(hex: RequestCard.Colors.ground).opacity(RequestCard.Colors.groundOpacity))
+        .overlay(alignment: .leading) { UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3).fill(accent).frame(width: 4).padding(.vertical, 9) }
+        .clipShape(RoundedRectangle(cornerRadius: 17))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
+        .scaleEffect(scale)
+        .onChange(of: card.pops) { _, _ in
+            // (card.js: `node.animate?.(POP, { duration: 320, easing: 'ease-out' })` when an open request is met)
+            guard !still else { return }
+            scale = RequestCard.Timing.popScale
+            withAnimation(.easeOut(duration: RequestCard.Timing.pop)) { scale = 1 }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.spoken)
+    }
+}
+
 /// The flow card's rows: a column as wide as its widest row's own width and at least `minWidth`, whatever it is
 /// offered, each row offered that width (the game's card is as wide as its words, min-width 172px, and its rows
 /// span it: the multiplier at the left and the pot at the right, the bar across).
@@ -1222,12 +1262,18 @@ struct RaceOverlay: View {
         // (the game's note at the top left, as its HUD has it, or under a list or card that stands there; it comes in from the
         // left, at once with Reduce Motion, and slides away left as it goes: hud-notes/index.js CSS)
         .overlay(alignment: model.hud.raceEnd != nil || model.hud.getaway != nil || model.hud.runCard != nil ? .bottomLeading : .topLeading) {
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 if let note = model.hud.note {
                     HudNoteView(note: note)
                         .id(note.seq)
                         .transition(.asymmetric(insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45)),
                                                 removal: .opacity.combined(with: .offset(x: -HudNote.Timing.leaveTo * 1.45))))
+                } else if let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {
+                    // (the rider's request in the same place, the left column's card (fare-requests/card.js, order 12): one thing at a
+                    // time there (loops/front.mjs arrange: a note goes before it, and it comes back by itself when the note has gone),
+                    // and nothing of the column while a card of the game's stands (loops/hud.js `.card .loops-col>*`))
+                    RequestCardView(card: request, still: model.reduceMotion)
+                        .transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)

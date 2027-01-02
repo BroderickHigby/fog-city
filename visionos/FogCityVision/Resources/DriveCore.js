@@ -21540,7 +21540,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$15(text) {
+	function hash$16(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -21583,11 +21583,11 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$15(edge.id + side), share = .6 * CURB_SHARE;
+				const seed = hash$16(edge.id + side), share = .6 * CURB_SHARE;
 				const open = OPEN_STREETS.has(edge.name);
 				let last = null, lastS = -Infinity;
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$15(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$16(id);
 					if (h % 1e3 / 1e3 >= share || open && s - lastS < 25.9) continue;
 					let model = parkedModel(h, streetVehicles, sportsVehicles);
 					if (carLook(model.id) === last) {
@@ -25347,13 +25347,13 @@ var FogCityDriveCore = (function(exports) {
 	var WALK_SIDE_M = .63;
 	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$14(n) {
+	function hash$15(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$7 = (n) => hash$14(n) / 4294967296;
+	var unit$7 = (n) => hash$15(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
@@ -26517,7 +26517,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return least;
 	}
-	var hash$13 = (n) => {
+	var hash$14 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -26824,7 +26824,7 @@ var FogCityDriveCore = (function(exports) {
 			while (s < ahead.length && Math.hypot(p.x - player.x, p.z - player.z) <= 336) p = ahead.at(s += 8);
 			if (s >= ahead.length || !hiddenFrom(player, p.x, p.z) || !free(v, p.x, p.z, 70)) return null;
 			const toward = wayAt(p.x, p.z, p.heading + Math.PI, 30);
-			const way = (toward ? player.speed > 13 && hash$13(tick * 64 + v.index) % 4 === 0 : player.speed > 9) && wayAt(p.x, p.z, p.heading, 12) || toward;
+			const way = (toward ? player.speed > 13 && hash$14(tick * 64 + v.index) % 4 === 0 : player.speed > 9) && wayAt(p.x, p.z, p.heading, 12) || toward;
 			if (!way || closedTo(way)) return null;
 			const { route: path } = streetsAhead(way.edge, way.points, way.from, way.to, player), at = path.nearest(p.x, p.z).s, q = path.at(at, path.lane(at));
 			return hiddenFrom(player, q.x, q.z) ? {
@@ -26854,7 +26854,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!candidates.length) return null;
 			const ahead = driving ? candidates.filter(({ points: [[x, z]] }) => inFrontOf(player, x, z)) : [];
 			const list = ahead.length ? ahead : candidates;
-			const exit = list[hash$13(tick * 64 + v.index) % list.length];
+			const exit = list[hash$14(tick * 64 + v.index) % list.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, exit.from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -27274,7 +27274,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$12 = (s) => {
+	var hash$13 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -27291,7 +27291,7 @@ var FogCityDriveCore = (function(exports) {
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
 		if (course.keep?.some(([from, to]) => near.s >= from && near.s <= to)) return true;
-		return hash$12(v.id) % R.thin !== 0;
+		return hash$13(v.id) % R.thin !== 0;
 	}
 	/** Can a point be as near as RACE_TRAFFIC.near to `path` ({ xs, zs })? By the box round it: `false` is sure. Without a path it can. */
 	function besideBox(path) {
@@ -36682,7 +36682,7 @@ var FogCityDriveCore = (function(exports) {
 		aside: 2.4,
 		back: 1.35
 	});
-	var hash$11 = (n) => {
+	var hash$12 = (n) => {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -36850,9 +36850,9 @@ var FogCityDriveCore = (function(exports) {
 	/** The car has reached them: thrown ahead of it and off to their side. Returns the fall. */
 	function knockOver(w, car, y) {
 		const sign = car.speed < 0 ? -1 : 1, v = Math.abs(car.speed), fx = Math.sin(car.heading) * sign, fz = -Math.cos(car.heading) * sign;
-		const n = w.falls = (w.falls ?? 0) + 1, pick = hash$11(w.id ^ n * 7919), rx = -fz, rz = fx;
+		const n = w.falls = (w.falls ?? 0) + 1, pick = hash$12(w.id ^ n * 7919), rx = -fz, rz = fx;
 		const side = Math.sign((w.x - car.x) * rx + (w.z - car.z) * rz) || (pick < .5 ? 1 : -1);
-		const begin = w.fall?.points ?? w.pointsNow?.() ?? null, hipsUp = begin ? middleOf(begin)[1] - y : 1, more = hash$11(w.id ^ n * 31337);
+		const begin = w.fall?.points ?? w.pointsNow?.() ?? null, hipsUp = begin ? middleOf(begin)[1] - y : 1, more = hash$12(w.id ^ n * 31337);
 		const falls = !!w.fall?.body;
 		const f = w.fall = {
 			kind: "hit",
@@ -36916,7 +36916,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Out of a fast car's way with a leap of `reach` metres along (dx, dz); the car is there in `left` s. */
 	function leapAway(w, dx, dz, reach, left = .9) {
-		const l = Math.hypot(dx, dz) || 1, n = w.falls = (w.falls ?? 0) + 1, pick = hash$11(w.id ^ n * 104729), when = hash$11(w.id ^ n * 7907);
+		const l = Math.hypot(dx, dz) || 1, n = w.falls = (w.falls ?? 0) + 1, pick = hash$12(w.id ^ n * 104729), when = hash$12(w.id ^ n * 7907);
 		return w.fall = {
 			kind: "leap",
 			move: left < .5 ? pick < .6 ? "dive" : "leap" : pick < .5 ? "leap" : pick < .75 && reach < 2.7 ? "hop" : "dive",
@@ -36932,7 +36932,7 @@ var FogCityDriveCore = (function(exports) {
 			see: clamp$21(left - .66, 0, TUMBLE.see) * when,
 			lead: when < .5 ? 0 : 1,
 			dazed: when,
-			mood: hash$11(w.id ^ n * 6971) < .6 ? "hands" : "fist",
+			mood: hash$12(w.id ^ n * 6971) < .6 ? "hands" : "fist",
 			floors: /* @__PURE__ */ new Map(),
 			lift: 0
 		};
@@ -37280,13 +37280,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var BACK_M = .75;
 	var BACK_S = .4;
-	function hash$10(n) {
+	function hash$11(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$3 = (n) => hash$10(n) / 4294967296;
+	var unit$3 = (n) => hash$11(n) / 4294967296;
 	/** What person `id` does the `n`th time: 'cheer', 'film' or 'look'. */
 	function thrillKind(id, n = 0) {
 		const k = unit$3(Math.imul(id + 1, 2654435761) ^ n * 7919);
@@ -37444,7 +37444,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next$2(w);
-	function hash$9(n) {
+	function hash$10(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -38404,7 +38404,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$9(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$10(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -38418,7 +38418,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$9(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$10(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -84821,7 +84821,7 @@ var FogCityDriveCore = (function(exports) {
 	var TRUNK_FROM_PATH = 2.6;
 	var TRUNK_FROM_CURB = 2.2;
 	var TRUNK_SPACING = 6.2;
-	var hash$8 = (a, b, c = 0) => {
+	var hash$9 = (a, b, c = 0) => {
 		let h = Math.imul((a | 0) ^ 2654435769, 2246822507) ^ Math.imul((b | 0) + 1663821211, 3266489909) ^ Math.imul((c | 0) + 668265263, 374761393);
 		h ^= h >>> 15;
 		h = Math.imul(h, 739982445);
@@ -84976,14 +84976,14 @@ var FogCityDriveCore = (function(exports) {
 		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
 		const crowded = (x, z) => {
 			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
-			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$8(t[5], 7))) return true;
+			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$9(t[5], 7))) return true;
 			return false;
 		};
 		const across = data_default.outline.map(([x, z]) => stripUV(x, z)[1]), v0 = Math.min(...across) - .01, v1 = Math.max(...across) + .01;
 		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
-			const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash$8(iu, iv, 3), at = v + (hash$8(iu, iv, 2) - .5) * cell;
+			const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash$9(iu, iv, 3), at = v + (hash$9(iu, iv, 2) - .5) * cell;
 			if (chance > THICK || at < v0 || at > v1) continue;
-			const [x, z] = stripXZ(u + (hash$8(iu, iv, 1) - .5) * cell, at);
+			const [x, z] = stripXZ(u + (hash$9(iu, iv, 1) - .5) * cell, at);
 			if (!insidePolygon(x, z, data_default.outline)) continue;
 			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
 			const [, vv] = stripUV(x, z);
@@ -84993,7 +84993,7 @@ var FogCityDriveCore = (function(exports) {
 			if (chance > (band ? THICK : patch > .62 ? .55 : .04)) continue;
 			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
 			if (crowded(x, z)) continue;
-			const r = hash$8(iu, iv, 4);
+			const r = hash$9(iu, iv, 4);
 			const sp = band ? r < .4 ? 0 : r < .6 ? 1 : r < .7 ? 2 : 3 : r < .2 ? 0 : r < .32 ? 1 : r < .4 ? 2 : 3;
 			const h = [
 				[29, 42],
@@ -85001,13 +85001,13 @@ var FogCityDriveCore = (function(exports) {
 				[19, 27],
 				[13, 21]
 			][sp];
-			const height = h[0] + (h[1] - h[0]) * hash$8(iu, iv, 5);
+			const height = h[0] + (h[1] - h[0]) * hash$9(iu, iv, 5);
 			const t = [
 				Math.round(x * 10) / 10,
 				Math.round(z * 10) / 10,
 				sp,
 				Math.round(height * 10) / 10,
-				Math.round((.85 + .3 * hash$8(iu, iv, 6)) * 100) / 100,
+				Math.round((.85 + .3 * hash$9(iu, iv, 6)) * 100) / 100,
 				iu * 7919 + iv * 104729 >>> 0
 			];
 			trees.push(t);
@@ -86138,13 +86138,13 @@ var FogCityDriveCore = (function(exports) {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$7(n) {
+	function hash$8(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$2 = (n, salt) => hash$7(n * 2654435761 ^ salt) / 4294967296;
+	var unit$2 = (n, salt) => hash$8(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -86190,7 +86190,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$7(serial * 7919 + 13),
+			seed: hash$8(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -86712,7 +86712,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$7(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$8(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -88004,7 +88004,7 @@ var FogCityDriveCore = (function(exports) {
 		12,
 		24
 	]);
-	var count$3 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
+	var count$4 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
 	var text$1 = (t) => JSON.stringify({
 		failed: t.failed,
 		smooth: t.smooth,
@@ -88032,8 +88032,8 @@ var FogCityDriveCore = (function(exports) {
 				t = JSON.parse(get("fogcity.quality.auto.tries") ?? "null");
 			} catch {}
 			return t && typeof t === "object" ? {
-				failed: count$3(t.failed),
-				smooth: count$3(t.smooth),
+				failed: count$4(t.failed),
+				smooth: count$4(t.smooth),
 				try: [
 					"next",
 					"open",
@@ -91069,13 +91069,13 @@ var FogCityDriveCore = (function(exports) {
 		"coat"
 	]);
 	var FAR_M$1 = DOG_VIEW.farM;
-	function hash$6(n) {
+	function hash$7(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n, salt) => hash$6(n ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$7(n ^ salt) / 4294967296;
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
@@ -129434,7 +129434,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = x - CENTRE[0], dz = z - CENTRE[1];
 		return [dx * AXIS[0] + dz * AXIS[1], dx * ACROSS[0] + dz * ACROSS[1]];
 	}
-	function hash$5(i) {
+	function hash$6(i) {
 		let s = i * 2654435761 >>> 0;
 		s = Math.imul(s ^ s >>> 15, 2246822519) >>> 0;
 		return ((s ^ s >>> 13) >>> 0) / 4294967296;
@@ -129470,8 +129470,8 @@ var FogCityDriveCore = (function(exports) {
 			out.push([
 				x,
 				z,
-				hash$5(i) * Math.PI * 2,
-				.88 + .24 * hash$5(i + 999),
+				hash$6(i) * Math.PI * 2,
+				.88 + .24 * hash$6(i + 999),
 				u,
 				v
 			]);
@@ -131840,7 +131840,7 @@ var FogCityDriveCore = (function(exports) {
 	({ href: "asset:./park-paths.png" }).href;
 	({ href: "asset:../landscape/turf-detail.webp" }).href;
 	park_survey_default.grid.x0, park_survey_default.grid.z0, park_survey_default.grid.x0 + park_survey_default.grid.nx * park_survey_default.grid.cell, park_survey_default.grid.z0 + park_survey_default.grid.nz * park_survey_default.grid.cell;
-	var hash$4 = (x, z) => {
+	var hash$5 = (x, z) => {
 		const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
 		return s - Math.floor(s);
 	};
@@ -131848,7 +131848,7 @@ var FogCityDriveCore = (function(exports) {
 	function plantTrees(clearTreeSite) {
 		const trees = [];
 		for (const [x, z, r, fill] of keptCrowns(park_survey_default.crowns)) {
-			const h = hash$4(x, z);
+			const h = hash$5(x, z);
 			if (fill) {
 				const form = h < .55 ? "cypress" : "pine";
 				trees.push({
@@ -131888,7 +131888,7 @@ var FogCityDriveCore = (function(exports) {
 			form: "willow",
 			crown: 10,
 			height: 11,
-			turn: hash$4(z, x) * 6.283
+			turn: hash$5(z, x) * 6.283
 		});
 		for (const s of [
 			28.8,
@@ -134553,7 +134553,7 @@ var FogCityDriveCore = (function(exports) {
 			c.b
 		];
 	};
-	var pick$1 = (list, r) => list[Math.floor(r * list.length) % list.length];
+	var pick$2 = (list, r) => list[Math.floor(r * list.length) % list.length];
 	var h01 = (seed, k) => {
 		let h = Math.imul((seed ^ 2654435769) + k * 1663821211, 2246822507);
 		h ^= h >>> 13;
@@ -134565,9 +134565,9 @@ var FogCityDriveCore = (function(exports) {
 	function lookFor(m, print = null) {
 		const s = m.seed;
 		if (m.kind === "dog") return {
-			coat: lin(pick$1(COATS, h01(s, 1))),
+			coat: lin(pick$2(COATS, h01(s, 1))),
 			dark: lin(1446416),
-			collar: lin(pick$1([
+			collar: lin(pick$2([
 				14239803,
 				3829721,
 				4168555,
@@ -134594,7 +134594,7 @@ var FogCityDriveCore = (function(exports) {
 			const torso = lin(print.top);
 			return {
 				print,
-				skin: lin(pick$1(SKIN, r(1))),
+				skin: lin(pick$2(SKIN, r(1))),
 				hair: lin(print.hair),
 				style: 0,
 				torso,
@@ -134611,23 +134611,23 @@ var FogCityDriveCore = (function(exports) {
 		const skirt = !sport && !vest && r(8) < .16;
 		const shorts = !skirt && (sport ? r(9) < .7 : r(9) < .25);
 		const shortSleeve = sport || r(10) < .55;
-		const shirt = lin(sport ? pick$1(SPORT, r(11)) : pick$1(SHIRT, r(11)));
+		const shirt = lin(sport ? pick$2(SPORT, r(11)) : pick$2(SHIRT, r(11)));
 		return {
-			skin: lin(pick$1(SKIN, r(1))),
-			hair: lin(pick$1(HAIR, r(2) * (m.kind === "child" ? .6 : 1))),
+			skin: lin(pick$2(SKIN, r(1))),
+			hair: lin(pick$2(HAIR, r(2) * (m.kind === "child" ? .6 : 1))),
 			style,
-			torso: vest ? lin(pick$1(VEST, r(12))) : shirt,
-			sleeve: vest ? lin(pick$1([
+			torso: vest ? lin(pick$2(VEST, r(12))) : shirt,
+			sleeve: vest ? lin(pick$2([
 				14674162,
 				16777215,
 				10467286
 			], r(13))) : shirt,
-			pants: lin(sport ? pick$1([
+			pants: lin(sport ? pick$2([
 				1710618,
 				2829114,
 				3815994
-			], r(14)) : pick$1(PANTS, r(14))),
-			shoes: lin(pick$1(SHOES, r(15))),
+			], r(14)) : pick$2(PANTS, r(14))),
+			shoes: lin(pick$2(SHOES, r(15))),
 			skirt,
 			shorts,
 			shortSleeve,
@@ -140222,7 +140222,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** index.js hash: a car's riders, picked by its id and their place. */
-	function hash$3(a, b) {
+	function hash$4(a, b) {
 		let h = a * 374761393 + b * 668265263 >>> 0;
 		h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
 		return (h >>> 8) / 16777216;
@@ -140252,7 +140252,7 @@ var FogCityDriveCore = (function(exports) {
 				-2.35,
 				-1.75,
 				-1.15
-			]) if (hash$3(id, k++) < .72) out.push([
+			]) if (hash$4(id, k++) < .72) out.push([
 				"sit",
 				s * .98,
 				1.08,
@@ -140265,7 +140265,7 @@ var FogCityDriveCore = (function(exports) {
 				-1.95,
 				-.85,
 				3.25
-			]) if (hash$3(id, k++) < .55) out.push([
+			]) if (hash$4(id, k++) < .55) out.push([
 				"stand",
 				s * 1.43,
 				.49,
@@ -145189,7 +145189,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	Object.freeze([0, 1]);
 	var fract = (v) => v - Math.floor(v);
-	function hash$2(n) {
+	function hash$3(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -145203,7 +145203,7 @@ var FogCityDriveCore = (function(exports) {
 	function chooseSeat(id, taken, door = null) {
 		const from = door == null ? null : doorOf(door);
 		let best = null, bestCost = Infinity;
-		const u = hash$2(id * 2654435761) / 4294967296;
+		const u = hash$3(id * 2654435761) / 4294967296;
 		for (const s of SEATS) {
 			if (taken.has(s.i)) continue;
 			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
@@ -145616,7 +145616,7 @@ var FogCityDriveCore = (function(exports) {
 		if (stake || !/thousand|grand/i.test(text)) return text;
 		return LINES$2.heWins.includes(text) ? LINES$2.heLeads[1] : LINES$2.youWin.includes(text) ? LINES$2.youWin[2] : null;
 	}
-	var pick = (list, n) => list[(n % list.length + list.length) % list.length];
+	var pick$1 = (list, n) => list[(n % list.length + list.length) % list.length];
 	/** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */
 	var LOCKED = Object.freeze([
 		"grid",
@@ -145665,7 +145665,7 @@ var FogCityDriveCore = (function(exports) {
 		events.push({
 			type: "caption",
 			who,
-			text: pick(list, n)
+			text: pick$1(list, n)
 		});
 	}
 	function to(s, phase) {
@@ -145678,7 +145678,7 @@ var FogCityDriveCore = (function(exports) {
 	function raceLine(s, events, list, n, force = false) {
 		if (!force && s.tick - s.lineAt < TIMING.lineGap) return s;
 		for (let k = 0; k < list.length; k++) {
-			const text = pick(list, n + k);
+			const text = pick$1(list, n + k);
 			if (s.used.includes(text)) continue;
 			events.push({
 				type: "caption",
@@ -148919,7 +148919,7 @@ var FogCityDriveCore = (function(exports) {
 		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
 		return (loose ? Math.max(.6, ramp$2(S.slip[0], S.slip[1], slip)) : ramp$2(S.slip[0], S.slip[1], slip)) * ramp$2(S.speed[0], S.speed[1], v);
 	}
-	function count$2(sim, key, rate, dt) {
+	function count$3(sim, key, rate, dt) {
 		const d = (sim.debt.get(key) ?? 0) + rate * dt, n = Math.floor(d);
 		sim.debt.set(key, d - n);
 		return n;
@@ -148985,7 +148985,7 @@ var FogCityDriveCore = (function(exports) {
 		tyres.forEach(([along, side, share], k) => {
 			const cx = car.x + fx * along - fz * side, cz = car.z + fz * along + fx * side;
 			const perSecond = (wet > .2 ? S.rate : Math.max(S.rate, v / S.spacing)) * dens;
-			const n = dens > 0 ? count$2(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
+			const n = dens > 0 ? count$3(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
 			for (let i = 0; i < n; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, n) : 0;
 				const ox = last ? (last.x - car.x) * back : 0, oz = last ? (last.z - car.z) * back : 0;
@@ -149021,7 +149021,7 @@ var FogCityDriveCore = (function(exports) {
 			if (wet < W.wet || v < W.speed || share < 1 && !smoking) return;
 			const pool = puddleAt ? puddleAt(cx, cz, car.y) : 1;
 			if (pool <= 0) return;
-			const m = count$2(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
+			const m = count$3(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
 			for (let i = 0; i < m; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, m) : 0;
 				const x = cx + (last ? (last.x - car.x) * back : 0) + dirx * .25, z = cz + (last ? (last.z - car.z) * back : 0) + dirz * .25;
@@ -157283,7 +157283,7 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	/** A small string hash (FNV-1a): the same trip always gets the same mood. */
-	function hash$1(text) {
+	function hash$2(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -157291,7 +157291,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return h >>> 0;
 	}
-	var moodFor = (tripId, sequence = 0) => MOODS[(hash$1(String(tripId)) + sequence) % MOODS.length];
+	var moodFor = (tripId, sequence = 0) => MOODS[(hash$2(String(tripId)) + sequence) % MOODS.length];
 	/** The fare clock (s) for a drop `metres` away by the street route: 35 to 90 s, a share for the mood. */
 	function fareClock(metres, mood = MOODS[3]) {
 		return Math.round(Math.min(CLOCK.max, Math.max(CLOCK.min, rideSeconds(metres) * mood.clock)));
@@ -159388,7 +159388,7 @@ var FogCityDriveCore = (function(exports) {
 		"freeway",
 		"ramp"
 	]);
-	function hash(text) {
+	function hash$1(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -159435,7 +159435,7 @@ var FogCityDriveCore = (function(exports) {
 	function pickDrops(roads, id, start, { count = DROPS$1.count, apart = DROPS$1.apart, ok = null, dist = null } = {}) {
 		const pts = streetPoints(roads, start).map((p) => ({
 			...p,
-			h: hash(id + "|" + p.key)
+			h: hash$1(id + "|" + p.key)
 		})).sort((a, b) => a.h - b.h);
 		const chosen = [];
 		for (const p of pts) {
@@ -161723,7 +161723,7 @@ var FogCityDriveCore = (function(exports) {
 		curb
 	]);
 	/** By id: { label, colour, glyph, icon, rules, resolve, goal, createRun, ... } (the interface: README.md). */
-	var KINDS$1 = Object.freeze(Object.fromEntries(KIND_LIST.map((k) => [k.id, k])));
+	var KINDS$2 = Object.freeze(Object.fromEntries(KIND_LIST.map((k) => [k.id, k])));
 	/** Run rules (seconds, radii in m, speeds in m/s): the Playground's own, and each kind's under its id. */
 	var RULES$1 = Object.freeze({
 		markerReach: 10,
@@ -161742,7 +161742,7 @@ var FogCityDriveCore = (function(exports) {
 	* Returns null when the challenge cannot be placed.
 	*/
 	function resolveChallenge(c, env = {}) {
-		return KINDS$1[c.kind].resolve(c, env);
+		return KINDS$2[c.kind].resolve(c, env);
 	}
 	/**
 	* The run for a resolved challenge: { step(sample), state }. `extra`: what the kind's run needs beyond the
@@ -161750,7 +161750,7 @@ var FogCityDriveCore = (function(exports) {
 	* A touch of a person fails the run of every kind before the kind's own step sees the sample.
 	*/
 	function createRun(ch, extra = {}) {
-		const run = KINDS$1[ch.kind].createRun(ch, extra);
+		const run = KINDS$2[ch.kind].createRun(ch, extra);
 		return {
 			state: run.state,
 			step: (s) => guard(run.state, s) ?? run.step(s)
@@ -162267,7 +162267,7 @@ var FogCityDriveCore = (function(exports) {
 		...d,
 		...toLocal$3(d.lat, d.lon)
 	});
-	var SIGHTS = Object.freeze({
+	var SIGHTS$1 = Object.freeze({
 		peacePagoda: {
 			id: "peacePagoda",
 			name: "Peace Pagoda",
@@ -162448,7 +162448,7 @@ var FogCityDriveCore = (function(exports) {
 				targets: [
 					"goldenGate",
 					"deYoung",
-					SIGHTS.stIgnatius
+					SIGHTS$1.stIgnatius
 				]
 			},
 			{
@@ -162462,8 +162462,8 @@ var FogCityDriveCore = (function(exports) {
 					z: 1115.2
 				},
 				targets: [
-					SIGHTS.peacePagoda,
-					SIGHTS.stMarys,
+					SIGHTS$1.peacePagoda,
+					SIGHTS$1.stMarys,
 					"sutro"
 				]
 			},
@@ -162527,8 +162527,8 @@ var FogCityDriveCore = (function(exports) {
 					z: 1961.6
 				},
 				targets: [
-					SIGHTS.stIgnatius,
-					SIGHTS.loneMountain,
+					SIGHTS$1.stIgnatius,
+					SIGHTS$1.loneMountain,
 					"sutro"
 				]
 			},
@@ -162610,9 +162610,9 @@ var FogCityDriveCore = (function(exports) {
 					z: 1749
 				},
 				targets: [
-					SIGHTS.cliffHouse,
-					SIGHTS.sutroBaths,
-					SIGHTS.dutchWindmill
+					SIGHTS$1.cliffHouse,
+					SIGHTS$1.sutroBaths,
+					SIGHTS$1.dutchWindmill
 				]
 			},
 			{
@@ -162697,7 +162697,7 @@ var FogCityDriveCore = (function(exports) {
 				},
 				targets: [
 					"goldenGate",
-					SIGHTS.bakerBeach,
+					SIGHTS$1.bakerBeach,
 					"sutro"
 				]
 			},
@@ -162736,8 +162736,8 @@ var FogCityDriveCore = (function(exports) {
 					z: 3910.1
 				},
 				targets: [
-					SIGHTS.dutchWindmill,
-					SIGHTS.cliffHouse,
+					SIGHTS$1.dutchWindmill,
+					SIGHTS$1.cliffHouse,
 					"sutro"
 				]
 			},
@@ -162765,8 +162765,8 @@ var FogCityDriveCore = (function(exports) {
 				},
 				targets: [
 					"sutro",
-					SIGHTS.davidsonCross,
-					SIGHTS.stIgnatius
+					SIGHTS$1.davidsonCross,
+					SIGHTS$1.stIgnatius
 				]
 			},
 			{
@@ -164130,7 +164130,7 @@ var FogCityDriveCore = (function(exports) {
 			phase = "intro";
 			current = c;
 			clearCard();
-			const k = KINDS$1[c.kind];
+			const k = KINDS$2[c.kind];
 			offer = {
 				kind: c.kind,
 				colour: k.colour,
@@ -164217,7 +164217,7 @@ var FogCityDriveCore = (function(exports) {
 				ground: host.ground,
 				trucks: null
 			});
-			if (c.start.heading !== void 0 && KINDS$1[c.kind].placed) host.place({
+			if (c.start.heading !== void 0 && KINDS$2[c.kind].placed) host.place({
 				x: c.start.x,
 				z: c.start.z,
 				heading: c.start.heading
@@ -164226,14 +164226,14 @@ var FogCityDriveCore = (function(exports) {
 				x: c.center.x,
 				z: c.center.z,
 				radius: c.radius ?? 0,
-				colour: KINDS$1.drift.colour
+				colour: KINDS$2.drift.colour
 			} : null;
 			phase = "count";
 			countLeft = RULES$1.countdown;
 			runT = 0;
 			lastResult = null;
 			gone = createGone();
-			const { task, snaps } = KINDS$1[c.kind];
+			const { task, snaps } = KINDS$2[c.kind];
 			count = {
 				text: null,
 				task: task(c),
@@ -164344,7 +164344,7 @@ var FogCityDriveCore = (function(exports) {
 				if (phase === "result" || phase === "intro") begin(current.id);
 			} else if (k === "x") {
 				if (phase === "result" || phase === "intro") finishResult();
-			} else if (k === "k" && phase === "run" && current && KINDS$1[current.kind].snaps) snapAsked = "key";
+			} else if (k === "k" && phase === "run" && current && KINDS$2[current.kind].snaps) snapAsked = "key";
 			version = before + 1;
 		}
 		/**
@@ -164420,7 +164420,7 @@ var FogCityDriveCore = (function(exports) {
 			hud = {
 				kind: c.kind,
 				clock: clock(h.clock),
-				urgent: !KINDS$1[c.kind].countsUp && h.clock < PLAYGROUND.urgent,
+				urgent: !KINDS$2[c.kind].countsUp && h.clock < PLAYGROUND.urgent,
 				lines: [...h.lines],
 				meter: gaugeOf(h.meter),
 				progress: Math.round(100 * Math.max(0, Math.min(1, h.progress))),
@@ -164431,7 +164431,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function onEvents(out) {
 			for (const e of out) {
-				const n = KINDS$1[current.kind].notify?.(e, current);
+				const n = KINDS$2[current.kind].notify?.(e, current);
 				if (!n) continue;
 				if (n.toast) toast(n.toast, n.seconds);
 				if (n.emit) {
@@ -164656,9 +164656,9 @@ var FogCityDriveCore = (function(exports) {
 				id: c.id,
 				kind: c.kind,
 				name: c.name,
-				label: KINDS$1[c.kind].label,
-				colour: KINDS$1[c.kind].colour,
-				glyph: KINDS$1[c.kind].glyph,
+				label: KINDS$2[c.kind].label,
+				colour: KINDS$2[c.kind].colour,
+				glyph: KINDS$2[c.kind].glyph,
 				x: c.start.x,
 				y: host.ground(c.start.x, c.start.z),
 				z: c.start.z
@@ -164678,7 +164678,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/progress/catalog.mjs
 	/** The kinds the store keeps. A kind for a place does not exist, on purpose. */
-	var KINDS = Object.freeze([
+	var KINDS$1 = Object.freeze([
 		"paint",
 		"horn",
 		"upgrade",
@@ -164930,7 +164930,7 @@ var FogCityDriveCore = (function(exports) {
 	/** The item of `kind` with `id`, or null. */
 	var itemOf = (kind, id) => CATALOG[kind]?.find((it) => it.id === id) ?? null;
 	/** The items owned from the start of every kind. */
-	var STOCK = Object.freeze(Object.fromEntries(KINDS.map((k) => [k, Object.freeze(CATALOG[k].filter((it) => it.stock).map((it) => it.id))])));
+	var STOCK = Object.freeze(Object.fromEntries(KINDS$1.map((k) => [k, Object.freeze(CATALOG[k].filter((it) => it.stock).map((it) => it.id))])));
 	/** Items with a price (the shop). The earned ones have none. */
 	var forSale = () => [
 		...PAINTS,
@@ -165173,7 +165173,7 @@ var FogCityDriveCore = (function(exports) {
 	function defaultProgress() {
 		return {
 			version: 1,
-			owned: Object.fromEntries(KINDS.map((k) => [k, [...STOCK[k]]])),
+			owned: Object.fromEntries(KINDS$1.map((k) => [k, [...STOCK[k]]])),
 			chosen: {
 				car: "taxi",
 				paint: "taxi-yellow",
@@ -165208,7 +165208,7 @@ var FogCityDriveCore = (function(exports) {
 		const raw = migrate(raw0);
 		if (!raw || typeof raw.owned !== "object" || !raw.owned) return null;
 		const out = defaultProgress();
-		for (const k of KINDS) {
+		for (const k of KINDS$1) {
 			const list = Array.isArray(raw.owned[k]) ? raw.owned[k] : [];
 			for (const id of list) if (typeof id === "string" && itemOf(k, id) && !out.owned[k].includes(id)) out.owned[k].push(id);
 		}
@@ -167502,7 +167502,7 @@ off: 1200 });
 		return d;
 	}
 	/** `storage`: localStorage or null. `now`: the clock in ms (for the serial of a wallet line only). */
-	function createRecord(storage = null, now = () => Date.now()) {
+	function createRecord$1(storage = null, now = () => Date.now()) {
 		let data = fresh();
 		try {
 			const raw = storage?.getItem(STORE_KEY$1);
@@ -167721,7 +167721,7 @@ off: 1200 });
 		return sign + "$" + groups(Math.floor(a / 100)) + (a % 100 ? "." + String(a % 100).padStart(2, "0") : "");
 	}
 	/** A count with thousands separators ("2,438"). */
-	var count$1 = (n) => groups(Math.round(n ?? 0));
+	var count$2 = (n) => groups(Math.round(n ?? 0));
 	//#endregion
 	//#region waterfront/flow/view.js
 	/** How long things stay, in sim ticks: an end message, a move's name on a phone the first time, "Watch out for people". */
@@ -167797,7 +167797,7 @@ off: 1200 });
 		"off"
 	]);
 	/** index.js `const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');` */
-	var movesText = (n) => n === 1 ? "1 move" : count$1(n) + " moves";
+	var movesText = (n) => n === 1 ? "1 move" : count$2(n) + " moves";
 	/**
 	* view.js createFlowView without its page: the card's state, its words and its timers, in sim ticks.
 	* `pops` and `moves` count the multiplier's pop and a move's slide-in (its `pa`/`pb`, `ma`/`mb` classes).
@@ -167834,7 +167834,7 @@ off: 1200 });
 					}
 					if (chain.points !== shownPts) {
 						shownPts = chain.points;
-						text.pts = count$1(shownPts);
+						text.pts = count$2(shownPts);
 						version++;
 					}
 					const k = chain.window > 0 ? Math.max(0, Math.min(FLOW_SESSION.barSteps, Math.ceil(chain.left / chain.window * FLOW_SESSION.barSteps))) : 0;
@@ -167854,7 +167854,7 @@ off: 1200 });
 			},
 			move(label, gain, stepped, first = false) {
 				text.moveName = label;
-				text.moveGain = "+" + count$1(gain);
+				text.moveGain = "+" + count$2(gain);
 				moves++;
 				if (stepped) pops++;
 				mark(first);
@@ -167902,7 +167902,7 @@ off: 1200 });
 	* emit(type, detail) (the game's events: index.js `ctx.emit('flow', r)` when a chain is banked) }.
 	*/
 	function createFlowSession(host) {
-		const record = createRecord(host.storage ?? null, () => host.now ? host.now() : 0);
+		const record = createRecord$1(host.storage ?? null, () => host.now ? host.now() : 0);
 		const flow = createFlow();
 		const streets = createStreetIndex(host.roads);
 		while (!streets.done) streets.add(8e3);
@@ -167958,7 +167958,7 @@ off: 1200 });
 					best: false
 				};
 				lostToBump = h.why === "bump";
-				if (!lostToBump) view.message("bust", "Chain lost", count$1(h.points) + " pts gone");
+				if (!lostToBump) view.message("bust", "Chain lost", count$2(h.points) + " pts gone");
 			} else if (h.kind === "off") {
 				view.message("off", "Watch out for people", lostToBump ? "Chain lost" : "", VIEW.off);
 				lostToBump = false;
@@ -169102,7 +169102,7 @@ off: 1200 });
 			log: []
 		};
 	}
-	var count = (v, most = XP_MOST) => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, most) : 0;
+	var count$1 = (v, most = XP_MOST) => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, most) : 0;
 	var text = (v, most) => typeof v === "string" && v ? v.slice(0, most) : null;
 	var isMap$1 = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 	function idMap(raw, ok, most = 400) {
@@ -169121,16 +169121,16 @@ off: 1200 });
 		}
 		const out = freshRecord();
 		if (!isMap$1(raw) || raw.v !== 1) return out;
-		out.xp = count(raw.xp);
-		out.paid = Math.max(1, Math.min(MAX_RANK, count(raw.paid)));
+		out.xp = count$1(raw.xp);
+		out.paid = Math.max(1, Math.min(MAX_RANK, count$1(raw.paid)));
 		if (isMap$1(raw.backPay)) out.backPay = {
-			xp: count(raw.backPay.xp),
+			xp: count$1(raw.backPay.xp),
 			at: Number.isFinite(raw.backPay.at) ? raw.backPay.at : null
 		};
 		if (isMap$1(raw.by)) {
-			for (const [k, v] of Object.entries(raw.by).slice(0, 20)) if (k.length <= 20 && count(v)) out.by[k] = count(v);
+			for (const [k, v] of Object.entries(raw.by).slice(0, 20)) if (k.length <= 20 && count$1(v)) out.by[k] = count$1(v);
 		}
-		if (isMap$1(raw.counts)) for (const k of COUNTERS) out.counts[k] = count(raw.counts[k]);
+		if (isMap$1(raw.counts)) for (const k of COUNTERS) out.counts[k] = count$1(raw.counts[k]);
 		out.medals = idMap(raw.medals, (v) => v === 1 || v === 2 || v === 3);
 		out.postcards = idMap(raw.postcards, (v) => v === 1);
 		out.relics = idMap(raw.relics, (v) => v === 1);
@@ -169138,13 +169138,13 @@ off: 1200 });
 		out.districts = idMap(raw.districts, (v) => Number.isInteger(v) && v >= 1 && v <= 15, 200);
 		if (Array.isArray(raw.days)) out.days = raw.days.filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-60);
 		if (Array.isArray(raw.log)) for (const l of raw.log.slice(-30)) {
-			if (!isMap$1(l) || !text(l.k, 20) || !text(l.l, 60) || !(count(l.x) > 0)) continue;
+			if (!isMap$1(l) || !text(l.k, 20) || !text(l.l, 60) || !(count$1(l.x) > 0)) continue;
 			out.log.push({
 				k: text(l.k, 20),
 				l: text(l.l, 60),
 				d: text(l.d, 60),
-				x: count(l.x),
-				n: Math.max(1, count(l.n))
+				x: count$1(l.x),
+				n: Math.max(1, count$1(l.n))
 			});
 		}
 		return out;
@@ -169212,8 +169212,8 @@ off: 1200 });
 				for (const id of pay?.postcards ?? []) data.postcards[id] = 1;
 				for (const day of pay?.days ?? []) if (!data.days.includes(day)) data.days.push(day);
 				data.days = data.days.sort().slice(-60);
-				for (const [k, v] of Object.entries(pay?.counts ?? {})) if (k in data.counts) data.counts[k] += count(v);
-				const xp = count(pay?.xp);
+				for (const [k, v] of Object.entries(pay?.counts ?? {})) if (k in data.counts) data.counts[k] += count$1(v);
+				const xp = count$1(pay?.xp);
 				if (xp > 0) add({
 					kind: "backpay",
 					xp,
@@ -170261,7 +170261,7 @@ off: 1200 });
 		/** chip.js set(s): writes only what changed. */
 		function set(s) {
 			if (s.rank !== shown.rank || s.title !== shown.title) {
-				aria = "Career: rank " + s.rank + ", " + s.title + (s.next ? ", " + count$1(s.next.need) + " XP to the next rank" : "") + ".";
+				aria = "Career: rank " + s.rank + ", " + s.title + (s.next ? ", " + count$2(s.next.need) + " XP to the next rank" : "") + ".";
 				version++;
 			}
 			const p = Math.round(s.progress * CAREER.barSteps) / CAREER.barSteps;
@@ -170300,7 +170300,7 @@ off: 1200 });
 					title: shown.title,
 					progress: shown.p,
 					gain: showing ? pending : 0,
-					gainText: showing ? "+" + count$1(pending) : "",
+					gainText: showing ? "+" + count$2(pending) : "",
 					gainLeft: Math.max(0, gainUntil - now),
 					gains,
 					celebrations: ups,
@@ -170382,7 +170382,7 @@ off: 1200 });
 			if (paidBack?.xp > 0) {
 				say({
 					kind: "rank",
-					title: "Back pay: " + count$1(paidBack.xp) + " XP",
+					title: "Back pay: " + count$2(paidBack.xp) + " XP",
 					line: "For your earlier driving",
 					glyph: "★",
 					tone: "gold",
@@ -170472,7 +170472,7 @@ off: 1200 });
 					id: "xp",
 					label: "XP",
 					value: s.xp,
-					detail: s.next ? count$1(s.next.need) + " to " + s.next.title : "The top rank"
+					detail: s.next ? count$2(s.next.need) + " to " + s.next.title : "The top rank"
 				}];
 			},
 			/** index.js info(), less the page's chip, panel and menu button; with the last XP line taken. */
@@ -170504,6 +170504,1191 @@ off: 1200 });
 					prizes: prizes.info(),
 					last
 				};
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/fare-requests/rules.mjs
+	var TUNE = Object.freeze({
+		askShare: .55,
+		dryRun: 2,
+		detour: 180,
+		detourFull: 900,
+		sample: 10,
+		lateShare: .25,
+		lateLeast: 8,
+		hardLanding: 4.5,
+		airTicks: 30,
+		crest: .2,
+		slip: 2.5,
+		slipEnd: 1.2,
+		slipSpeed: 7,
+		driftTicks: 45,
+		tipShare: .45
+	});
+	var KINDS = Object.freeze({
+		scenic: Object.freeze({
+			id: "scenic",
+			title: "Scenic way",
+			cents: 900,
+			tone: "violet",
+			glyph: "◎",
+			asks: Object.freeze([
+				"Go past {sight}? It's for my story.",
+				"Swing by {sight}. My followers expect it.",
+				"Pass {sight}? I'm pitching an app about it.",
+				"My AI trip planner insists on {sight}.",
+				"By {sight}, please. I need a keynote backdrop."
+			]),
+			met: Object.freeze([
+				"Perfect. My story is viral-adjacent now.",
+				"Got it. The algorithm will love this.",
+				"Gorgeous. I'm adding it to my pitch deck."
+			]),
+			missed: Object.freeze(["We missed it. I'll use a filter. Still five stars.", "No sight today. My followers will cope. Five stars."])
+		}),
+		late: Object.freeze({
+			id: "late",
+			title: "I'm late",
+			cents: 800,
+			tone: "coral",
+			glyph: "»",
+			asks: Object.freeze([
+				"My demo day starts in ten minutes.",
+				"My seed round closes at the top of the hour.",
+				"I'm late for my own launch party. Again.",
+				"The investors are already in the lobby.",
+				"My standup is in five. I'm the one standing up."
+			]),
+			met: Object.freeze([
+				"Made it! I'll mention you in my keynote.",
+				"Early, even. That never happens in tech.",
+				"On time. My calendar app is speechless."
+			]),
+			missed: Object.freeze(["A bit late. I'll call it fashionable. Five stars.", "Late, but so is my product. Still five stars."])
+		}),
+		spill: Object.freeze({
+			id: "spill",
+			title: "Don't spill",
+			cents: 500,
+			tone: "gold",
+			glyph: "☕︎",
+			asks: Object.freeze([
+				"I'm holding a pour-over. Please.",
+				"This cold brew cost nineteen dollars. Gently.",
+				"Careful, my prototype is made of glass. Mostly.",
+				"I have a seven-layer cake for the offsite.",
+				"I rate every ride. Spills are a two out of ten."
+			]),
+			met: Object.freeze([
+				"Not a drop. Five stars and a follow.",
+				"The pour-over survived. So did my faith.",
+				"Ten out of ten. I'm updating my rubric."
+			]),
+			missed: Object.freeze(["Bit of a spill. I'll call it a feature. Five stars.", "The cake is now a pivot. Still five stars."])
+		}),
+		quiet: Object.freeze({
+			id: "quiet",
+			title: "Quiet, please",
+			cents: 400,
+			tone: "blue",
+			glyph: "⊘",
+			asks: Object.freeze([
+				"I'm on a call with my board. No horn, please.",
+				"Recording a podcast about focus. Shh.",
+				"I'm a robot learning small talk. Silence is lesson four.",
+				"My meditation app bills by the minute.",
+				"In a meeting with myself. It's important."
+			]),
+			met: Object.freeze([
+				"Call went great. You were very on mute.",
+				"Not a sound. Very enterprise-grade.",
+				"Lesson four complete. You are a good human."
+			]),
+			missed: Object.freeze(["My board heard that. They loved it, probably. Five stars.", "That made the podcast. Still five stars."])
+		}),
+		air: Object.freeze({
+			id: "air",
+			title: "Catch some air",
+			cents: 700,
+			tone: "mint",
+			glyph: "⤴",
+			asks: Object.freeze([
+				"Get me some air for my content.",
+				"Hit a hill. My drone needs the shot.",
+				"My followers want airtime. Literal airtime.",
+				"Make my smartwatch think I'm flying."
+			]),
+			met: Object.freeze([
+				"That clip goes straight to my reel.",
+				"My drone got it. You're a natural.",
+				"My watch says I flew. Five stars."
+			]),
+			missed: Object.freeze(["No air today. Still five stars.", "Grounded, like my startup. Still five stars."])
+		}),
+		drift: Object.freeze({
+			id: "drift",
+			title: "Drift for me",
+			cents: 600,
+			tone: "pink",
+			glyph: "≈",
+			asks: Object.freeze([
+				"Do the sideways thing. For the reel.",
+				"Drift a corner. I'll call it a growth curve.",
+				"Make it slide. My VC loves a pivot.",
+				"Corner sideways. My ring counts it as cardio."
+			]),
+			met: Object.freeze([
+				"Sideways and stylish. Five stars.",
+				"That was a pivot I'd fund.",
+				"My ring logged it as cardio. Thank you."
+			]),
+			missed: Object.freeze(["No slide today. Still five stars.", "Straight and narrow. My VC is disappointed. Five stars."])
+		})
+	});
+	var KIND_IDS = Object.freeze(Object.keys(KINDS));
+	/** The kinds a rider of each fare-shift mood (sticky/fare-run.mjs MOODS) may ask for. An unknown mood: any. */
+	var MOOD_KINDS = Object.freeze({
+		hurry: Object.freeze([
+			"late",
+			"air",
+			"quiet"
+		]),
+		tourist: Object.freeze(["scenic", "spill"]),
+		founder: Object.freeze([
+			"quiet",
+			"spill",
+			"late"
+		]),
+		local: Object.freeze([
+			"air",
+			"drift",
+			"scenic",
+			"late"
+		]),
+		foodie: Object.freeze([
+			"spill",
+			"late",
+			"scenic"
+		])
+	});
+	/** A small string hash (FNV-1a), the same as the fare shift's: the same trip always gets the same choice. */
+	function hash(text) {
+		let h = 2166136261;
+		const s = String(text);
+		for (let i = 0; i < s.length; i++) {
+			h ^= s.charCodeAt(i);
+			h = Math.imul(h, 16777619);
+		}
+		return h >>> 0;
+	}
+	var pick = (tripId, salt, n) => n > 0 ? hash(tripId + "#" + salt) % n : 0;
+	/**
+	* What the fare's own route offers: the sight nearest to it (at most TUNE.detour off it) and the steepest crest.
+	* `route`: fare.streetRoute ({ at(s) -> { x, z } }); `fromS`, `toS`: the pickup's and the drop's s on it;
+	* `sights`: sights.mjs SIGHTS; `ground(x, z)`: the game's height, or null (then no crest is known).
+	* Returns { sight: { id, name, x, z, radius, off } | null, crest } (crest: the largest fall of the grade over 40 m).
+	*/
+	function routeFacts(route, fromS, toS, sights, ground = null) {
+		const out = {
+			sight: null,
+			crest: 0
+		};
+		if (!route?.at || !Number.isFinite(fromS) || !Number.isFinite(toS)) return out;
+		const a = Math.min(fromS, toS), b = Math.max(fromS, toS);
+		const xs = [], zs = [];
+		for (let s = a; s < b + TUNE.sample; s += TUNE.sample) {
+			const p = route.at(Math.min(s, b));
+			xs.push(p.x);
+			zs.push(p.z);
+		}
+		const detour = TUNE.detour * Math.min(1, (b - a) / TUNE.detourFull);
+		let best = null;
+		for (const sight of sights ?? []) {
+			let d = Infinity;
+			for (let i = 0; i < xs.length; i++) {
+				const e = Math.hypot(xs[i] - sight.x, zs[i] - sight.z);
+				if (e < d) d = e;
+			}
+			const off = Math.max(0, d - sight.radius);
+			if (off <= detour && (!best || off < best.off)) best = {
+				id: sight.id,
+				name: sight.name,
+				x: sight.x,
+				z: sight.z,
+				radius: sight.radius,
+				off: Math.round(off)
+			};
+		}
+		out.sight = best;
+		if (typeof ground === "function" && xs.length >= 5) {
+			const h = xs.map((x, i) => ground(x, zs[i]));
+			const step = 2 * TUNE.sample;
+			for (let i = 2; i < h.length - 2; i++) {
+				const before = (h[i] - h[i - 2]) / step, after = (h[i + 2] - h[i]) / step;
+				if (Number.isFinite(before) && Number.isFinite(after) && before - after > out.crest) out.crest = before - after;
+			}
+			out.crest = Math.round(out.crest * 100) / 100;
+		}
+		return out;
+	}
+	/**
+	* The request a rider makes as they get in, or { kind: null, why }.
+	* facts: { tripId, firstFare (the player has no fare paid yet), driven (the player drives: not Ride along, not
+	* autopilot), mood (the fare shift's mood id or null), last (the kind asked last or null), dry (fares in a row
+	* without a request), route (routeFacts()), allowance (s) }.
+	*/
+	function chooseRequest(facts) {
+		const { tripId, firstFare = false, driven = true, mood = null, last = null, dry = 0, route = null, allowance = 0 } = facts ?? {};
+		if (!tripId) return {
+			kind: null,
+			why: "no trip"
+		};
+		if (!driven) return {
+			kind: null,
+			why: "the game drives"
+		};
+		if (firstFare) return {
+			kind: null,
+			why: "first fare"
+		};
+		if (dry < TUNE.dryRun && pick(tripId, "ask", 1e3) >= TUNE.askShare * 1e3) return {
+			kind: null,
+			why: "quiet rider"
+		};
+		const can = {
+			scenic: Boolean(route?.sight),
+			late: allowance > 0,
+			spill: true,
+			quiet: true,
+			air: (route?.crest ?? 0) >= TUNE.crest,
+			drift: true
+		};
+		const open = (mood && MOOD_KINDS[mood] ? MOOD_KINDS[mood] : KIND_IDS).filter((k) => can[k] && k !== last);
+		if (!open.length) return {
+			kind: null,
+			why: "nothing fits"
+		};
+		const kind = open[pick(tripId, "kind", open.length)];
+		return {
+			kind,
+			sight: kind === "scenic" ? route.sight : null
+		};
+	}
+	/** The tip for a request met on a fare that quoted `quoteCents`: the kind's, kept under TUNE.tipShare of the quote. */
+	function tipFor(kind, quoteCents) {
+		const k = KINDS[kind];
+		if (!k) return 0;
+		const cap = Math.floor(Math.max(0, quoteCents || 0) * TUNE.tipShare / 50) * 50;
+		return Math.max(0, Math.min(k.cents, cap));
+	}
+	/** The rider's words for the request, the thanks and the shrug: one each, from the trip id. */
+	function riderLine(kind, tripId, sight = null) {
+		const k = KINDS[kind];
+		if (!k) return "";
+		return k.asks[pick(tripId, "ask-line", k.asks.length)].replace("{sight}", sight?.name ?? "the sights");
+	}
+	var verdictLine = (kind, tripId, met) => {
+		const k = KINDS[kind];
+		if (!k) return "";
+		const list = met ? k.met : k.missed;
+		return list[pick(tripId, met ? "met" : "missed", list.length)];
+	};
+	/**
+	* A request in progress, judged frame by frame. `car`: the car as the rider gets in (its counters are the
+	* baseline); `fare`: the fare at that moment ({ allowance, left }); `horns`: the horn presses counted so far.
+	* The object is changed in place by stepJudge (nothing is made on a frame).
+	*/
+	function createJudge(kind, { car = {}, fare = {}, horns = 0, sight = null } = {}) {
+		const allowance = Math.max(0, fare.allowance ?? 0);
+		return {
+			kind,
+			sight,
+			state: "open",
+			why: null,
+			hits: car.hits ?? 0,
+			people: car.personBumps ?? 0,
+			landing: car.landingSpeed ?? 0,
+			horns,
+			need: Math.max(TUNE.lateLeast, Math.ceil(allowance * TUNE.lateShare)),
+			left: fare.left ?? allowance,
+			overdue: 0,
+			distance: sight ? Math.hypot((car.x ?? 0) - sight.x, (car.z ?? 0) - sight.z) : null,
+			bearing: 0,
+			air: 0,
+			slide: 0,
+			best: 0
+		};
+	}
+	/**
+	* One frame of the ride: `car` (ctx.get().car), `fare` (ctx.get().fare, phase 'drop'), `horns` (presses so far),
+	* `ticks` (sim ticks since the last frame). Returns true when the judge's state changed this frame.
+	*/
+	function stepJudge(j, car, fare, horns, ticks) {
+		if (!j || !car) return false;
+		const before = j.state;
+		if (fare && Number.isFinite(fare.left)) {
+			j.left = fare.left;
+			j.overdue = fare.overdue ?? 0;
+		}
+		const hit = (car.hits ?? 0) > j.hits || (car.personBumps ?? 0) > j.people;
+		switch (j.kind) {
+			case "scenic": {
+				if (!j.sight) break;
+				const dx = j.sight.x - car.x, dz = j.sight.z - car.z;
+				j.distance = Math.hypot(dx, dz);
+				j.bearing = Math.atan2(dx, -dz) - (car.heading ?? 0);
+				if (j.state === "open" && j.distance <= j.sight.radius) j.state = "met";
+				break;
+			}
+			case "late":
+				if (j.state === "open" && (j.left < j.need || j.overdue > 0)) {
+					j.state = "missed";
+					j.why = "late";
+				}
+				break;
+			case "spill": {
+				const landing = car.landingSpeed ?? 0;
+				if (j.state === "open" && hit) {
+					j.state = "missed";
+					j.why = "bump";
+				} else if (j.state === "open" && landing !== j.landing && landing > TUNE.hardLanding) {
+					j.state = "missed";
+					j.why = "landing";
+				}
+				j.landing = landing;
+				break;
+			}
+			case "quiet":
+				if (j.state === "open" && horns > j.horns) {
+					j.state = "missed";
+					j.why = "horn";
+				} else if (j.state === "open" && hit) {
+					j.state = "missed";
+					j.why = "bang";
+				}
+				break;
+			case "air": {
+				const air = car.grounded === false ? Math.max(car.airTicks ?? 0, 0) : 0;
+				if (air > j.best) j.best = air;
+				if (j.state === "open" && j.best >= TUNE.airTicks) j.state = "met";
+				break;
+			}
+			case "drift": {
+				const lateral = Math.abs(car.lateral ?? 0), v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+				if (lateral >= TUNE.slip && v >= TUNE.slipSpeed) {
+					if (car.grounded !== false) j.slide += ticks;
+				} else if (lateral < TUNE.slipEnd || v < TUNE.slipSpeed) j.slide = 0;
+				if (j.slide > j.best) j.best = j.slide;
+				if (j.state === "open" && j.best >= TUNE.driftTicks) j.state = "met";
+				break;
+			}
+		}
+		return j.state !== before;
+	}
+	/**
+	* The verdict at the drop-off. `fare`: the fare as it was paid (ctx.get().fare at the 'fare' event, phase
+	* 'complete': its last `left` and `overdue`), or null; `depleted`: the fare paid nothing. A goal that holds to the end
+	* (spill, quiet, late) is met when nothing broke it; a goal to reach (scenic, air, drift) when it was reached.
+	*/
+	function verdict(j, fare = null, depleted = false) {
+		if (!j) return false;
+		if (fare && Number.isFinite(fare.left)) {
+			j.left = fare.left;
+			j.overdue = fare.overdue ?? 0;
+		}
+		if (depleted) return false;
+		if (j.kind === "late") return j.state !== "missed" && j.left >= j.need && !(j.overdue > 0);
+		if (j.kind === "spill" || j.kind === "quiet") return j.state !== "missed";
+		return j.state === "met";
+	}
+	/**
+	* A number that changes when the card's words would: index.js asks cardText() only then, so a frame where
+	* nothing the card says has moved makes no strings.
+	*/
+	function cardKey(j) {
+		if (!j) return -1;
+		const st = j.state === "met" ? 1 : j.state === "missed" ? 2 : 0;
+		let n = 0;
+		switch (j.kind) {
+			case "scenic": {
+				const d = j.distance ?? 0;
+				n = (d >= 1e3 ? Math.round(d / 100) * 100 : Math.round(d / 10) * 10) * 8 + ARROWS.indexOf(arrow(j.bearing));
+				break;
+			}
+			case "late":
+				n = Math.ceil(j.left - j.need);
+				break;
+			case "air":
+			case "drift":
+				n = Math.round(j.best / 6);
+				break;
+			default: n = 0;
+		}
+		return n * 4 + st;
+	}
+	/**
+	* The calm screen of a fare (loops/quiet.mjs isCalm) shows the card for a moment only: `ask` ticks when the rider asks,
+	* `news` ticks when the request is met or missed, and on the way to a sight while it is within `nearM` metres.
+	*/
+	var CALM = Object.freeze({
+		ask: 360,
+		news: 240,
+		nearM: 250
+	});
+	/** One ride's moments: step(judge, asked, ticks) once a frame gives true while the calm screen shows the card. */
+	function createMoments() {
+		let left = 0, asked = false, state = "open";
+		return (j, askedNow, ticks) => {
+			left = Math.max(0, left - ticks);
+			if (askedNow && !asked) {
+				asked = true;
+				left = CALM.ask;
+			}
+			if (j.state !== state) {
+				state = j.state;
+				if (asked) left = Math.max(left, CALM.news);
+			}
+			return left > 0 || asked && j.kind === "scenic" && j.state === "open" && j.distance <= CALM.nearM;
+		};
+	}
+	var ARROWS = [
+		"↑",
+		"↗",
+		"→",
+		"↘",
+		"↓",
+		"↙",
+		"←",
+		"↖"
+	];
+	/** The arrow toward a bearing relative to the car's heading (radians, clockwise). */
+	function arrow(rel) {
+		const turn = (rel % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+		return ARROWS[Math.round(turn / (Math.PI / 4)) % 8];
+	}
+	var secs = (ticks) => (ticks / 60).toFixed(1);
+	/**
+	* The card's words for a judge now: { title, value, goal, state } (value: the live number, a few characters;
+	* goal: what the rider wants, a few words). The same judge gives the same text: index.js writes only changes.
+	*/
+	function cardText(j) {
+		const k = KINDS[j?.kind];
+		if (!k) return null;
+		const met = j.state === "met", missed = j.state === "missed";
+		let value = "", goal = "";
+		switch (j.kind) {
+			case "scenic":
+				goal = "Pass " + (j.sight?.name ?? "the sight");
+				value = met ? "✓ seen" : distanceText(j.distance ?? 0) + " " + arrow(j.bearing);
+				break;
+			case "late": {
+				const spare = Math.ceil(j.left - j.need);
+				goal = "Arrive before this runs out";
+				value = missed ? "too slow" : spare + " s";
+				break;
+			}
+			case "spill":
+				goal = "No bumps, no hard landings";
+				value = missed ? j.why === "landing" ? "splash" : "spilled" : "steady";
+				break;
+			case "quiet":
+				goal = "No horn, no bangs";
+				value = missed ? j.why === "horn" ? "honked" : "bang" : "shh";
+				break;
+			case "air":
+				goal = "Take a crest at speed";
+				value = met ? "✓ " + secs(j.best) + " s" : secs(j.best) + " / " + secs(TUNE.airTicks) + " s";
+				break;
+			case "drift":
+				goal = "Slide through a corner";
+				value = met ? "✓ " + secs(j.best) + " s" : secs(j.best) + " / " + secs(TUNE.driftTicks) + " s";
+		}
+		return {
+			title: k.title,
+			value,
+			goal,
+			state: j.state
+		};
+	}
+	//#endregion
+	//#region waterfront/fare-requests/sights.mjs
+	/** id (a SIGHT or AREA_SIGHTS id): [short name, radius m, x, z]. */
+	var PASSABLE = Object.freeze({
+		ferry: [
+			"the Ferry Building",
+			70,
+			17.6,
+			0
+		],
+		transamerica: [
+			"the Pyramid",
+			65,
+			-801.5,
+			33.3
+		],
+		pier39: [
+			"Pier 39",
+			72,
+			-1418,
+			-1465.1
+		],
+		wharfSign: [
+			"the crab sign",
+			60,
+			-2113.8,
+			-1387.4
+		],
+		coit: [
+			"Coit Tower",
+			60,
+			-1065.7,
+			-765.8
+		],
+		lombard: [
+			"the Lombard bends",
+			60,
+			-2201.9,
+			-732.6
+		],
+		palace: [
+			"the Palace of Fine Arts",
+			130,
+			-4817.7,
+			-821.3
+		],
+		conservatory: [
+			"the Conservatory",
+			72,
+			-5865.8,
+			2541.7
+		],
+		deYoung: [
+			"the de Young",
+			100,
+			-6605.7,
+			2663.8
+		],
+		spreckels: [
+			"the Temple of Music",
+			60,
+			-6596.9,
+			2852.5
+		],
+		cityHall: [
+			"City Hall",
+			95,
+			-2245.9,
+			1798.1
+		],
+		ladies: [
+			"the Painted Ladies",
+			60,
+			-3452.6,
+			2131.1
+		],
+		grace: [
+			"Grace Cathedral",
+			70,
+			-1743.9,
+			399.6
+		],
+		dragonGate: [
+			"the Dragon Gate",
+			60,
+			-1048.1,
+			532.8
+		],
+		stIgnatius: [
+			"St. Ignatius",
+			62,
+			-5178,
+			2216.5
+		],
+		peacePagoda: [
+			"the Peace Pagoda",
+			60,
+			-3184.8,
+			1157.7
+		],
+		stMarys: [
+			"St. Mary's",
+			105,
+			-2789.4,
+			1249.8
+		],
+		loneMountain: [
+			"Lone Mountain",
+			135,
+			-5145.4,
+			1778.1
+		],
+		cliffHouse: [
+			"the Cliff House",
+			63,
+			-10597.3,
+			1886.9
+		],
+		dutchWindmill: [
+			"the Dutch Windmill",
+			60,
+			-10192.1,
+			2780.4
+		],
+		grantPagodas: [
+			"the pagoda roofs",
+			60,
+			-1086.9,
+			337.4
+		],
+		missionDolores: [
+			"Mission Dolores",
+			60,
+			-2936.4,
+			3449.6
+		],
+		womensBuilding: [
+			"the Women's Building murals",
+			60,
+			-2519,
+			3773.7
+		]
+	});
+	/** The passable sights: [{ id, name, x, z, radius }] in the game's frame (metres). */
+	var SIGHTS = Object.freeze(Object.entries(PASSABLE).map(([id, [name, radius, x, z]]) => Object.freeze({
+		id,
+		name,
+		x,
+		z,
+		radius
+	})));
+	//#endregion
+	//#region waterfront/fare-requests/record.mjs
+	var STORAGE_KEY = "fog-city-requests.v1";
+	var empty = () => ({
+		v: 1,
+		kinds: Object.fromEntries(KIND_IDS.map((k) => [k, {
+			asked: 0,
+			met: 0
+		}])),
+		last: null,
+		dry: 0,
+		fares: 0,
+		tips: 0,
+		owed: [],
+		booked: []
+	});
+	var count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+	/** A saved record made safe: unknown kinds dropped, bad numbers zero, lists cut to size. */
+	function cleanRecord(raw) {
+		const r = empty();
+		if (!raw || typeof raw !== "object" || raw.v !== 1) return r;
+		for (const k of KIND_IDS) {
+			const s = raw.kinds?.[k];
+			if (s) {
+				r.kinds[k].asked = count(s.asked);
+				r.kinds[k].met = Math.min(count(s.met), r.kinds[k].asked);
+			}
+		}
+		r.last = KIND_IDS.includes(raw.last) ? raw.last : null;
+		r.dry = count(raw.dry);
+		r.fares = count(raw.fares);
+		r.tips = count(raw.tips);
+		r.booked = Array.isArray(raw.booked) ? raw.booked.filter((id) => typeof id === "string" && id.startsWith("request:")).slice(-200) : [];
+		const booked = new Set(r.booked);
+		r.owed = Array.isArray(raw.owed) ? raw.owed.filter((o) => o && typeof o.id === "string" && o.id.startsWith("request:") && !booked.has(o.id) && Number.isSafeInteger(o.cents) && o.cents > 0 && KIND_IDS.includes(o.kind)).map((o) => ({
+			id: o.id,
+			cents: o.cents,
+			kind: o.kind,
+			title: String(o.title ?? ""),
+			line: String(o.line ?? "")
+		})).slice(-20) : [];
+		return r;
+	}
+	/** The record over `storage` (localStorage or a test's stand-in, or null). */
+	function createRecord(storage = null) {
+		let r = empty(), dirty = false;
+		try {
+			const text = storage?.getItem(STORAGE_KEY);
+			if (text) r = cleanRecord(JSON.parse(text));
+		} catch {
+			r = empty();
+		}
+		const changed = () => {
+			dirty = true;
+		};
+		return {
+			/** A fare was boarded: `kind` asked, or null (no request this fare). */
+			boarded(kind) {
+				r.fares++;
+				if (kind && r.kinds[kind]) {
+					r.last = kind;
+					r.dry = 0;
+				} else r.dry++;
+				changed();
+			},
+			/**
+			* A request was judged at the drop-off. Met with `cents` > 0: a tip line `id` is owed until booked. Returns
+			* false when this id was already judged (a repeated event): nothing changes then.
+			*/
+			judged({ id, kind, met, cents = 0, title = "", line = "" }) {
+				if (!r.kinds[kind] || typeof id !== "string") return false;
+				if (r.booked.includes(id) || r.owed.some((o) => o.id === id)) return false;
+				r.kinds[kind].asked++;
+				if (met) r.kinds[kind].met++;
+				if (met && cents > 0) {
+					r.owed.push({
+						id,
+						cents,
+						kind,
+						title,
+						line
+					});
+					if (r.owed.length > 20) r.owed.shift();
+				}
+				changed();
+				return true;
+			},
+			/** Any tip line still to book (cheap: for the frame). */
+			hasOwed: () => r.owed.length > 0,
+			/** The tip lines still to book: [{ id, cents, kind, title, line }]. */
+			owed: () => r.owed.map((o) => ({ ...o })),
+			/** A tip line is in the wallet: it moves from owed to booked. */
+			booked(id) {
+				const i = r.owed.findIndex((o) => o.id === id);
+				if (i < 0) return false;
+				r.tips += r.owed[i].cents;
+				r.owed.splice(i, 1);
+				r.booked.push(id);
+				if (r.booked.length > 200) r.booked.splice(0, r.booked.length - 200);
+				changed();
+				return true;
+			},
+			isBooked: (id) => r.booked.includes(id),
+			last: () => r.last,
+			dry: () => r.dry,
+			totals() {
+				let asked = 0, met = 0;
+				for (const k of KIND_IDS) {
+					asked += r.kinds[k].asked;
+					met += r.kinds[k].met;
+				}
+				return {
+					asked,
+					met,
+					tips: r.tips,
+					fares: r.fares,
+					kinds: Object.fromEntries(KIND_IDS.map((k) => [k, { ...r.kinds[k] }]))
+				};
+			},
+			dirty: () => dirty,
+			/** Write the record if it changed (never every frame: index.js calls it after a change and on pagehide). */
+			flush() {
+				if (!dirty) return;
+				dirty = false;
+				try {
+					storage?.setItem(STORAGE_KEY, JSON.stringify(r));
+				} catch {}
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/request-session.mjs
+	/**
+	* index.js `const WRITE_S = 2;`, `const ASK_AFTER = 270;`, `const MOOD_WAIT = 60;`, `const LOST_AFTER = 180;`; card.js's
+	* pop when a request is met (`node.animate?.(POP, { duration: 320, easing: 'ease-out' })`, POP scale 1.05 to none).
+	*/
+	var REQUESTS = Object.freeze({
+		writeS: 2,
+		askAfter: 270,
+		moodWait: 60,
+		lostAfter: 180,
+		popMs: 320,
+		popScale: 1.05
+	});
+	/**
+	* card.js createCard without its page: the words of rules.mjs cardText() in the kind's tone, written only when they
+	* change. `version` moves when anything the card shows changes; `pops` counts its pop (a request met while shown).
+	*/
+	function createRequestCard() {
+		let shown = false, lastTitle = null, lastValue = null, lastGoal = null, lastState = null, lastTone = null, lastGlyph = null, lastNow = null;
+		let version = 0, pops = 0;
+		/** card.js show(text, tone, mark). */
+		function show(text, tone = "gold", mark = "") {
+			if (!text) return hide();
+			if (!shown) {
+				shown = true;
+				version++;
+			}
+			if (text.title !== lastTitle) {
+				lastTitle = text.title;
+				version++;
+			}
+			if (text.value !== lastValue) {
+				lastValue = text.value;
+				version++;
+			}
+			if (text.goal !== lastGoal) {
+				lastGoal = text.goal;
+				version++;
+			}
+			if (mark !== lastGlyph) {
+				lastGlyph = mark;
+				version++;
+			}
+			if (tone !== lastTone) {
+				lastTone = tone;
+				version++;
+			}
+			if (text.state !== lastState) {
+				const popped = lastState === "open" && text.state === "met";
+				lastState = text.state;
+				version++;
+				if (popped) pops++;
+			}
+			return true;
+		}
+		/** card.js hide(). */
+		function hide() {
+			if (shown) {
+				shown = false;
+				version++;
+			}
+			return false;
+		}
+		/** card.js now(on): the calm screen's moment (`node.dataset.calm`), which the headset never has: kept, not drawn. */
+		function now(on) {
+			if (on !== lastNow) lastNow = on;
+		}
+		return {
+			show,
+			hide,
+			now,
+			isShown: () => shown,
+			version: () => version,
+			info: () => ({
+				shown,
+				now: Boolean(lastNow),
+				title: lastTitle,
+				value: lastValue,
+				goal: lastGoal,
+				state: lastState
+			}),
+			/** What the app draws: null while hidden. `tone`: the kind's (TONES name); `glyph`: the kind's mark. */
+			text: () => shown ? {
+				title: lastTitle,
+				value: lastValue,
+				goal: lastGoal,
+				state: lastState,
+				tone: lastTone,
+				glyph: lastGlyph,
+				pops
+			} : null
+		};
+	}
+	/**
+	* The requests. `host`: { storage (the drive's one store), meter ({ adjust(id, cents), read() }: the wallet), on(fn, types)
+	* and emit(type, detail) (the drive's bus), note(n) (the HUD's notes), ground(x, z), get() ({ fare }: the game's state
+	* now, main.js get()), state() (the loops' state of this frame), sticky() (a fare run's shift is on), current() (its
+	* rider: { tripId, mood }), shiftCard() (its end card is up), claimed(key) (another loop has the rider) }.
+	*/
+	function createRequestSession(host = {}) {
+		const record = createRecord(host.storage ?? null);
+		const card = createRequestCard();
+		const said = [];
+		const note = (n) => {
+			said.push(n);
+			if (said.length > 24) said.shift();
+			host.note?.(n);
+		};
+		let active = null;
+		let pending = null;
+		let seenTrip = null;
+		let forced = null;
+		let horns = 0;
+		const misses = [];
+		let lastDecision = null;
+		const honk = () => {
+			const s = host.state?.();
+			if (s?.driving && !s.menu) horns++;
+		};
+		function moodNow(tripId) {
+			try {
+				if (!host.sticky?.()) return {
+					known: true,
+					mood: null
+				};
+				const cur = host.current?.();
+				if (cur?.tripId === tripId) return {
+					known: true,
+					mood: cur.mood ?? null
+				};
+			} catch {
+				return {
+					known: true,
+					mood: null
+				};
+			}
+			return {
+				known: false,
+				mood: null
+			};
+		}
+		function decide(g, mood) {
+			const fare = g.fare;
+			let rides = 1;
+			try {
+				rides = host.meter?.read?.().rides ?? 1;
+			} catch {
+				rides = 1;
+			}
+			const route = routeFacts(fare.streetRoute, fare.pickup?.s, fare.drop?.s, SIGHTS, typeof host.ground === "function" ? host.ground : null);
+			const driven = g.mode === "driver" && !g.autopilot && fare.manual !== false;
+			let choice = chooseRequest({
+				tripId: fare.tripId,
+				firstFare: rides === 0,
+				driven,
+				mood,
+				last: record.last(),
+				dry: record.dry(),
+				route,
+				allowance: fare.allowance ?? 0
+			});
+			if (forced && driven && (forced !== "scenic" || route.sight)) choice = {
+				kind: forced,
+				sight: forced === "scenic" ? route.sight : null
+			};
+			forced = null;
+			lastDecision = {
+				tripId: fare.tripId,
+				kind: choice.kind,
+				why: choice.why ?? null,
+				mood,
+				sight: route.sight?.id ?? null,
+				off: route.sight?.off ?? null,
+				crest: route.crest
+			};
+			if (driven) record.boarded(choice.kind);
+			if (!choice.kind) return;
+			const judge = createJudge(choice.kind, {
+				car: g.car,
+				fare,
+				horns,
+				sight: choice.sight
+			});
+			const title = choice.kind === "scenic" && choice.sight ? KINDS.scenic.title + " · " + choice.sight.name : KINDS[choice.kind].title;
+			active = {
+				tripId: fare.tripId,
+				kind: choice.kind,
+				judge,
+				moment: createMoments(),
+				quote: fare.quoteCents ?? 0,
+				ticks: 0,
+				asked: false,
+				lost: 0,
+				title,
+				line: riderLine(choice.kind, fare.tripId, choice.sight)
+			};
+		}
+		host.on?.((e) => {
+			if (!active || e.tripId !== active.tripId) return;
+			const a = active;
+			active = null;
+			if (e.mode === "ride_along") return;
+			let paid = null;
+			try {
+				paid = host.get?.().fare ?? null;
+			} catch {
+				paid = null;
+			}
+			if (paid && paid.tripId !== a.tripId) paid = null;
+			const met = verdict(a.judge, paid, Boolean(paid?.depleted) || e.cents === 0);
+			const cents = met ? tipFor(a.kind, e.quote ?? a.quote) : 0;
+			const id = "request:" + a.tripId;
+			const line = verdictLine(a.kind, a.tripId, met);
+			if (!record.judged({
+				id,
+				kind: a.kind,
+				met,
+				cents,
+				title: a.title,
+				line
+			})) return;
+			host.emit?.("request", {
+				id: a.kind,
+				tripId: a.tripId,
+				title: a.title,
+				met,
+				cents
+			});
+			if (!met || cents <= 0) misses.push({
+				kind: a.kind,
+				line,
+				met
+			});
+		}, ["fare"]);
+		const booking = /* @__PURE__ */ new Set();
+		const shiftCard = () => Boolean(host.shiftCard?.());
+		function settle() {
+			for (const line of record.owed()) {
+				if (booking.has(line.id)) continue;
+				booking.add(line.id);
+				let booked;
+				try {
+					booked = Promise.resolve(host.meter.adjust(line.id, line.cents));
+				} catch {
+					booking.delete(line.id);
+					continue;
+				}
+				booked.then(() => {
+					if (!record.booked(line.id)) return;
+					const k = KINDS[line.kind];
+					note({
+						label: "Rider's request",
+						title: "Met · tip " + money(line.cents),
+						line: "“" + line.line + "”",
+						kind: "request",
+						tone: "mint",
+						glyph: k?.glyph ?? "★",
+						key: "request",
+						priority: 1
+					});
+				}, () => {}).finally(() => booking.delete(line.id));
+			}
+			while (misses.length) {
+				const m = misses.shift(), k = KINDS[m.kind];
+				note({
+					label: "Rider's request",
+					title: m.met ? "Met" : "Not this time",
+					line: "“" + m.line + "”",
+					kind: "request",
+					tone: "blue",
+					glyph: k?.glyph ?? "·",
+					key: "request",
+					priority: 0
+				});
+			}
+		}
+		let wrote = 0, shownKey = -1;
+		/** index.js frame(f): `f` { dt, ticks, t, g, state } as loops/index.js hands it. */
+		function frame(f) {
+			const g = f.g, fare = g?.fare, s = f.state;
+			if (fare?.phase === "drop" && fare.tripId && fare.tripId !== seenTrip && !active) {
+				seenTrip = fare.tripId;
+				pending = {
+					tripId: fare.tripId,
+					ticks: 0,
+					polled: -99
+				};
+			}
+			if (pending) {
+				if (fare?.tripId !== pending.tripId || fare.phase !== "drop") pending = null;
+				else {
+					pending.ticks += f.ticks;
+					let mood = null, known = pending.ticks >= REQUESTS.moodWait;
+					if (!known && pending.ticks - pending.polled >= 6) {
+						pending.polled = pending.ticks;
+						const m = moodNow(pending.tripId);
+						known = m.known;
+						mood = m.mood;
+					}
+					if (known) {
+						const trip = pending.tripId;
+						pending = null;
+						if (!host.claimed?.("rider:" + trip)) decide(g, mood);
+					}
+				}
+			}
+			if (active) {
+				if (fare?.tripId === active.tripId && fare.phase === "drop") {
+					active.lost = 0;
+					if (g.mode === "tour" || g.autopilot) {
+						active = null;
+						card.hide();
+					} else {
+						stepJudge(active.judge, g.car, fare, horns, f.ticks);
+						active.ticks += f.ticks;
+						if (!active.asked && active.ticks >= REQUESTS.askAfter) {
+							active.asked = true;
+							const k = KINDS[active.kind];
+							if (!s.calm) note({
+								label: "Rider's request",
+								title: active.title,
+								line: "“" + active.line + "”",
+								kind: "request",
+								tone: k.tone,
+								glyph: k.glyph,
+								key: "request",
+								priority: 1,
+								ms: 4600
+							});
+						}
+						card.now(active.moment(active.judge, active.asked, f.ticks));
+					}
+				} else if (fare?.tripId !== active.tripId && (active.lost += f.ticks) > REQUESTS.lostAfter) active = null;
+			}
+			if (active && s.fare === "drop" && fare?.tripId === active.tripId) {
+				const key = cardKey(active.judge);
+				if (key !== shownKey || !card.isShown()) {
+					shownKey = key;
+					card.show(cardText(active.judge), KINDS[active.kind].tone, KINDS[active.kind].glyph);
+				}
+			} else {
+				card.hide();
+				shownKey = -1;
+			}
+			if ((misses.length || record.hasOwed()) && !s.racing && !s.run && !s.card && !shiftCard()) settle();
+			if (record.dirty() && f.t - wrote >= REQUESTS.writeS) {
+				wrote = f.t;
+				record.flush();
+			}
+		}
+		return {
+			frame,
+			/** The horn pressed (the drive's horn()): index.js honk. */
+			honk,
+			/** The record written now (index.js `leaving`: the page hidden; the drive paused or left). */
+			flush: () => record.flush(),
+			card: () => card.text(),
+			version: () => card.version(),
+			/** index.js info(): the request aboard, the last choice, the record. */
+			info: () => ({
+				active: active && {
+					tripId: active.tripId,
+					kind: active.kind,
+					state: active.judge.state,
+					title: active.title,
+					line: active.line,
+					asked: active.asked,
+					card: cardText(active.judge)
+				},
+				pending: pending && {
+					tripId: pending.tripId,
+					ticks: pending.ticks
+				},
+				last: lastDecision,
+				horns,
+				card: card.info(),
+				owed: record.owed().map((o) => o.id),
+				totals: record.totals()
+			}),
+			/** Test hook (index.js ask): the next rider who gets in asks for `kind` (not on a fare the game drives). */
+			ask(kind) {
+				forced = KINDS[kind] ? kind : null;
+				return forced;
+			},
+			/** The notes it gave, the oldest first (the last 24). */
+			said: () => said.slice(),
+			/** index.js summary(). */
+			summary() {
+				const t = record.totals();
+				return [{
+					id: "requests-met",
+					label: "Requests met",
+					value: t.met,
+					of: t.asked,
+					...t.tips ? { detail: money(t.tips) + " in tips" } : {}
+				}];
 			}
 		};
 	}
@@ -177319,7 +178504,7 @@ off: 1200 });
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 96;
+	var CORE_VERSION = 97;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -177748,7 +178933,8 @@ off: 1200 });
 		"flowVersion",
 		"rank",
 		"careerVersion",
-		"noteVersion"
+		"noteVersion",
+		"requestVersion"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -180188,6 +181374,7 @@ off: 1200 });
 		const loopMs = () => runMs(tick ?? 0, DT$1);
 		const notes = harness || options.notes === false ? null : createLoopNotes();
 		let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null, loopsRaced = false, finishShowEnd = -1, parkNoteEnd = -1;
+		let loopsT = 0;
 		const career = harness || options.career === false ? null : createCareerSession({
 			storage: hintStore,
 			meter: ownMeter ? walletMeter : null,
@@ -180213,6 +181400,20 @@ off: 1200 });
 			pad: () => loopPad
 		}) : null;
 		if (loopSounds) bus.on((e) => loopSounds.on(e), LOOP_EVENTS);
+		const requests = harness || options.requests === false ? null : createRequestSession({
+			storage: hintStore,
+			meter: ownMeter ? walletMeter : null,
+			on: bus.on,
+			emit: bus.emit,
+			note: (n) => notes?.note(n, loopMs()),
+			ground,
+			get: () => ({ fare: shift?.fare ?? null }),
+			state: () => loopsNow,
+			sticky: () => Boolean(run?.info().on),
+			current: () => run?.info().current ?? null,
+			shiftCard: () => run?.state() === FARE_RUN_STATES.over,
+			claimed: () => false
+		});
 		let getawayDice = 2654435769;
 		const getawayRand = () => {
 			getawayDice = getawayDice + 2654435769 | 0;
@@ -181597,7 +182798,7 @@ off: 1200 });
 		* missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
 		*/
 		function stepFlow(guided) {
-			if (!flow && !career && !notes) return;
+			if (!flow && !career && !notes && !requests) return;
 			const g = {
 				mode: guided ? "tour" : "driver",
 				car,
@@ -181629,9 +182830,11 @@ off: 1200 });
 			loopsNow = loopState(g, look);
 			if (loopsNow.racing && !loopsRaced) notes?.dismiss();
 			loopsRaced = loopsNow.racing;
+			loopsT += DT$1;
 			const f = {
 				dt: DT$1,
 				ticks: 1,
+				t: loopsT,
 				g,
 				state: loopsNow
 			};
@@ -181642,6 +182845,8 @@ off: 1200 });
 			});
 			if (flow) flow.frame(g, loopsNow);
 			if (options.flowGame) options.flowGame(g, look);
+			if (requests) requests.frame(f);
+			if (options.requestsGame) options.requestsGame(f);
 		}
 		/**
 		* loops/index.js attachNotes `busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') ||
@@ -182560,7 +183765,8 @@ off: 1200 });
 				flowVersion: flow ? flow.version() : 0,
 				rank: career ? career.chip().rank : 0,
 				careerVersion: career ? career.version() : 0,
-				noteVersion: notes ? notes.version() : 0
+				noteVersion: notes ? notes.version() : 0,
+				requestVersion: requests ? requests.version() : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -182590,7 +183796,7 @@ off: 1200 });
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 96,
+				coreVersion: 97,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -183172,12 +184378,13 @@ off: 1200 });
 			/** Flow's live chain (flow/index.js chain(): read only), or null. */
 			flowChain: () => flow ? flow.chain() : null,
 			/**
-			* Write what the loops' records have not written yet (flow/index.js and career/index.js on pagehide and a hidden tab: the app
-			* has left sight): the flow's and the career's.
+			* Write what the loops' records have not written yet (flow/index.js, career/index.js and fare-requests/index.js on pagehide
+			* and a hidden tab: the app has left sight): the flow's, the career's and the riders' requests'.
 			*/
 			flowFlush: () => {
 				if (flow) flow.flush();
 				if (career) career.flush();
+				if (requests) requests.flush();
 			},
 			/**
 			* The career's chip as the game's chip.js shows it now (career-session.mjs chip: { rank, title, progress (0 to 1, in 1/200
@@ -183202,6 +184409,23 @@ off: 1200 });
 			} : null,
 			/** What the notes know (hud-notes/index.js info(): the note up and how many wait), or null. */
 			notesInfo: () => notes ? notes.info() : null,
+			/**
+			* The riders' request card as the game's card.js shows it now (request-session.mjs card: { title, value, goal, state ('open',
+			* 'met', 'missed'), tone (loops/ui.js TONES name), glyph, pops }), with its version, or null without the requests. `card` is
+			* null while no card is up.
+			*/
+			requestText: () => requests ? {
+				version: requests.version(),
+				card: requests.card()
+			} : null,
+			/** What the requests know (fare-requests/index.js info(): the request aboard, the last choice, the record), or null. */
+			requestInfo: () => requests ? requests.info() : null,
+			/** The requests' rows (fare-requests/index.js summary()), or null. */
+			requestSummary: () => requests ? requests.summary() : null,
+			/** The notes the requests gave (the asks, the tips, the shrugs), the oldest first, or null. */
+			requestNotes: () => requests ? requests.said() : null,
+			/** Test hook (fare-requests/index.js ask): the next rider who gets in asks for `kind`; the kind, or null. */
+			askRequest: (kind) => requests ? requests.ask(kind) : null,
 			/** The drive's bus's last events (game-events.mjs recent(): `{ ...detail, type, at }`, the oldest first). */
 			gameEvents: (n = 60) => bus.recent(n),
 			/** Hear the game's bus as the page's modules hear it (game-events.mjs onGameEvent: `fn(e)` for each event of `types`). */
@@ -183346,6 +184570,7 @@ off: 1200 });
 			* sounds is the app's (HORN). Returns how many turn to look; 0 on empty pavements.
 			*/
 			horn: () => {
+				requests?.honk();
 				if (!crowd || !car) return 0;
 				const looked = crowd.people.map((w) => w.lastHorn);
 				noticeHorn(crowd, car);
@@ -184187,7 +185412,7 @@ off: 1200 });
 			garageText: () => JSON.stringify(core.garageText()),
 			/** The free-roam flow's card (core/flow-session.mjs card), as JSON text or "null"; read when the frame's flowVersion moves. */
 			flowText: () => JSON.stringify(core.flowText()),
-			/** The flow's and the career's records written now (flow/index.js and career/index.js on pagehide): the app has left sight. */
+			/** The flow's, the career's and the requests' records written now (their index.js on pagehide): the app has left sight. */
 			flowFlush: () => {
 				core.flowFlush();
 			},
@@ -184198,6 +185423,16 @@ off: 1200 });
 			careerText: () => JSON.stringify(core.careerText()),
 			/** The note the HUD shows (core/loop-notes.mjs card, or null, with the notes' version), as JSON text or "null"; read when the frame's noteVersion moves. */
 			noteText: () => JSON.stringify(core.noteText()),
+			/**
+			* The riders' request card (core/request-session.mjs card: title, value, goal, state, tone, glyph, pops, or null, with its
+			* version), as JSON text or "null"; read when the frame's requestVersion moves.
+			*/
+			requestText: () => JSON.stringify(core.requestText()),
+			/**
+			* For tests and pictures (fare-requests/index.js ask): the next rider who gets in asks for `kind` (scenic, late, spill,
+			* quiet, air, drift; not on a fare the game drives). The kind taken, or "" for none.
+			*/
+			askRequest: (kind) => core.askRequest(String(kind)) ?? "",
 			/** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
 			garageKey: (k) => core.garageKey(String(k)),
 			/** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

@@ -933,8 +933,24 @@ public final class DriveCore {
         decoded(HudNoteText.self, "noteText")
     }
 
-    /// Write what the flow's and the career's records have not written yet (flow/index.js and career/index.js, on
-    /// pagehide and a hidden tab): the drive has left sight. Their "store" events come with the core's next events.
+    /// The rider's request card as the game's fare-requests/card.js shows it now (core/request-session.mjs: the card, or
+    /// none while no rider with a request is aboard); read it when the frame's requestVersion moves. Nil from a core
+    /// without the requests.
+    public func requestCard() -> RequestCardText? {
+        decoded(RequestCardText.self, "requestText")
+    }
+
+    /// For tests and pictures (fare-requests/index.js ask): the next rider who gets in asks for `kind` (scenic, late, spill,
+    /// quiet, air, drift; not on a fare the game drives). The kind taken, or nil for none.
+    @discardableResult
+    public func askRequest(_ kind: String) -> String? {
+        let taken = call("askRequest", [kind]) { $0?.toString() } ?? ""
+        return taken.isEmpty ? nil : taken
+    }
+
+    /// Write what the flow's, the career's and the requests' records have not written yet (flow/index.js, career/index.js
+    /// and fare-requests/index.js, on pagehide and a hidden tab): the drive has left sight. Their "store" events come with
+    /// the core's next events.
     public func flowFlush() {
         call("flowFlush") { _ in }
     }
