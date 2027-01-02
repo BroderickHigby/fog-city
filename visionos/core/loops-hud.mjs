@@ -9,7 +9,7 @@
 //
 // A thing of the column is what its module slots there (hud.js `slot('left', node, { order })`): here { id, there()
 // (its node is not hidden), has(cls) (its classes, for front.mjs's `with`), calm (`data-calm="now"`: it shows on a
-// fare's calm screen) }. The notes' layer (hud-notes, attachNotes's `place`) is never hidden.
+// fare's calm screen), and drawn() where its own CSS shows less than a node not hidden (the gigs' line) }. The notes' layer (hud-notes, attachNotes's `place`) is never hidden.
 //
 // Not carried, as the headset has none of it: the game's own HUD hidden (`!hud || hud.hidden`: a menu over the game),
 // the places of the column on a phone or a short window and the captions that reach over it there (coveredByCaption:
@@ -21,7 +21,7 @@
 import { NOTES, arrange, handsOn, leads } from '../../waterfront/loops/front.mjs';
 
 /** front()'s answer: which one thing of the column the player sees now (0: none of it). */
-export const LOOPS_FRONT = Object.freeze({ none: 0, [NOTES]: 1, 'request-card': 2, 'bigtip-card': 3 });
+export const LOOPS_FRONT = Object.freeze({ none: 0, [NOTES]: 1, 'request-card': 2, 'bigtip-card': 3, 'gigs-tracker': 4 });
 
 /** The column. `talking()`: hud.js `const talking = () => Boolean(captionWords() || part('race-card'));`, the host's. */
 export function createLoopsHud({ talking = () => false } = {}) {
@@ -78,6 +78,8 @@ export function createLoopsHud({ talking = () => false } = {}) {
     const t = thing(id);
     return Boolean(t) && shows(id) && !t.marked;
   }
+  /** The thing waits behind another now (hud.js: its node's data-behind, which the gigs' line reads). */
+  const behind = (id) => Boolean(thing(id)?.marked);
   /** hud.js `const onScreen = (node) => !node.hidden && shows(node) && !node.hasAttribute('data-behind');` */
   const onScreen = (id) => Boolean(thing(id)?.node.there()) && standing(id);
   /** hud.js `const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || talking() || coveredByCaption();` */
@@ -90,7 +92,9 @@ export function createLoopsHud({ talking = () => false } = {}) {
     const t = thing(id);
     if (!t || hidden !== false || card || (calm && !t.node.calm)) return false;
     if (hold && id !== NOTES) return false;
-    return Boolean(t.node.there()) && !t.marked;
+    // (`drawn()`: what the thing's own CSS shows of its node, where that is more than not hidden: the gigs' button shows only with a
+    // line up, tracker.js `#gigs-tracker{...display:none...}` and `#gigs-tracker.one{display:block}`)
+    return Boolean(t.node.drawn ? t.node.drawn() : t.node.there()) && !t.marked;
   }
   /** The one thing the player sees now (LOOPS_FRONT): the note while `noteUp` (a note card is up) and the notes are visible, else
    *  the card of the column that is. */
@@ -101,7 +105,7 @@ export function createLoopsHud({ talking = () => false } = {}) {
   }
 
   return {
-    slot, update, arrange: arrangeCards, shows, standing, onScreen, notesCovered, visible, front: frontNow,
+    slot, update, arrange: arrangeCards, shows, standing, behind, onScreen, notesCovered, visible, front: frontNow,
     info: () => ({ hidden, hold, card, calm, rest, front: front?.id ?? null, behind: placed.filter((t) => t.marked).map((t) => t.id), up: placed.filter((t) => t.up).map((t) => t.id) }),
   };
 }

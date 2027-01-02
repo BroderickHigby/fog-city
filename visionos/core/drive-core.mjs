@@ -156,6 +156,7 @@ import { createRequestSession } from './request-session.mjs';
 import { createLoopNotes } from './loop-notes.mjs';
 import { createLoopsHud } from './loops-hud.mjs';
 import { createBigTipSession } from './bigtip-session.mjs';
+import { createGigsSession } from './gigs-session.mjs';
 import { createGameEvents } from '../../waterfront/game-events.mjs';
 import { loopState } from '../../waterfront/loops/state.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
@@ -172,7 +173,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 98;
+export const CORE_VERSION = 99;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -523,8 +524,11 @@ export const FRAME_FIELDS = Object.freeze([
   // The big tipper (core/bigtip-session.mjs, big-tipper/index.js and card.js): a number moved each time its card's step changes
   // ("Big tipper!", the amount, gone), so bigTipText() is read only when it moves; and which one thing of the HUD's left column
   // shows now (core/loops-hud.mjs front(), loops/hud.js and front.mjs: LOOPS_FRONT 0 none, 1 the note, 2 the rider's request,
-  // 3 the big tipper's card).
+  // 3 the big tipper's card, 4 the gigs' line).
   'bigtipVersion', 'loopsFront',
+  // The gigs (core/gigs-session.mjs, gigs/index.js and tracker.js): a number moved each time the tracker's line changes (which gig,
+  // its count, done, its lights), so gigsText() is read only when it moves.
+  'gigsVersion',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -2566,6 +2570,17 @@ export function createDriveCore(source, options = {}) {
   const career = harness || options.career === false ? null : createCareerSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,
     on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), door: () => garage, challenges: () => playground?.markers() ?? [], roads,
     ms: loopMs, now: () => playgroundWall });
+  // The gigs (core/gigs-session.mjs, gigs/index.js: the second of the loops in MODULES, after the career): three open goals, each
+  // counted from the bus (fares, races, challenges, flow banks), paid into the same wallet, their record under its own key in the
+  // drive's store; what a deal can name is what the drive has (the loops it runs, its Playground's list and medals, the cab). A new
+  // record's seed: the page's crypto, here the drive's dice seed turned (the app's differs each launch; a test's is fixed).
+  const gigsSeed = Number.isFinite(options.gigsSeed) ? options.gigsSeed : (((Number.isFinite(options.bigtipSeed) ? options.bigtipSeed : 0x6a09e667) ^ 0x85ebca6b) >>> 0) || 1;
+  // (loops/index.js `modules: () => attached.map(([name]) => name)`: the loops the drive runs, in MODULES order)
+  const loopModules = () => [career && 'career', gigs && 'gigs', flow && 'flow', loopSounds && 'sounds', requests && 'requests', bigtip && 'bigtip'].filter(Boolean);
+  const gigs = harness || options.gigs === false ? null : createGigsSession({ storage: hintStore, seed: gigsSeed, meter: ownMeter ? walletMeter : null,
+    on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), modules: loopModules,
+    playground: { list: () => playground?.list() ?? [], state: () => playground?.state() ?? {} }, car: () => (car ? { x: car.x, z: car.z } : null), roads,
+    shows: (cls) => Boolean(loopsHud?.shows('gigs-tracker', cls)), behind: () => Boolean(loopsHud?.behind('gigs-tracker')) });
   // The game's free-roam flow (core/flow-session.mjs, flow/index.js: one of the loops, always on in free roam): its record under
   // its own key in the drive's store, its tips into the same wallet as the shop's (loops/index.js hands it main.js's `meter`).
   // The loops' sounds (core/loop-sounds.mjs: loop-sounds/index.js, the flow chain's cues, a new rank's fanfare and a controller's
@@ -2584,8 +2599,9 @@ export function createDriveCore(source, options = {}) {
   // The loops' left column (core/loops-hud.mjs, loops/hud.js createHud): one thing of it shows at a time (front.mjs), and the notes
   // wait while a card the player's hands are on stands there, or somebody talks in words (hud.js talking(): the race's caption with
   // words, Dax's race card: his offer or a course race's result). The notes' layer is placed first (loops/index.js attachNotes),
-  // then each module's card in MODULES order: the rider's request, then the big tipper's.
+  // then each module's card in MODULES order: the gigs' line, the rider's request, then the big tipper's.
   const loopsHud = harness ? null : createLoopsHud({ talking: () => Boolean(race) && (race.captionWords() || race.phase() === 'offered' || race.cardLeft() !== null) });
+  if (loopsHud && gigs) loopsHud.slot(gigs.node);
   if (loopsHud && requests) loopsHud.slot(requests.node);
   // The big tipper (core/bigtip-session.mjs, big-tipper/index.js: one of the loops, with the regulars and lost and found in MODULES):
   // its record under its own key in the drive's store, its tip into the same wallet, its card in the column. Its dice: the page's
@@ -3825,7 +3841,7 @@ export function createDriveCore(source, options = {}) {
    * missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
    */
   function stepFlow(guided) {
-    if (!flow && !career && !notes && !requests && !bigtip) return;
+    if (!flow && !career && !notes && !requests && !bigtip && !gigs) return;
     const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,
       vehicles: traffic?.vehicles ?? null, simTick: tick };
     const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,
@@ -3850,6 +3866,9 @@ export function createDriveCore(source, options = {}) {
     // (a test may run the game's own career in its place, on the same frame, at the same time and with the notes held as
     // these are: `options.careerGame(f, { ms, notesHold, notesCovered })`)
     if (options.careerGame) options.careerGame(f, { ms: loopMs(), notesHold, notesCovered });
+    // (the gigs, second in MODULES, and a test's game beside them)
+    if (gigs) gigs.frame(f);
+    if (options.gigsGame) options.gigsGame(f);
     if (flow) flow.frame(g, loopsNow);
     // (and the game's own flow, on the same game and look: `options.flowGame(g, look)`)
     if (options.flowGame) options.flowGame(g, look);
@@ -4492,6 +4511,7 @@ export function createDriveCore(source, options = {}) {
       rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,
       requestVersion: requests ? requests.version() : 0,
       bigtipVersion: bigtip ? bigtip.version() : 0, loopsFront: loopsHud ? loopsHud.front(Boolean(notes?.card())) : 0,
+      gigsVersion: gigs ? gigs.version() : 0,
     };
   }
 
@@ -4802,6 +4822,8 @@ export function createDriveCore(source, options = {}) {
     /** The app's clock now (ms since 1970): a best the playground keeps is stamped with it. */
     playgroundClock: (ms) => { if (Number.isFinite(ms)) playgroundWall = ms; },
     playgroundState: () => playground?.state() ?? null,
+    /** The challenges the drive holds (playground.mjs list(), as the game's `__fogPlayground.list()`), or an empty list. */
+    playgroundList: () => playground?.list() ?? [],
     playgroundSeen: () => playgroundSeen,
     /**
      * The garage and shop (core/progress-session.mjs): its marker at the Pier 39 entrance (GARAGE_MARKER:
@@ -4841,7 +4863,7 @@ export function createDriveCore(source, options = {}) {
      * Write what the loops' records have not written yet (flow/index.js, career/index.js and fare-requests/index.js on pagehide
      * and a hidden tab: the app has left sight): the flow's, the career's and the riders' requests'.
      */
-    flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); if (requests) requests.flush(); },
+    flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); if (requests) requests.flush(); if (gigs) gigs.flush(); },
     /**
      * The career's chip as the game's chip.js shows it now (career-session.mjs chip: { rank, title, progress (0 to 1, in 1/200
      * steps), gain (the XP shown beside it, 0 when none), gainText ("+120"), gainLeft (ms it still shows), gains, celebrations
@@ -4883,8 +4905,27 @@ export function createDriveCore(source, options = {}) {
     bigTipInfo: () => (bigtip ? bigtip.info() : null),
     /** The notes the big tipper gave (an amount never seen on its card), the oldest first, or null. */
     bigTipNotes: () => (bigtip ? bigtip.said() : null),
+    /**
+     * The gigs' line as the game's tracker.js shows it now (gigs-session.mjs tracker text: { size, name, word, title, count, done,
+     * single, scale, tone, glows, pops, rises }), with its version, or null without the gigs. `line` is null while no line is up.
+     */
+    gigsText: () => (gigs ? { version: gigs.version(), line: gigs.tracker() } : null),
+    /** What the gigs know (gigs/index.js info(): the three slots, done, paid, the swap's wait, the tracker), or null. */
+    gigsInfo: () => (gigs ? gigs.info() : null),
+    /** The gigs' lines of the Career panel (gigs/index.js summary()), or null. */
+    gigsSummary: () => (gigs ? gigs.summary() : null),
+    /** What a deal would see on offer now (gigs/index.js offer()), or null. */
+    gigsOffer: () => (gigs ? gigs.offer() : null),
+    /** The notes the gigs gave (a gig paid while its line could not say so, or a large one), the oldest first, or null. */
+    gigsNotes: () => (gigs ? gigs.said() : null),
     /** The HUD's left column (loops/hud.js info(): its hold and card, the card in front, who waits behind, who is up), or null. */
     loopsColumn: () => (loopsHud ? loopsHud.info() : null),
+    /** The loops the drive runs (loops/index.js modules(), as `__fogLoops.modules()`), in MODULES order. */
+    loopsModules: () => loopModules(),
+    /** hud.js shows(node, cls) for the thing `id` of the column: a test's game module asks it. */
+    loopsShows: (id, cls = null) => Boolean(loopsHud?.shows(id, cls)),
+    /** The column keeps the thing `id` behind another now (its data-behind): a test's game module reads it. */
+    loopsBehind: (id) => Boolean(loopsHud?.behind(id)),
     /** The column's part of hud.js onScreen for the card `id` (`shows(node) && !node.hasAttribute('data-behind')`): a test's game
      *  card asks it with its own node's `hidden`. */
     loopsStanding: (id) => Boolean(loopsHud?.standing(id)),

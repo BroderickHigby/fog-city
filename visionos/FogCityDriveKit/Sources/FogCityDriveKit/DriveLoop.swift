@@ -175,8 +175,12 @@ public struct DriveHUD: Equatable {
     /// The big tipper's card while it shows (big-tipper/card.js: "Big tipper!", then "+$35 tip"); nil otherwise or from a core
     /// without the big tipper.
     public var bigTip: BigTipCard?
+    /// The gigs' one line while it is up (gigs/tracker.js: "New gig: Bank a ×2 chain", "Finish 2 fares 1/2", "Gig done +$120");
+    /// nil otherwise or from a core without the gigs.
+    public var gigs: GigsLine?
     /// Which one thing of the left column shows (loops/hud.js and front.mjs, the core's call): the note, the request card, the
-    /// big tipper's card, or none of them. A note goes before the request card; the big tipper's card before a note.
+    /// big tipper's card, the gigs' line, or none of them. A note goes before the request card; the big tipper's card and a
+    /// paid gig's line before a note.
     public var loopsFront: LoopsFront = .none
     /// The getaway after the opening run while it is on (core/getaway.mjs, as missions/hud.js draws it): its card, goal, live
     /// line, bar and the hunters' signs, the stranger and the rider; nil otherwise.
@@ -701,6 +705,12 @@ public final class DriveLoop {
     private var bigTipSeen = -1
     private var bigTipNow: BigTipCard?
     private var saidBigTip: String?
+    /// The core has the game's gigs; their line as last read, at the frame's gigsVersion it was read at, and what VoiceOver last
+    /// heard of it.
+    private let hasGigs: Bool
+    private var gigsSeen = -1
+    private var gigsNow: GigsLine?
+    private var saidGigs: String?
     private var frontSeen = -1
     /// The core's events taken between two frames (the flow's record written as the drive left sight), heard with
     /// the next frame's.
@@ -809,6 +819,7 @@ public final class DriveLoop {
         hasNotes = core.hudNote() != nil
         hasRequests = core.requestCard() != nil
         hasBigTip = core.bigTipCard() != nil
+        hasGigs = core.gigsLine() != nil
         garageLoadout = hasGarage ? core.garageLoadout() : nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
@@ -1483,8 +1494,9 @@ public final class DriveLoop {
         // of a second later)
         let requestMoved = hasRequests && Int(frame[.requestVersion]) != requestSeen
         let bigTipMoved = hasBigTip && Int(frame[.bigtipVersion]) != bigTipSeen
+        let gigsMoved = hasGigs && Int(frame[.gigsVersion]) != gigsSeen
         let frontMoved = Int(frame[.loopsFront]) != frontSeen
-        let cardsMoved = requestMoved || bigTipMoved || frontMoved
+        let cardsMoved = requestMoved || bigTipMoved || gigsMoved || frontMoved
         let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen) || cardsMoved
         if hudClock > 0.1 || hopShown || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || loopsMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
@@ -1563,6 +1575,11 @@ public final class DriveLoop {
             let tip = fresh.bigTip.map { "\($0.step)|\($0.title)" }
             if let shown = fresh.bigTip, tip != saidBigTip { spoken.append(DriveLoop.speech(shown.spoken)) }
             saidBigTip = tip
+            // (the gigs' line: read as it comes up and as its words or count change, "New gig", a step, "Gig done"; not its lights,
+            // and only while it is the column's one thing, so it never talks over a note or a card)
+            let gig = fresh.loopsFront == .gigs ? fresh.gigs.map { "\($0.word)|\($0.title)|\($0.count)" } : nil
+            if let shown = fresh.gigs, let gig, gig != saidGigs { spoken.append(DriveLoop.speech(shown.spoken)) }
+            if gig != nil || fresh.gigs == nil { saidGigs = gig }
             if phase == .finished, before != .finished, let summary = shiftSummary {
                 if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
@@ -1779,6 +1796,15 @@ public final class DriveLoop {
                 bigTipNow = core.bigTipCard()?.card
             }
             hud.bigTip = bigTipNow
+        }
+        if hasGigs {
+            // (the gigs' line, read again only when the frame's gigsVersion moves)
+            let version = Int(frame[.gigsVersion])
+            if version != gigsSeen {
+                gigsSeen = version
+                gigsNow = core.gigsLine()?.line
+            }
+            hud.gigs = gigsNow
         }
         // (the left column's one thing, the core's call each frame: loops/hud.js arrange)
         frontSeen = Int(frame[.loopsFront])

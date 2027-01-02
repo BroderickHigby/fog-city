@@ -2838,9 +2838,10 @@ export async function exportFlowReference() {
  * call (the horn 600 ticks after they got in: missed). The player's hands are the fare's own way to its stops
  * (journey.mjs tourInput, as the spec's byHand), rounded to four places and given as raw ticks; `acts` come before the
  * tick they name. The card read each time the frame's requestVersion moves, the notes each time noteVersion does, and
- * what the device was told to keep.
+ * what the device was told to keep. The same rides carry the gigs (core/gigs-session.mjs: the core's own first deal, "Finish 2
+ * fares" paid at the second drop-off), their line read each time the frame's gigsVersion moves.
  */
-export const REQUESTS_REFERENCE = Object.freeze({ pace: 13, first: 12, horn: 600, after: 240, limitTicks: 60 * 200 });
+export const REQUESTS_REFERENCE = Object.freeze({ pace: 13, first: 12, horn: 600, after: 600, limitTicks: 60 * 200 });
 export const REQUESTS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-requests.json', import.meta.url);
 export async function exportRequestsReference() {
   const R = REQUESTS_REFERENCE;
@@ -2860,8 +2861,10 @@ export async function exportRequestsReference() {
     return [MODES.raw, round(braking ? (car.speed > 0.4 ? -d.brake : 0) : d.throttle), round(d.steer), braking && car.speed <= 0.4 ? 1 : 0, 0, 0];
   };
   const at = FRAME_FIELDS.indexOf('requestVersion'), noteAt = FRAME_FIELDS.indexOf('noteVersion'), tipAt = FRAME_FIELDS.indexOf('bigtipVersion'), frontAt = FRAME_FIELDS.indexOf('loopsFront');
-  const calls = [], acts = [], cards = [], notes = [], tips = [], fronts = [], stored = {}, rides = [];
+  const gigAt = FRAME_FIELDS.indexOf('gigsVersion');
+  const calls = [], acts = [], cards = [], notes = [], tips = [], fronts = [], gigs = [], stored = {}, rides = [];
   let lastCard = bridge.frame()[at], lastNote = bridge.frame()[noteAt], lastTip = bridge.frame()[tipAt], lastFront = bridge.frame()[frontAt], boarded = null, paid = 0;
+  let lastGig = bridge.frame()[gigAt];
   const act = (tick, what, kind = null) => {
     acts.push({ tick, act: what, ...(kind ? { kind } : {}) });
     if (what === 'ask') { if (bridge.askRequest(kind) !== kind) throw new Error(`the rider would not ask for ${kind}`); } else if (what === 'fare') { if (!bridge.requestFare(0)) throw new Error('no ride booked'); } else bridge.horn();
@@ -2885,6 +2888,7 @@ export async function exportRequestsReference() {
     if (f[noteAt] !== lastNote) { lastNote = f[noteAt]; notes.push({ tick, ...JSON.parse(bridge.noteText()) }); }
     if (f[tipAt] !== lastTip) { lastTip = f[tipAt]; tips.push({ tick, ...JSON.parse(bridge.bigTipText()) }); }
     if (f[frontAt] !== lastFront) { lastFront = f[frontAt]; fronts.push({ tick, front: lastFront }); }
+    if (f[gigAt] !== lastGig) { lastGig = f[gigAt]; gigs.push({ tick, ...JSON.parse(bridge.gigsText()) }); }
     if (rides.length === 2 && rides[1].paid !== undefined && tick >= rides[1].paid + R.after) { tick++; break; }
   }
   // (the acts are kept in the order of their ticks; the ask after the first drop-off was noted before it came)
@@ -2901,13 +2905,16 @@ export async function exportRequestsReference() {
   if (tips.map((t) => t.card?.step ?? null).join() !== 'first,then,' || tips[0].tick !== rides[0].paid) throw new Error(`the requests reference's big tipper showed ${JSON.stringify(tips)}`);
   if (!Object.keys(JSON.parse(stored[WALLET_KEY]).recent).includes('bigtip:' + rides[0].trip)) throw new Error('the requests reference paid no big tip');
   if (!fronts.some((f) => f.front === 3) || !fronts.some((f) => f.front === 2) || !fronts.some((f) => f.front === 1)) throw new Error(`the requests reference's column showed ${JSON.stringify(fronts)}`);
+  const lines = gigs.map((g) => g.line).filter(Boolean);
+  if (!lines.some((l) => l.title === 'Finish 2 fares' && l.count === '1/2') || !lines.some((l) => l.title === 'Finish 2 fares' && l.done && l.count === '+$120')) throw new Error(`the requests reference's gigs showed ${JSON.stringify(lines.map((l) => [l.title, l.count]))}`);
+  if (!Object.keys(JSON.parse(stored[WALLET_KEY]).recent).some((id) => id.startsWith('gig:'))) throw new Error('the requests reference paid no gig');
   const script = [];
   for (const call of calls) {
     const step = script[script.length - 1];
     if (step && step.call.every((v, k) => v === call[k])) step.ticks++; else script.push({ ticks: 1, call });
   }
-  return { source: 'waterfront/fare-requests/index.js attachFareRequests and card.js createCard (core/request-session.mjs); big-tipper/index.js attachBigTipper and card.js (core/bigtip-session.mjs); hud-notes/ (core/loop-notes.mjs); loops/hud.js and front.mjs (core/loops-hud.mjs)',
-    kept, bigtipForce: true, people, ticks: tick, rides, script, acts, cards, notes, tips, fronts, stored };
+  return { source: 'waterfront/fare-requests/index.js attachFareRequests and card.js createCard (core/request-session.mjs); big-tipper/index.js attachBigTipper and card.js (core/bigtip-session.mjs); gigs/index.js attachGigs and tracker.js (core/gigs-session.mjs); hud-notes/ (core/loop-notes.mjs); loops/hud.js and front.mjs (core/loops-hud.mjs)',
+    kept, bigtipForce: true, people, ticks: tick, rides, script, acts, cards, notes, tips, fronts, gigs, stored };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';
