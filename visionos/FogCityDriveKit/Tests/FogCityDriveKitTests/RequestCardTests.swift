@@ -12,7 +12,10 @@ import XCTest
 /// The same rides carry the big tipper (waterfront/big-tipper, core/bigtip-session.mjs: the first rider tips big, as the game's
 /// `?bigtip=1` makes it, DriveCore(forceBigTip:)) and the HUD's left column (loops/hud.js and front.mjs, core/loops-hud.mjs:
 /// which one of the note, the request card and the tip card shows): JavaScriptCore moves the tip card and the column when Node
-/// did, and reads the same; visionos/tests/bigtip.spec-node.mjs holds both to the game's own modules.
+/// did, and reads the same; visionos/tests/bigtip.spec-node.mjs holds both to the game's own modules. And the gigs
+/// (waterfront/gigs, core/gigs-session.mjs: the core's own first deal, "Finish 2 fares" counted at each drop-off and paid at the
+/// second): JavaScriptCore moves their line when Node did, reads the same, and keeps the same record; visionos/tests/
+/// gigs.spec-node.mjs holds them to the game's own attachGigs.
 final class RequestCardTests: XCTestCase {
     struct Reference: Decodable {
         struct Step: Decodable { var ticks: Int; var call: [Double] }
@@ -21,6 +24,7 @@ final class RequestCardTests: XCTestCase {
         struct Note: Decodable { var tick: Int; var version: Int; var card: HudNote? }
         struct Tip: Decodable { var tick: Int; var version: Int; var card: BigTipCard? }
         struct Front: Decodable { var tick: Int; var front: Int }
+        struct Gig: Decodable { var tick: Int; var version: Int; var line: GigsLine? }
         var kept: [String: String]
         var bigtipForce: Bool
         var people: Int
@@ -31,6 +35,7 @@ final class RequestCardTests: XCTestCase {
         var notes: [Note]
         var tips: [Tip]
         var fronts: [Front]
+        var gigs: [Gig]
         var stored: [String: String]
     }
 
@@ -48,6 +53,8 @@ final class RequestCardTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(core.bigTipCard(), "a core with the big tipper").card)
         var tick = 0, cardSeen = Int(core.frame[.requestVersion]), noteSeen = Int(core.frame[.noteVersion]), cardAt = 0, noteAt = 0, actAt = 0
         var tipSeen = Int(core.frame[.bigtipVersion]), frontSeen = Int(core.frame[.loopsFront]), tipAt = 0, frontAt = 0
+        XCTAssertNotNil(core.gigsLine(), "a core with the gigs")
+        var gigSeen = Int(core.frame[.gigsVersion]), gigAt = 0
         var stored: [String: String] = [:]
         for step in ref.script {
             let input = DriveCoreTests.input(step.call)
@@ -73,6 +80,16 @@ final class RequestCardTests: XCTestCase {
                     XCTAssertEqual(read?.version, want.version, "tick \(tick)")
                     XCTAssertEqual(read?.card, want.card, "tick \(tick)")
                     tipAt += 1
+                }
+                let gigVersion = Int(frame[.gigsVersion])
+                if gigVersion != gigSeen {
+                    gigSeen = gigVersion
+                    guard gigAt < ref.gigs.count else { XCTFail("the gigs' line moved at tick \(tick), after Node's last"); return }
+                    let want = ref.gigs[gigAt], read = core.gigsLine()
+                    XCTAssertEqual(tick, want.tick, "gigs' line reading \(gigAt)")
+                    XCTAssertEqual(read?.version, want.version, "tick \(tick)")
+                    XCTAssertEqual(read?.line, want.line, "tick \(tick)")
+                    gigAt += 1
                 }
                 if front != frontSeen {
                     frontSeen = front
@@ -108,12 +125,14 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(noteAt, ref.notes.count, "every reading of the notes")
         XCTAssertEqual(tipAt, ref.tips.count, "every reading of the tip card")
         XCTAssertEqual(frontAt, ref.fronts.count, "every change of the column")
+        XCTAssertEqual(gigAt, ref.gigs.count, "every reading of the gigs' line")
         // (the record written as the drive leaves sight, as the app does on pause: fare-requests/index.js `leaving`)
         core.flowFlush()
         for e in core.takeEvents() where e.type == "store" { if let key = e.key, let text = e.text { stored[key] = text } }
         XCTAssertEqual(stored["fog-city-requests.v1"], ref.stored["fog-city-requests.v1"], "the requests' record")
         XCTAssertEqual(stored["fog-city-waterfront.wallet.v2"], ref.stored["fog-city-waterfront.wallet.v2"], "the wallet, with the tip")
         XCTAssertEqual(stored["fog-city-bigtip.v1"], ref.stored["fog-city-bigtip.v1"], "the big tipper's record")
+        XCTAssertEqual(stored["fog-city-gigs.v1"], ref.stored["fog-city-gigs.v1"], "the gigs' record")
         // What the rides showed: the first rider's card in gold, the second's in blue, missed at the horn.
         let shown = ref.cards.compactMap(\.card)
         let spill = try XCTUnwrap(shown.first { $0.title == "Don't spill" })
@@ -142,6 +161,21 @@ final class RequestCardTests: XCTestCase {
         XCTAssertFalse(ref.notes.contains { $0.tick > up && $0.tick <= gone && $0.card != nil }, "the notes waited for it")
         let wallet = try XCTUnwrap(stored["fog-city-waterfront.wallet.v2"])
         XCTAssertTrue(wallet.contains("\"bigtip:"), "the big tip's own line in the wallet")
+        // The gigs: "Finish 2 fares" counted at the first drop-off in the medium gig's gold, then "Gig done" with "+$120" in mint,
+        // and its pay in the wallet.
+        let lines = ref.gigs.compactMap(\.line)
+        let half = try XCTUnwrap(lines.first { $0.title == "Finish 2 fares" && $0.count == "1/2" })
+        XCTAssertEqual(half.size, "M")
+        XCTAssertEqual(half.tone, RequestCard.Tones.gold)
+        XCTAssertFalse(half.single)
+        XCTAssertEqual(half.scale, 0.5)
+        let done = try XCTUnwrap(lines.first { $0.title == "Finish 2 fares" && $0.done })
+        XCTAssertEqual(done.word, "Gig done")
+        XCTAssertEqual(done.count, "+$120")
+        XCTAssertEqual(done.tone, RequestCard.Tones.mint)
+        XCTAssertEqual(done.scale, 1)
+        XCTAssertGreaterThan(done.pops, done.came.pops, "the paid line came up with its count popping")
+        XCTAssertTrue(wallet.contains("\"gig:"), "the gig's pay in the wallet")
     }
 
     func testTheCardsLooksAreCardJs() {
@@ -174,5 +208,23 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(BigTipCard.Colors.groundOpacity, 0.84)
         XCTAssertEqual(LoopsFront(frame: 3), .bigTip)
         XCTAssertEqual(LoopsFront(frame: 9), .none, "an unknown one is none")
+    }
+
+    func testTheGigsLinesLooksAreTrackerJs() {
+        // (tracker.js: the size's tone, mint once done; the glow 0.55 to nothing in 0.9 s, the count's pop from 1.3 in 0.38 s, the
+        // title's rise of 7 px in 0.32 s, the bar's slide 0.35 s; the button's ground rgba(15,26,29,.8))
+        let line = GigsLine(size: "L", name: "Large", word: "New gig", title: "Win a medal in a challenge", count: "", done: false, single: true,
+                            scale: 0, tone: "#b99bff", glows: 1, pops: 0, rises: 1, up: 1, came: .init(glows: 0, pops: 0, rises: 0))
+        XCTAssertEqual(GigsLine.label, "GIG")
+        XCTAssertEqual(line.spoken, "New gig, Large: Win a medal in a challenge", "a gig of one step has no count to read")
+        XCTAssertEqual(GigsLine.Timing.glow, 0.9)
+        XCTAssertEqual(GigsLine.Timing.glowFrom, 0.55)
+        XCTAssertEqual(GigsLine.Timing.pop, 0.38)
+        XCTAssertEqual(GigsLine.Timing.popScale, 1.3)
+        XCTAssertEqual(GigsLine.Timing.rise, 0.32)
+        XCTAssertEqual(GigsLine.Timing.riseFrom, 7)
+        XCTAssertEqual(GigsLine.Timing.bar, 0.35)
+        XCTAssertEqual(GigsLine.Colors.groundOpacity, 0.8)
+        XCTAssertEqual(LoopsFront(frame: 4), .gigs)
     }
 }

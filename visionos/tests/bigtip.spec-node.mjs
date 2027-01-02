@@ -96,7 +96,10 @@ function gameColumn() {
     tip.dataset.calm = 'now';
     hud.slot('left', request, { order: 12 });
     hud.slot('left', tip, { order: 9 });
-    return { page, hud, layer, request, tip, caption, raceCard };
+    // (gigs/index.js `ctx.hud?.slot?.('left', tracker.node, { order: 10 });`: a button never hidden, drawn only with a line up)
+    const gig = made('gigs-tracker', false);
+    hud.slot('left', gig, { order: 10 });
+    return { page, hud, layer, request, tip, gig, caption, raceCard };
   });
 }
 /** What hud.js's CSS leaves of `node` on the screen (its rules, in the order written there). */
@@ -111,6 +114,8 @@ function cssShows(g, node) {
   if (layer.classList.contains('calm') && node.dataset.calm !== 'now') return false;
   // (`#loops-hud .loops-col>[data-behind]{display:none}`)
   if (node.hasAttribute('data-behind')) return false;
+  // (gigs/tracker.js `#gigs-tracker{...display:none...}` `#gigs-tracker.one{display:block}`)
+  if (node.id === 'gigs-tracker' && !node.classList.contains('one')) return false;
   return !node.hidden;
 }
 
@@ -121,20 +126,23 @@ test('the column is loops/hud.js\'s: which card or note shows, who waits behind 
   const thing = (node) => ({ id: node.id, there: () => !node.hidden, has: (c) => node.classList.contains(c), get calm() { return node.dataset.calm === 'now'; } });
   col.slot(thing(g.request));
   col.slot(thing(g.tip));
+  col.slot({ ...thing(g.gig), drawn: () => g.gig.classList.contains('one') });
   const roll = dice(20270102);
-  const s = { quiet: false, hold: false, card: false, calm: false, rest: false, request: false, requestNow: false, tip: false, paid: false, note: null, caption: null, raceCard: false };
+  const s = { quiet: false, hold: false, card: false, calm: false, rest: false, request: false, requestNow: false, tip: false, paid: false, gig: false, gigPaid: false, note: null, caption: null, raceCard: false };
   const flip = (p) => roll() < p;
   const missed = [], seen = { fronts: new Set(), covered: 0, behind: new Set() };
   let noteCard = null;
   for (let i = 0; i < 6000 && missed.length < 12; i++) {
     // (the moments change now and then, as a drive's do)
     for (const k of ['quiet', 'hold', 'card', 'calm', 'rest']) if (flip(k === 'quiet' ? 0.01 : 0.04)) s[k] = !s[k];
-    for (const k of ['request', 'requestNow', 'tip', 'paid', 'raceCard']) if (flip(0.06)) s[k] = !s[k];
+    for (const k of ['request', 'requestNow', 'tip', 'paid', 'gig', 'gigPaid', 'raceCard']) if (flip(0.06)) s[k] = !s[k];
     if (flip(0.05)) s.caption = s.caption ? null : flip(0.5) ? 'words' : 'name';
     if (flip(0.08)) s.note = s.note === null ? 'up' : s.note === 'up' ? (flip(0.5) ? 'going' : 'up') : null;
     g.page.run(() => {
       g.request.hidden = !s.request; g.request.dataset.calm = s.requestNow ? 'now' : '';
       g.tip.hidden = !s.tip; g.tip.classList.toggle('paid', s.paid);
+      // (tracker.js showOne: `node.classList.add('one'); node.classList.toggle('paid', rows[i].done);`, clearOne removes both)
+      g.gig.classList.toggle('one', s.gig); g.gig.classList.toggle('paid', s.gig && s.gigPaid);
       g.caption.hidden = s.caption === null; g.caption.classList.toggle('name-only', s.caption === 'name'); g.raceCard.hidden = !s.raceCard;
       // (the notes' layer: a card up, or the last one fading out: hud-notes/index.js draw)
       if (s.note === 'up' && (!noteCard || noteCard.classList.contains('out'))) { g.layer.replaceChildren(); noteCard = g.page.document.createElement('div'); noteCard.className = 'note'; g.layer.append(noteCard); }
@@ -148,10 +156,12 @@ test('the column is loops/hud.js\'s: which card or note shows, who waits behind 
     const same = (what, a, b) => { try { assert.deepEqual(a, b); } catch { missed.push(`step ${i} ${what}: core ${JSON.stringify(a)} game ${JSON.stringify(b)} (${JSON.stringify(s)})`); } };
     // (what the modules ask in their frames)
     g.page.run(() => {
-      for (const node of [g.request, g.tip]) {
+      for (const node of [g.request, g.tip, g.gig]) {
         same(node.id + ' shows', col.shows(node.id), g.hud.shows(node));
         same(node.id + ' on screen', col.onScreen(node.id), g.hud.onScreen(node));
       }
+      // (gigs/index.js: `!ctx.hud?.shows?.(tracker.node, 'paid')` makes the "Paid" note)
+      same('gig shows paid', col.shows('gigs-tracker', 'paid'), g.hud.shows(g.gig, 'paid'));
       same('notes covered', col.notesCovered(), g.hud.notesCovered());
     });
     // (after the modules: hud.arrange())
@@ -160,11 +170,13 @@ test('the column is loops/hud.js\'s: which card or note shows, who waits behind 
     col.arrange(note);
     g.page.run(() => {
       same('front', col.info().front, g.hud.info().front);
-      same('behind', col.info().behind, [g.layer, g.request, g.tip].filter((n) => n.hasAttribute('data-behind')).map((n) => n.id));
-      for (const node of [g.layer, g.request, g.tip]) same(node.id + ' visible', col.visible(node.id), cssShows(g, node));
+      same('behind', col.info().behind, [g.layer, g.request, g.tip, g.gig].filter((n) => n.hasAttribute('data-behind')).map((n) => n.id));
+      // (tracker.js frame reads its node's `data-behind`)
+      same('gig behind', col.behind('gigs-tracker'), g.gig.hasAttribute('data-behind'));
+      for (const node of [g.layer, g.request, g.tip, g.gig]) same(node.id + ' visible', col.visible(node.id), cssShows(g, node));
       same('notes covered after', col.notesCovered(), g.hud.notesCovered());
       // (the one place the app draws: the note while it is up and its layer shows, else the card that shows)
-      const want = note === 'up' && cssShows(g, g.layer) ? LOOPS_FRONT[NOTES] : cssShows(g, g.request) ? LOOPS_FRONT['request-card'] : cssShows(g, g.tip) ? LOOPS_FRONT['bigtip-card'] : 0;
+      const want = note === 'up' && cssShows(g, g.layer) ? LOOPS_FRONT[NOTES] : cssShows(g, g.request) ? LOOPS_FRONT['request-card'] : cssShows(g, g.tip) ? LOOPS_FRONT['bigtip-card'] : cssShows(g, g.gig) ? LOOPS_FRONT['gigs-tracker'] : 0;
       same('the one thing', col.front(note === 'up'), want);
       seen.fronts.add(want);
       if (g.hud.notesCovered()) seen.covered++;
@@ -172,9 +184,9 @@ test('the column is loops/hud.js\'s: which card or note shows, who waits behind 
     });
   }
   assert.deepEqual(missed, [], 'the core\'s column is the game\'s');
-  assert.deepEqual([...seen.fronts].sort(), [0, 1, 2, 3], 'each of the column\'s things in front at some moment');
+  assert.deepEqual([...seen.fronts].sort(), [0, 1, 2, 3, 4], 'each of the column\'s things in front at some moment');
   assert.ok(seen.covered > 100, 'the notes waited for the tip card or Dax');
-  assert.deepEqual([...seen.behind].sort(), ['bigtip-card', NOTES, 'request-card'].sort(), 'each waited behind another');
+  assert.deepEqual([...seen.behind].sort(), ['bigtip-card', 'gigs-tracker', NOTES, 'request-card'].sort(), 'each waited behind another');
 });
 
 // ------------------------------------------------------------------------------------------- made-up fares

@@ -957,6 +957,12 @@ public final class DriveCore {
         decoded(BigTipCardText.self, "bigTipText")
     }
 
+    /// The gigs' one line as the game's gigs/tracker.js shows it now (core/gigs-session.mjs: "New gig", a step, "Gig done", or
+    /// none); read it when the frame's gigsVersion moves. Nil from a core without the gigs.
+    public func gigsLine() -> GigsLineText? {
+        decoded(GigsLineText.self, "gigsText")
+    }
+
     /// Write what the flow's, the career's and the requests' records have not written yet (flow/index.js, career/index.js
     /// and fare-requests/index.js, on pagehide and a hidden tab): the drive has left sight. Their "store" events come with
     /// the core's next events.

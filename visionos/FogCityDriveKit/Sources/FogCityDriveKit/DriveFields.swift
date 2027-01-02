@@ -77,8 +77,11 @@ public enum FrameField: Int, CaseIterable {
     // the big tipper (visionos/core/bigtip-session.mjs, big-tipper/card.js): a count that moves each time its card's step changes
     // ("Big tipper!", the amount, gone), so DriveCore.bigTipCard() is read only then; and which one thing of the HUD's left column
     // shows now (visionos/core/loops-hud.mjs, loops/hud.js and front.mjs: LoopsFront 0 none, 1 the note, 2 the rider's request,
-    // 3 the big tipper's card)
+    // 3 the big tipper's card, 4 the gigs' line)
     case bigtipVersion, loopsFront
+    // the gigs' one line in the left column (visionos/core/gigs-session.mjs, gigs/tracker.js): moves when its words, count or
+    // lights change, so DriveCore.gigsTracker() is read only then
+    case gigsVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }

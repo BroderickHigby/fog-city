@@ -649,6 +649,7 @@ export function createBridge(sliceText, options = {}) {
      * line, paid, pops } or null while no card is up; null without the big tipper. Read it when the frame's bigtipVersion moves.
      */
     bigTipText: () => JSON.stringify(core.bigTipText()),
+    gigsText: () => JSON.stringify(core.gigsText()),
     /** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
     garageKey: (k) => core.garageKey(String(k)),
     /** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

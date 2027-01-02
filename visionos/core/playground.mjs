@@ -462,6 +462,11 @@ export function createPlayground(list, host) {
       lastMs = 0; toastText = null; card = null; offer = null; hud = null; count = null; zone = null; shown = { hidden: false, active: null, quiet: false, target: null };
       hop = null;
     },
+    /**
+     * index.js `list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, ...`:
+     * the challenges the drive holds, with what the gigs' offer reads of them (offer.mjs readOffer: id, kind, name, district, start).
+     */
+    list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start } })),
     /** The markers: each thing to do's place, kind and words, on the ground. */
     markers: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, label: KINDS[c.kind].label, colour: KINDS[c.kind].colour, glyph: KINDS[c.kind].glyph,
       x: c.start.x, y: host.ground(c.start.x, c.start.z), z: c.start.z })),

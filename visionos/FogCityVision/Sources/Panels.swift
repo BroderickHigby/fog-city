@@ -572,6 +572,133 @@ private struct BigTipCardFace: View {
     }
 }
 
+/// The gigs' one line (waterfront/gigs/tracker.js) at the HUD's 1.45: as wide as its words up to the column's 300 px, a ground of
+/// rgba(15,26,29,.8) with 10 px corners; a 3 px edge at the left in the gig's tone (blue small, gold medium, violet large, mint once
+/// paid), the "GIG" label in that tone (10.5 px bold, spaced .13em), the title (13 px semibold, two lines at most, a mint ✓ before it
+/// once paid) and the count (#d9e0dc, mint and bolder once paid); a 2 px bar of the share done along the bottom unless the gig has
+/// one step, sliding over 0.35 s. Its lights: a glow of the tone over the line (0.55 to nothing in 0.9 s), the count popping from
+/// 1.3 (0.38 s) and the title rising 7 px into view (0.32 s); with Reduce Motion the glow alone, and the bar jumps.
+struct GigsLineView: View {
+    let line: GigsLine
+    let still: Bool
+
+    var body: some View {
+        // (a new face for each line that comes up: it plays the lights it came with, then those that come while it stands)
+        GigsLineFace(line: line, still: still).id(line.up)
+    }
+}
+
+private struct GigsLineFace: View {
+    let line: GigsLine
+    let still: Bool
+    @State private var glow = 0.0
+    @State private var popped = false
+    @State private var risen = true
+    @State private var share: Double?
+
+    private static let s = 1.45
+
+    var body: some View {
+        let tone = Color(hex: line.tone)
+        let mint = Color(hex: RequestCard.Tones.mint)
+        GigsLineWidth(maxWidth: 300 * Self.s) {
+            HStack(alignment: .firstTextBaseline, spacing: 8 * Self.s) {
+                Text(GigsLine.label).font(.system(size: 10.5 * Self.s, weight: .bold)).tracking(0.13 * 10.5 * Self.s).foregroundStyle(tone)
+                (line.done ? Text("\u{2713}\u{00a0}").fontWeight(.heavy).foregroundColor(mint) + Text(line.title) : Text(line.title))
+                    .font(.system(size: 13 * Self.s, weight: .semibold)).lineLimit(2)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                    .offset(y: risen ? 0 : GigsLine.Timing.riseFrom * Self.s).opacity(risen ? 1 : 0)
+                    .layoutPriority(1)
+                if !line.count.isEmpty {
+                    Text(line.count).font(.system(size: 13 * Self.s, weight: line.done ? .heavy : .semibold)).monospacedDigit()
+                        .foregroundStyle(line.done ? mint : Color(hex: GigsLine.Colors.count))
+                        .scaleEffect(popped ? GigsLine.Timing.popScale : 1)
+                        .fixedSize()
+                }
+            }
+            .padding(.top, 3 * Self.s).padding(.bottom, 4 * Self.s).padding(.leading, 12 * Self.s).padding(.trailing, 11 * Self.s)
+            .background(alignment: .leading) {
+                // (`.gt-line::before`: the tone's edge, 4 px in from the top and 5 from the bottom, square at the left)
+                UnevenRoundedRectangle(bottomTrailingRadius: 2 * Self.s, topTrailingRadius: 2 * Self.s).fill(tone)
+                    .frame(width: 3 * Self.s).padding(.top, 4 * Self.s).padding(.bottom, 5 * Self.s)
+            }
+            .background(alignment: .bottomLeading) {
+                if !line.single {
+                    // (`.gt-bar`: 12 px from the left, 11 from the right, 1 from the bottom, its fill scaled by the share done)
+                    GeometryReader { box in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(GigsLine.Colors.trackOpacity))
+                            Capsule().fill(tone).frame(width: box.size.width * CGFloat(min(1, max(0, share ?? line.scale))))
+                        }
+                    }
+                    .frame(height: 2 * Self.s).padding(.leading, 12 * Self.s).padding(.trailing, 11 * Self.s).padding(.bottom, 1 * Self.s)
+                }
+            }
+            .overlay { tone.opacity(glow).allowsHitTesting(false) }
+            .padding(.vertical, 3 * Self.s)
+        }
+        .foregroundStyle(Color(hex: GigsLine.Colors.text))
+        .background(Color(hex: GigsLine.Colors.ground).opacity(GigsLine.Colors.groundOpacity))
+        .clipShape(RoundedRectangle(cornerRadius: 10 * Self.s))
+        .shadow(color: .black.opacity(0.22), radius: 13, y: 6)
+        .onAppear {
+            share = line.scale
+            // (the lights played in the frame that brought the line up show as it appears)
+            if line.glows > line.came.glows { playGlow() }
+            if line.pops > line.came.pops { playPop() }
+            if line.rises > line.came.rises { playRise() }
+        }
+        .onChange(of: line.glows) { playGlow() }
+        .onChange(of: line.pops) { playPop() }
+        .onChange(of: line.rises) { playRise() }
+        .onChange(of: line.scale) { _, scale in
+            if still { share = scale } else { withAnimation(.easeOut(duration: GigsLine.Timing.bar)) { share = scale } }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.spoken)
+    }
+
+    /// tracker.js GLOW: the tone over the line, 0.55 to nothing, ease-out (with Reduce Motion too: it does not move).
+    private func playGlow() {
+        glow = GigsLine.Timing.glowFrom
+        withAnimation(.easeOut(duration: GigsLine.Timing.glow)) { glow = 0 }
+    }
+    /// tracker.js POP on the count: from 1.3 of its size back to 1, cubic-bezier(.2,.9,.3,1.5); not with Reduce Motion.
+    private func playPop() {
+        guard !still else { return }
+        popped = true
+        let (x1, y1, x2, y2) = GigsLine.Timing.popEasing
+        withAnimation(.timingCurve(x1, y1, x2, y2, duration: GigsLine.Timing.pop)) { popped = false }
+    }
+    /// tracker.js RISE on the title: 7 px below and unseen, then in place, ease-out; not with Reduce Motion.
+    private func playRise() {
+        guard !still else { return }
+        risen = false
+        withAnimation(.easeOut(duration: GigsLine.Timing.rise)) { risen = true }
+    }
+}
+
+/// The gigs' line as wide as its own words, up to `maxWidth` (tracker.js `width: fit-content; max-width: 100%` in the column):
+/// the title wraps only past that width.
+struct GigsLineWidth: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let line = subviews.first else { return .zero }
+        let width = lineWidth(line, proposal)
+        return CGSize(width: width, height: line.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let line = subviews.first else { return }
+        line.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+
+    private func lineWidth(_ line: LayoutSubview, _ proposal: ProposedViewSize) -> CGFloat {
+        min(line.sizeThatFits(.unspecified).width, maxWidth, proposal.width ?? maxWidth)
+    }
+}
+
 /// The flow card's rows: a column as wide as its widest row's own width and at least `minWidth`, whatever it is
 /// offered, each row offered that width (the game's card is as wide as its words, min-width 172px, and its rows
 /// span it: the multiplier at the left and the pot at the right, the bar across).
@@ -1329,6 +1456,12 @@ struct RaceOverlay: View {
                     // it shows under the fare run's end card too; it holds the notes back while it stands (front.mjs `hands`), and
                     // each step comes in by itself and goes at once, as card.js's)
                     BigTipCardView(card: tip, still: model.reduceMotion)
+                        .transition(.identity)
+                } else if model.hud.loopsFront == .gigs, let gig = model.hud.gigs, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {
+                    // (the gigs' one line in the same place (gigs/tracker.js, order 10): the last of the column's things, but a paid
+                    // line goes before a note (front.mjs `with: 'paid', hands`); it waits behind another thing and its time runs only
+                    // on the screen, the core's call; it comes and goes at once, as the page's `.one` shows and hides it)
+                    GigsLineView(line: gig, still: model.reduceMotion)
                         .transition(.identity)
                 }
             }

@@ -49,9 +49,10 @@ public struct BigTipCardText: Decodable, Equatable {
 }
 
 /// Which one thing of the HUD's left column shows now (the frame's loopsFront; core/loops-hud.mjs front(), loops/hud.js and
-/// front.mjs: one thing at a time, a note before every card but one the player's hands are on, the big tipper's).
+/// front.mjs: one thing at a time, a note before every card but one the player's hands are on, the big tipper's; the gigs' line
+/// last of them, and its paid line before a note).
 public enum LoopsFront: Int {
-    case none = 0, note = 1, request = 2, bigTip = 3
+    case none = 0, note = 1, request = 2, bigTip = 3, gigs = 4
 
     public init(frame value: Double) { self = LoopsFront(rawValue: Int(value)) ?? .none }
 }

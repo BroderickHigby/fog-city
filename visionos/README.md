@@ -1765,6 +1765,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   standing there), its words said by VoiceOver as the game's live region says them. Not carried:
   the Career panel (the key I, the chip's click), the streets' and relics' prizes (those loops do
   not run on the drive) and the album's photo mode.
+- **Gigs** (Jan 2, CORE_VERSION 99). Three open goals at a time that pay cash, a small, a medium
+  and a large one (`waterfront/gigs`): each names something the drive already has, a fare, a race,
+  a Playground medal or a banked flow chain ("Finish 2 fares" $120, "Bank a ×2 chain" $50, "Win a
+  medal in a challenge" $400), counts it from the drive's own events and pays into the wallet when
+  done (`gig:<seed>:<n>`, with XP to the career); a new gig takes the slot once the paid line has
+  been read. `core/gigs-session.mjs` runs the game's `rules.mjs` (the seeded deal, the record under
+  the game's key in the drive's one store), its 58 `templates.mjs` and `offer.mjs` as they are
+  under `index.js`'s glue; the offer is read from the drive (the loops it runs, the Playground's
+  challenges and medals, the cab's place, the road graph's totals), so the gigs of the game's parts
+  the drive lacks (postcards, the daily shift, rivals, streets, relics) are never dealt. Their one
+  line on the HUD is `tracker.js`'s: nothing all the time, a line for 3.5 s of the screen when a
+  gig is new, takes its first step, passes half way or is paid (then at once, and before a note),
+  waiting its turn behind the column's other things; "GIG" in the size's tone, the title, the
+  count, a thin bar, and a glow, a pop of the count and the title rising. Not carried: the Career
+  panel's Gigs page (the swap and the waypoint). `gigs.spec` holds them to the game's own
+  `attachGigs` on a page: a made-up play of 60,000 frames with fares, races, challenges and flow
+  banks on one bus, the modules off and on, a reload (105 gigs paid, the line and record the same
+  each frame, the lights each line came up with too), the line alone, the flow drive by hand ("Bank
+  a ×2 chain" paid $50) and two rides by hand ("Finish 2 fares" 1/2 at the first drop-off, $120 at
+  the second); `bigtip.spec`'s column test now has the line beside the game's `createHud`. The
+  kit's `RequestCardTests` replays the line in JavaScriptCore (`reference-requests.json`); the app
+  draws it in the left column's one place, plays the lights it came up with (the glow alone with
+  Reduce Motion), and VoiceOver reads it as it comes ("Gig done, Medium: Finish 2 fares, +$120").
 - **The big tipper** (Jan 2, CORE_VERSION 98). Now and then a rider the player drove tips big at
   the drop-off (`waterfront/big-tipper`, issue 854): about one paid fare in 20, surely by the 30th
   since the last, twice the fare from $20 to $80 in steps of $5, into the wallet under its own line
@@ -5698,6 +5721,13 @@ The cloud cannot measure or judge these:
     whether the card catches the eye without startling, whether its little entrance reads (and
     stays still with Reduce Motion), whether a note waits politely until it has gone, and whether
     VoiceOver says "Big tipper!" and the amount once each.
+120. **Gigs** (Jan 2) have never been seen on the headset. Drive a shift by hand: after the first
+    drop-off a slim line on the left says "GIG Finish 2 fares 1/2" in gold for a few seconds, and
+    at the second "✓ Finish 2 fares +$120" in mint, with the wallet gaining $120; bank a flow chain
+    or win a Playground medal for the others. Say whether the line is readable at a glance while
+    driving (two lines of title at most), whether its glow and pop catch the eye without
+    distracting (and keep still with Reduce Motion but for the glow), whether it waits its turn
+    behind a note or card, and whether VoiceOver reads it once as it comes.
 
 ## Street scenery from the running game
 
