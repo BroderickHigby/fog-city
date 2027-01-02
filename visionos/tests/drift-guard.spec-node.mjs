@@ -9244,9 +9244,9 @@ test('the free-roam flow still runs the game\'s own modules under index.js\'s gl
     'try { Promise.resolve(host.meter?.adjust?.(line.id, line.cents)).then(() => record.booked(line.id), () => {}); }', ...SEND,
     "view.move(h.label, h.gain, h.stepped, record.show(h.type + h.tier));", ...HAPPEN.slice(2, 5), 'const best = was.best && r.cents >= FLOW_SESSION.note.best;', ...HAPPEN.slice(5),
     'function gather(g, reach = FLOW_SESSION.reach) {', ...GATHER.slice(0, 2), 'for (let i = 0; i < list.length && n < FLOW_SESSION.bodies; i++) {', ...GATHER.slice(2),
-    ...RUN, 'step(g, game) { run(g, loopState(g, game)); },', ...INFO, 'flush: () => record.flush(),'], 'core/flow-session.mjs');
+    ...RUN, 'step(g, game) { const state = loopState(g, game); run(g, state); return state; },', ...INFO, 'flush: () => record.flush(),'], 'core/flow-session.mjs');
   inOrder(driveCore, ["'garage', 'garageVersion',", "'flow', 'flowVersion',",
-    "const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall });",
+    "const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall,",
     // (after the Playground's step on a put-back tick, and after the garage's on every other, as loops/index.js runs after main.js's frame)
     'stepPlayground(guided); stepFlow(guided); return frame();', 'stepPlayground(guided); stepGarage(); stepFlow(guided);',
     "const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,", 'vehicles: traffic?.vehicles ?? null, simTick: tick };',
@@ -9266,5 +9266,84 @@ test('the free-roam flow still runs the game\'s own modules under index.js\'s gl
     'pop = 1.32', 'withAnimation(.easeOut(duration: 0.34)) { pop = 1 }', 'withAnimation(.easeOut(duration: 0.24)) { slide = 0 }', '.accessibilityHidden(true)',
     'if race == nil, model.hud.raceCard == nil, let card = model.hud.flow {', 'FlowCardView(card: card, still: model.reduceMotion)'], 'Panels.swift');
   inOrder(read('visionos/FogCityVision/Sources/DriveView.swift'), ['if now != .active, model.phase == .driving, !model.autodrive { model.send(.pause) }'], 'DriveView.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
+});
+
+test('the loops\' sounds still run the game\'s own schedule, chain follower and pad rule under index.js\'s glue, its cues as its player renders them', () => {
+  const game = read('waterfront/loop-sounds/index.js'), pad = read('waterfront/loop-sounds/pad.js'), flowGame = read('waterfront/flow/index.js');
+  const mine = read('visionos/core/loop-sounds.mjs'), flow = read('visionos/core/flow-session.mjs'), driveCore = read('visionos/core/drive-core.mjs'), bridge = read('visionos/core/bridge.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`), app = (f) => read(`visionos/FogCityVision/Sources/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: its moments, its frame and its pad, as the core mirrors them
+  const HANDLER = ['if (!cueOfEvent(e, pair)) return;', "if (e.type === 'flow') banks++;", 'schedule.push(pair[0], pair[1]);'];
+  const FRAME = [
+    'if (chain) { const c = followChain(memo, chain, banks); if (c) schedule.push(c, memo.p); }',
+    'facts.hold = holdNow(s);',
+    'if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || schedule.pingSoon(LINE_EVERY + f.ticks, facts.band, facts.metres))) {',
+    'if ((lineWait -= f.ticks) <= 0) { lineWait = LINE_EVERY; lineNow = linePlaying(audio); }', '} else { lineWait = 0; lineNow = false; }', 'facts.line = lineNow;',
+    'if (schedule.waiting() > 0) { if (facts.hold) heldFrames++; else if (facts.line && !facts.silent) lineFrames++; }',
+    'pad.frame(f.ticks, Boolean(s.driving || s.onFoot));', 'const out = schedule.frame(context && !facts.silent ? context.currentTime : f.t, f.ticks, facts);',
+    'for (let i = 0; i < out.felt; i++) pad.pulse(out.feel[i]);', 'if ((out.n || out.ping) && !facts.silent) {',
+  ];
+  inOrder(game, ['const LINE_EVERY = 6;', 'const schedule = createSchedule();', 'const memo = createChainMemo();',
+    'const facts = { hold: true, line: false, silent: true, band: 0, metres: Infinity };', ...HANDLER,
+    "}, ['flow', 'rank', 'gig', 'district', 'relic', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);",
+    'try { chain ??= api.module(\'flow\')?.chain?.() ?? null; } catch { chain = null; }',
+    "const shown = (el) => Boolean(el && (!el.hidden || el.dataset?.air === '1'));", "if (shown(bayfm)) { lineWhy = 'bayfm'; return true; }",
+    'if (s.hold || s.racing) return true;', 'voices.play(scoreOf(e.id, e.p), e.at);', ...FRAME], 'loop-sounds/index.js');
+  inOrder(pad, ['const EVERY = 20;', "target.addEventListener?.('gamepadconnected', () => { connected = true; wait = 0; });",
+    "target.addEventListener?.('keydown', () => watch.other(now()), opts);", 'if (!connected || !playing || (wait -= ticks) > 0) return;', 'wait = EVERY;',
+    'if (!pad) { connected = false; return; }', 'if (padActive(pad)) watch.pad(now());', 'if (!list || !connected || !watch.driving(now())) return false;',
+    "act.playEffect('dual-rumble', { startDelay: 0, duration: p.ms, strongMagnitude: p.strong, weakMagnitude: p.weak })"], 'loop-sounds/pad.js');
+  inOrder(read('visionos/../waterfront/menu-starts/grid.js'), ["caption.dataset.air = heard ? '1' : '';", "caption.hidden = $('caption-toggle').hidden = !line || heard;"], 'grid.js openRadio');
+  inOrder(flowGame, ["ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };", "ctx.emit('flow', r);"], 'flow/index.js');
+  // -- the core: the same glue on the display's frames
+  inOrder(mine, ["import { createSchedule } from '../../waterfront/loop-sounds/schedule.mjs';",
+    "import { createChainMemo, cueOfEvent, followChain } from '../../waterfront/loop-sounds/moments.mjs';",
+    "import { PULSES, createPadWatch, padActive } from '../../waterfront/loop-sounds/pad.mjs';",
+    'export const LOOP_SOUNDS = Object.freeze({ lineEvery: 6, padEvery: 20 });',
+    "export const LOOP_EVENTS = Object.freeze(['flow', 'rank', 'gig', 'district', 'relic', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);",
+    'const schedule = createSchedule();', 'const memo = createChainMemo();', 'const facts = { hold: true, line: false, silent: true, band: 0, metres: Infinity };', ...HANDLER,
+    'if (!connected && first()) { connected = true; padWait = 0; }', 'if (!connected || !playing || (padWait -= ticks) > 0) return;', 'padWait = LOOP_SOUNDS.padEvery;',
+    'if (!pad) { connected = false; return; }', 'if (padActive(pad)) watch.pad(t * 1000);', 'if (!list || !connected || !watch.driving(t * 1000)) return false;',
+    'if (c) { const cue = followChain(memo, c, banks); if (cue) schedule.push(cue, memo.p); }', 'facts.hold = Boolean(paused || s.hold || s.racing);',
+    'if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || schedule.pingSoon(LOOP_SOUNDS.lineEvery + ticks, facts.band, facts.metres))) {',
+    'if ((lineWait -= ticks) <= 0) { lineWait = LOOP_SOUNDS.lineEvery; try { lineNow = Boolean(host.line?.()); } catch { lineNow = false; } }', FRAME[4], FRAME[5], FRAME[6],
+    'padFrame(ticks, Boolean(s.driving || s.onFoot));', 'const out = schedule.frame(t, ticks, facts);', 'for (let i = 0; i < out.felt; i++) pulse(out.feel[i], felt);',
+    'if (out.n && !facts.silent) {', 'cues.push({ id: e.id, p: e.p, at: e.at, delay: Math.max(0, e.at - t) });'], 'core/loop-sounds.mjs');
+  inOrder(flow, ["ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };", "host.emit?.('flow', r);"], 'core/flow-session.mjs');
+  inOrder(driveCore, ["import { createLoopSounds, LOOP_CUES } from './loop-sounds.mjs';", 'export const CORE_VERSION = 95;',
+    'let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;', 'emit: (type, detail) => { loopSounds?.on({ ...detail, type }); options.flowEmit?.(type, detail); } });',
+    "loopSounds = flow && options.loopSounds !== false ? createLoopSounds({ chain: () => flow.chain(), line: () => Boolean(bayFm?.line), pad: () => loopPad }) : null;",
+    'loopsNow = flow.step(g, look);', 'const PAD_AT_REST = Object.freeze({ connected: true, axes: Object.freeze([0]), buttons: Object.freeze([]) });',
+    'loopPad = loopPad && PAD_AT_REST;', 'if (Object.values(keys).some(Boolean)) loopSounds?.other();', 'loopPad = padOf(pad);',
+    'const stepAssist = (options) => (loopPad = loopPad && PAD_AT_REST, loopSounds?.other(),', 'const stepRaceDriver = (options) => (loopPad = loopPad && PAD_AT_REST,',
+    'const ticks = loopsTick === null ? 0 : Math.max(0, tick - loopsTick);', 'return loopSounds.frame({ dt: Number(dt) || 0, ticks, state: loopsNow, silent: Boolean(silent), paused: Boolean(paused) });'], 'drive-core.mjs');
+  inOrder(bridge, ['export const LOOP_ROW = 5;', 'loopCues(dt, silent, paused) {', 'rows.set([0, LOOP_CUES.indexOf(c.id), c.p, c.delay, 0], k);', 'rows.set([1, p.at, p.ms, p.strong, p.weak], k);'], 'bridge.mjs');
+  // -- the kit and the app: each display frame's cues played on time in the car, a bank's pulse on the controller
+  inOrder(kit('LoopCues.swift'), ['public var clip: String { "\\(id)-\\(p)" }',
+    'public static let ids = ["tick", "lift", "loss", "bank", "gig", "rank", "district", "find", "set", "ping"]', 'public static let row = 5'], 'LoopCues.swift');
+  inOrder(kit('DriveCore.swift'), ['LoopCues(packed: numbers("loopCues", [dt, silent ? 1 : 0, paused ? 1 : 0]))'], 'DriveCore.swift');
+  inOrder(kit('DriveLoop.swift'), ['public var sound = true', 'let nosVoice = core.nosVoice(dt: dt, silent: phase != .driving || hold.holdsSim)',
+    'let loopCues = core.loopCues(dt: dt, silent: !inputs.sound, paused: phase == .paused)', 'getaway: getawayThings, loopCues: loopCues)'], 'DriveLoop.swift');
+  inOrder(kit('DriveRunner.swift'), ['loopCues.append(tick.step.loopCues)', 'getaway: shown.getaway, loopCues: loopCues)'], 'DriveRunner.swift');
+  inOrder(kit('DrivePresenter.swift'), ['getaway: step.getaway, loopCues: step.loopCues)'], 'DrivePresenter.swift');
+  inOrder(kit('SceneData.swift'), ['public var loop: [String: String]?'], 'SceneData.swift');
+  inOrder(app('DriveAudio.swift'), ['for _ in 0..<4 {', 'func playLoop(_ cue: LoopCues.Cue) {',
+    'let when = cue.delay > 0.001 ? AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: cue.delay)) : nil'], 'DriveAudio.swift');
+  inOrder(app('DriveSession.swift'), ['for (clip, file) in manifest.audio.loop ?? [:] where clip != "source" { loopCues[clip] = dir.appendingPathComponent(file) }',
+    'finishCues: finishCues, loopCues: loopCues)', 'inputs.sound = audio?.started ?? false', 'for cue in out.loopCues.cues { audio.playLoop(cue) }',
+    'if model.rumble {', 'for pulse in out.loopCues.pulses {', 'pad.rumble(rumble)', 'input.rumble(pulse.pulse)'], 'DriveSession.swift');
+  inOrder(read('visionos/tools/export-scene.mjs'), ["audio.loop = { source: 'waterfront/loop-sounds/score.mjs' };", 'for (const clip of LOOP_SOUNDS) {', 'audio.loop[clip] = `audio/loop/${clip}.wav`;'], 'export-scene.mjs');
+  inOrder(read('visionos/tools/capture-loop-sounds.mjs'), ["export const PLAY_LINE = 'voices.play(scoreOf(e.id, e.p), e.at);';", 'const voices = lib.createVoices(view, ctx.destination);', 'const played = voices.play(score, 0);'], 'capture-loop-sounds.mjs');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });

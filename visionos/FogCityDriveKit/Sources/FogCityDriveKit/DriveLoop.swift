@@ -227,6 +227,9 @@ public final class DriveLoop {
         /// Bay FM as chosen and as it plays: the host's voice and the music on or off, the music's
         /// place in its song, the host (the game's radio host is handed these each frame).
         public var radio = BayFm.Radio()
+        /// The app's sound plays (its engine has started): without it the loops' cues are spent unheard, as the
+        /// game's are while its sound is muted or not started (loop-sounds/index.js `facts.silent`).
+        public var sound = true
         public init() {}
     }
 
@@ -334,6 +337,9 @@ public final class DriveLoop {
         /// The getaway's street things after the tick: the hunters' paint, their light bars, strips, bills, sparks and smoke
         /// (none without a getaway).
         public var getaway = GetawayThings()
+        /// The loops' sounds of this frame (DriveCore.loopCues: the game's loop-sounds, the flow chain's cues and a
+        /// controller's pulse at a bank, after the NOS's sound); empty from a core without the flow.
+        public var loopCues = LoopCues()
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -456,6 +462,8 @@ public final class DriveLoop {
         public var wharfCars: [WharfStreetcarPose] = []
         /// The getaway's street things between their last two ticks (Step.getaway).
         public var getaway = GetawayThings()
+        /// The loops' sounds of this frame (Step.loopCues): each cue and pulse once.
+        public var loopCues = LoopCues()
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -1424,6 +1432,10 @@ public final class DriveLoop {
         let carVoice = core.carVoice(dt: dt, silent: phase != .driving || hold.holdsSim)
         // The NOS's own sound after it, silent alike (main.js `nosSound?.frame(silent ? null : race.nos())`).
         let nosVoice = core.nosVoice(dt: dt, silent: phase != .driving || hold.holdsSim)
+        // The loops' sounds after it (core/loop-sounds.mjs: the game's loop-sounds/index.js, once a drawn frame after the
+        // flow's, with the ticks since the last): the chain's cues and a bank's pulse; held while the drive is paused (the
+        // game's menu), spent unheard while the app's sound has not started.
+        let loopCues = core.loopCues(dt: dt, silent: !inputs.sound, paused: phase == .paused)
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
@@ -1513,7 +1525,7 @@ public final class DriveLoop {
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, fanBodies: fanBodies, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, crowdBodies: crowdBodies, crowdHidden: crowdHidden, parkRead: parkRead, parkProps: parkProps, parkBodyProps: parkBodyProps, parkBodyFigures: parkBodyFigures, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars, getaway: getawayThings)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars, getaway: getawayThings, loopCues: loopCues)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

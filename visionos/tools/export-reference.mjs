@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import * as T from 'three';
 import { fileURLToPath } from 'node:url';
 import { DRIVE, SOIL_DRIVE } from '../tests/representative-drive.mjs';
-import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE, NOS_VOICE } from '../core/bridge.mjs';
+import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE, NOS_VOICE, LOOP_ROW, LOOP_CUES } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD, SOIL_HEAD, SOIL_ROW } from '../core/tyre-marks.mjs';
 import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
@@ -2753,25 +2753,36 @@ export async function exportParkBodiesReference() {
 }
 
 export const FLOW_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-flow.json', import.meta.url);
+/** The display's frames a second the flow reference hears the loops' sounds at (the headset's 90 over the drive's 60 ticks). */
+export const FLOW_DISPLAY = 90;
 
 /**
  * The free-roam flow's card along FLOW_DRIVE (tools/flow-drives.mjs: the guided cab, then by hand in the traffic: 60 mph, flat out and
- * a drift banked, a crash, and the guided cab again), through the bridge as the app reads it (the frame's flowVersion moving, then
- * flowText()), for the kit's JavaScriptCore replay (FlowCardTests). The script is the bridge's calls: a 'steer' phase's stick is the
+ * a drift banked, a crash, the guided cab again, then a near miss banked at a stand with the controller driving), through the bridge
+ * as the app reads it (the frame's flowVersion moving, then flowText()), for the kit's JavaScriptCore replay (FlowCardTests); and the
+ * loops' sounds the display hears on the way (`loops`: loopCues(dt) at FLOW_DISPLAY frames a second, each frame after the ticks due
+ * by then, its packed rows as the app reads them, for LoopCuesTests). The script is the bridge's calls: a 'steer' phase's stick is the
  * guided cab's steering of that tick, so each of its ticks is a call of its own (runs of one call are joined). Each tick the wallet's
  * answer comes before the next, as a JSContext hands it over when the call that asked returns. tests/flow.spec-node.mjs holds the
- * core's flow to the game's own, tick by tick.
+ * core's flow to the game's own, tick by tick, and tests/loop-sounds.spec-node.mjs its sounds.
  */
 export async function exportFlowReference() {
   const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
   const drain = () => new Promise((resolve) => setImmediate(resolve));
   const core = createDriveCore(sliceText, { traffic: true });
-  const calls = [], seen = [];
-  let last = -1;
+  const calls = [], seen = [], heard = [];
+  let last = -1, shown = 0;
+  // (the loops' sounds once a display frame, 90 a second over the 60 ticks: the frames due by each tick's end)
+  const due = (frame) => Math.floor((frame * 60) / FLOW_DISPLAY);
   await runFlowDrive(core, async (frame, events, tick, method, input) => {
     calls.push(bridgeCall(method, input));
     await drain();
     if (frame.flowVersion !== last) { last = frame.flowVersion; seen.push(JSON.stringify(core.flowText())); }
+    while (due(shown + 1) <= tick + 1) {
+      shown++;
+      const out = core.loopCues(1 / FLOW_DISPLAY, false, false);
+      if (out.cues.length || out.pulses.length) heard.push({ frame: shown, tick, out });
+    }
   });
   const script = [];
   for (const call of calls) {
@@ -2780,21 +2791,32 @@ export async function exportFlowReference() {
   }
   const bridge = createBridge(sliceText, { traffic: true });
   const at = FRAME_FIELDS.indexOf('flowVersion'), state = FRAME_FIELDS.indexOf('flow');
-  const cards = [];
-  let tick = 0;
+  const cards = [], loops = [];
+  let tick = 0, frames = 0;
   last = -1;
   for (const { ticks, call } of script) for (let i = 0; i < ticks; i++, tick++) {
     const f = bridge.tick(...call);
     bridge.events();
     await drain();
+    while (due(frames + 1) <= tick + 1) {
+      frames++;
+      const rows = [...bridge.loopCues(1 / FLOW_DISPLAY, false, false)];
+      if (rows.length) loops.push({ frame: frames, tick, rows });
+    }
     if (f[at] === last) continue;
     last = f[at];
     cards.push({ tick, flow: f[state], version: f[at], card: JSON.parse(bridge.flowText()) });
   }
   if (cards.length !== seen.length || cards.some((c, k) => JSON.stringify(c.card) !== seen[k])) throw new Error('the bridge\'s flow cards along the drive are not the core\'s');
+  // (the bridge's rows are the core's cues and pulses, packed: [0, the cue's number, p, delay, 0], [1, at, ms, strong, weak])
+  const packed = heard.map(({ frame, tick: t, out }) => ({ frame, tick: t, rows: [...out.cues.flatMap((c) => [0, LOOP_CUES.indexOf(c.id), c.p, c.delay, 0]), ...out.pulses.flatMap((q) => [1, q.at, q.ms, q.strong, q.weak])] }));
+  if (JSON.stringify(packed) !== JSON.stringify(loops)) throw new Error('the bridge\'s loop cues along the drive are not the core\'s');
+  if (!['tick', 'lift', 'loss', 'bank'].every((id) => loops.some((l) => l.rows.some((v, k) => k % LOOP_ROW === 1 && l.rows[k - 1] === 0 && LOOP_CUES[v] === id)))
+    || !loops.some((l) => l.rows.some((v, k) => k % LOOP_ROW === 0 && v === 1))) throw new Error('the flow reference does not hear every chain cue and a pulse');
   const states = new Set(cards.map((c) => c.card.state));
   if (['live', 'bank', 'bust', ''].some((s) => !states.has(s)) || !cards.some((c) => c.card.move === 'Drift')) throw new Error(`the flow reference shows ${[...states].join(', ')}`);
-  return { source: 'waterfront/flow/index.js attachFlow and view.js createFlowView (core/flow-session.mjs)', states: FLOW_CARD, ticks: tick, script, cards };
+  return { source: 'waterfront/flow/index.js attachFlow and view.js createFlowView (core/flow-session.mjs); loop-sounds/index.js (core/loop-sounds.mjs)',
+    states: FLOW_CARD, ticks: tick, script, cards, loops: { display: FLOW_DISPLAY, cues: LOOP_CUES, row: LOOP_ROW, frames, rows: loops } };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';

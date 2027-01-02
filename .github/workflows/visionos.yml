@@ -84,6 +84,7 @@ jobs:
           node visionos/tools/capture-sound-bank.mjs --check
           node visionos/tools/capture-nos-sound.mjs --check
           node visionos/tools/capture-finish-sounds.mjs --check
+          node visionos/tools/capture-loop-sounds.mjs --check
           node visionos/tools/capture-chase-sounds.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check
           node visionos/tools/capture-cable-boards.mjs --check

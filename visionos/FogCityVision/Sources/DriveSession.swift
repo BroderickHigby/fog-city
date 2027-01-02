@@ -1117,7 +1117,10 @@ final class DriveSession {
             // the end of a race's cheer, rendered by the game's own cue player (finish/look.mjs)
             var finishCues: [String: URL] = [:]
             for (id, file) in manifest.audio.finish ?? [:] where id != "source" { finishCues[id] = dir.appendingPathComponent(file) }
-            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops, nosSounds: nosSounds, finishCues: finishCues)
+            // the loops' cues (the flow chain's ticks, lifts, losses and banks), rendered by the game's own cue player
+            var loopCues: [String: URL] = [:]
+            for (clip, file) in manifest.audio.loop ?? [:] where clip != "source" { loopCues[clip] = dir.appendingPathComponent(file) }
+            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops, nosSounds: nosSounds, finishCues: finishCues, loopCues: loopCues)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
             let rate = sound.sampleRate
             let chimes = runner.sync { loop in (0...3).map { loop.core.chime(count: $0, rate: rate) } } ?? []
@@ -1546,6 +1549,8 @@ final class DriveSession {
         inputs.reduceMotion = model.reduceMotion
         inputs.comfort = model.comfort
         inputs.head = head.head()
+        // (the loops' cues are spent unheard until the cab's sound has started, as the game's are before its context runs)
+        inputs.sound = audio?.started ?? false
         inputs.radio = audio?.radio(voice: model.bayFmVoice, voices: model.voices, music: model.bayFmOn, host: model.bayFmHost) ?? {
             var radio = BayFm.Radio()
             radio.voice = model.bayFmVoice
@@ -1773,6 +1778,8 @@ final class DriveSession {
         if let audio {
             audio.update(frame: out.frame)
             audio.update(voice: out.carVoice, nos: out.nosVoice)
+            // (the loops' cues, each on its own time: loop-sounds/index.js plays the flow chain's on the game's bus)
+            for cue in out.loopCues.cues { audio.playLoop(cue) }
             audio.setPaused(!running)
             audio.setMusic(model.bayFmOn)
             // Bay FM's host: what the game's radio host asked of the audio (a line started or stopped,
@@ -1785,6 +1792,21 @@ final class DriveSession {
             }
         }
         contact?.update(frame: out.frame, running: running, dt: dt)
+        // A bank's pulse on the controller (loop-sounds/pad.js: `actuator.playEffect('dual-rumble', ...)` after its `at`,
+        // only while the player drives with it, which the core has already asked), under the rumble setting
+        if model.rumble {
+            for pulse in out.loopCues.pulses {
+                if pulse.at > 0.001 {
+                    let rumble = pulse.pulse, wait = UInt64(pulse.at * 1_000_000_000), pad = input
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: wait)
+                        pad.rumble(rumble)
+                    }
+                } else {
+                    input.rumble(pulse.pulse)
+                }
+            }
+        }
         finishConfetti?.update(dt: dt, running: running, still: model.reduceMotion)
         if let hud = out.hud, hud != model.hud { model.hud = hud }
         // (the dashboard's map: a sheet the drive painted is painted into a picture off this thread)

@@ -8,6 +8,7 @@ import { startChime } from '../../waterfront/race/start-chime.mjs';
 import { firstSong } from '../../waterfront/bay-fm/first-song.mjs';
 import { CAR_LOOPS, CAR_LOOP_STRIDE, CAR_CHAIN } from './car-voice.mjs';
 import { NOS_VOICE } from './nos-voice.mjs';
+import { LOOP_CUES } from './loop-sounds.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 
 /** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
@@ -19,6 +20,9 @@ export const KEYS = Object.freeze({ gas: 1, reverse: 2, left: 4, right: 8, handb
 export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, muted: 8, hidden: 16, playing: 32, voicesOff: 64 });
 
 /** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
+/** loopCues()'s rows: LOOP_ROW numbers each (a cue's or a pulse's); a cue's number is its place in LOOP_CUES (score.mjs CUE_IDS). */
+export const LOOP_ROW = 5;
+export { LOOP_CUES };
 export const CAR_VOICE = Object.freeze({ loops: CAR_LOOPS, stride: CAR_LOOP_STRIDE, chain: CAR_CHAIN, length: CAR_LOOPS.length * CAR_LOOP_STRIDE + CAR_CHAIN });
 export { NOS_VOICE };
 
@@ -108,6 +112,21 @@ export function createBridge(sliceText, options = {}) {
     nosVoice(dt, silent) {
       const v = core.nosVoice(Number(dt) || 0, Boolean(silent));
       return Float64Array.from(NOS_VOICE, (k) => Number(v[k]));
+    },
+    /**
+     * The loops' sounds for one display frame, after nosVoice() (drive-core.mjs loopCues): `dt` seconds, `silent` the app's sound
+     * has not started, `paused` the drive is paused. Returns a Float64Array of rows of LOOP_ROW numbers: a cue [0, its number in
+     * LOOP_CUES, p, delay (s after this frame), 0], a controller's pulse [1, at (s after this frame), ms, strong, weak]; empty
+     * without the flow or when nothing sounds.
+     */
+    loopCues(dt, silent, paused) {
+      const out = core.loopCues(Number(dt) || 0, Boolean(silent), Boolean(paused));
+      if (!out) return new Float64Array(0);
+      const rows = new Float64Array((out.cues.length + out.pulses.length) * LOOP_ROW);
+      let k = 0;
+      for (const c of out.cues) { rows.set([0, LOOP_CUES.indexOf(c.id), c.p, c.delay, 0], k); k += LOOP_ROW; }
+      for (const p of out.pulses) { rows.set([1, p.at, p.ms, p.strong, p.weak], k); k += LOOP_ROW; }
+      return rows;
     },
     /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
     resetHintWords: () => JSON.stringify(core.resetHintWords()),

@@ -216,6 +216,10 @@ public struct SceneManifest: Decodable {
         /// from finish/look.mjs: 32-bit float WAV, mono): cue id (finish-triumph, finish-podium, finish-home,
         /// a 'finish-show' event's `score`) -> file, and `source`.
         public var finish: [String: String]?
+        /// The loops' cues (capture-loop-sounds.mjs, rendered by the game's own cue player from loop-sounds/score.mjs:
+        /// 32-bit float WAV, mono): clip (`<id>-<p>`, LoopCues.Cue.clip: tick-1 ... tick-5, lift-2 ..., bank-1 ...) -> file,
+        /// and `source`.
+        public var loop: [String: String]?
         /// The getaway chase's three cues (capture-chase-sounds.mjs, rendered by the game's own cue player from
         /// missions/chase/sounds.mjs at each cue's own level, `chaseLevel`): cue id (chase-honk, chase-screech,
         /// chase-bump, a 'street-sound' event's `id`) -> file, and `source`.

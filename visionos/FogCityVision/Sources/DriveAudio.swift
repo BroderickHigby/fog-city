@@ -26,6 +26,11 @@ final class DriveAudio {
     /// The end of a race's cues by id (the scene's audio.finish), and their player.
     private let finishPlayer = AVAudioPlayerNode()
     private var finishCues: [String: AVAudioPCMBuffer] = [:]
+    /// The loops' cues by clip (the scene's audio.loop, LoopCues.Cue.clip) and the players they take turns on: the
+    /// game's schedule lets at most three sound at once (loop-sounds/schedule.mjs RULES.cap), so four never cut one.
+    private var loopCues: [String: AVAudioPCMBuffer] = [:]
+    private var loopPlayers: [AVAudioPlayerNode] = []
+    private var loopTurn = 0
     private var hum: AVAudioSourceNode?
     /// The bank's loops as the game's car sound plays them (nil without all four clips: the synth plays).
     private var loops: CarLoopMixer?
@@ -76,7 +81,8 @@ final class DriveAudio {
     /// `carLoops`: the sound bank's loops in CarVoice.clips order (the scene's audio.bank files).
     /// `nosSounds`: the NOS's sounds in NosVoice.sounds order (the scene's audio.nos files, stereo).
     /// `finishCues`: the end of a race's cues by id (the scene's audio.finish files, mono float).
-    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = [], nosSounds: [URL?] = [], finishCues: [String: URL] = [:]) {
+    /// `loopCues`: the loops' cues by clip (the scene's audio.loop files, mono float).
+    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = [], nosSounds: [URL?] = [], finishCues: [String: URL] = [:], loopCues: [String: URL] = [:]) {
         self.tracks = tracks
         self.track = max(0, first)
         params.initialize(repeating: 0, count: 6)
@@ -176,6 +182,25 @@ final class DriveAudio {
             engine.attach(finishPlayer)
             engine.connect(finishPlayer, to: engine.mainMixerNode, format: cueFormat)
         }
+        // The loops' cues (loop-sounds/index.js: `voices.play(scoreOf(e.id, e.p), e.at)` on the game's bus), rendered
+        // into the bus at 1 with each cue's own level like the finish's, played in the car at the level of the others
+        var loopFormat: AVAudioFormat?
+        for (clip, url) in loopCues {
+            guard let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil else { continue }
+            if loopFormat == nil { loopFormat = file.processingFormat }
+            guard file.processingFormat == loopFormat else { continue }
+            self.loopCues[clip] = buffer
+        }
+        if let loopFormat {
+            for _ in 0..<4 {
+                let player = AVAudioPlayerNode()
+                engine.attach(player)
+                engine.connect(player, to: engine.mainMixerNode, format: loopFormat)
+                loopPlayers.append(player)
+            }
+        }
         music.volume = 0.55
         voice.volume = 1
     }
@@ -206,6 +231,17 @@ final class DriveAudio {
         finishPlayer.play()
     }
 
+    /// A loop cue (DriveLoop.Output.loopCues): its clip `delay` seconds from now on the engine's clock, as the game's
+    /// schedule sets a cue ahead on its audio clock, on the next of the players in turn.
+    func playLoop(_ cue: LoopCues.Cue) {
+        guard started, let buffer = loopCues[cue.clip], !loopPlayers.isEmpty else { return }
+        let player = loopPlayers[loopTurn % loopPlayers.count]
+        loopTurn += 1
+        if !player.isPlaying { player.play() }
+        let when = cue.delay > 0.001 ? AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: cue.delay)) : nil
+        player.scheduleBuffer(buffer, at: when, options: [], completionHandler: nil)
+    }
+
     deinit { params.deallocate() }
 
     func start() {
@@ -227,6 +263,7 @@ final class DriveAudio {
         voice.stop()
         chime.stop()
         if !finishCues.isEmpty { finishPlayer.stop() }
+        for player in loopPlayers { player.stop() }
         engine.stop()
         started = false
     }

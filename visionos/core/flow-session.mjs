@@ -15,7 +15,8 @@
 // every place as street until then, some seconds); the rules run once a tick (the page's once a drawn
 // frame, with the ticks since the last). Not carried: the notes a best or big bank leaves while the card
 // is off the screen (a shift's own panel stands there: fare-run), the move's name shown once on a phone,
-// the Career panel's Flow page, and the chain's sounds (loop-sounds/).
+// the Career panel's Flow page. The chain's sounds (loop-sounds/) are core/loop-sounds.mjs's, which hears the bank
+// as index.js's `ctx.emit('flow', r)` (host.emit) and follows the live chain (chain()).
 //
 // Pure: no DOM, no clock, no Math.random.
 import { createFlow, stepFlow } from '../../waterfront/flow/flow.mjs';
@@ -96,7 +97,8 @@ export function createFlowCard() {
 
 /**
  * The flow. `host`: { roads (the slice's street graph), storage (the drive's one store: getItem, setItem),
- * meter (the taxi's wallet: adjust(id, cents), taximeter.mjs; with none a line is dropped as the page drops it), now() (the app's clock, ms since 1970) }.
+ * meter (the taxi's wallet: adjust(id, cents), taximeter.mjs; with none a line is dropped as the page drops it), now() (the app's clock, ms since 1970),
+ * emit(type, detail) (the game's events: index.js `ctx.emit('flow', r)` when a chain is banked) }.
  */
 export function createFlowSession(host) {
   // (record.mjs's clock keeps a wallet line's serial above the clock's seconds, so a cleared record cannot repeat an id:
@@ -130,6 +132,7 @@ export function createFlowSession(host) {
     } else if (h.kind === 'bank') {
       const r = h.result, was = record.bank(r);
       ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };
+      host.emit?.('flow', r);
       const best = was.best && r.cents >= FLOW_SESSION.note.best;
       view.message('bank', (best ? 'Best chain: ' : 'Banked ') + money(r.cents), movesText(r.moves) + ' · ×' + r.chain);
       pay();
@@ -177,7 +180,7 @@ export function createFlowSession(host) {
      * riding, fare, menuOpen, autopilot, vehicles, simTick }); `game`: loopState's second argument ({ racing,
      * run, shift, daily, card, mission, quiet, calm }).
      */
-    step(g, game) { run(g, loopState(g, game)); },
+    step(g, game) { const state = loopState(g, game); run(g, state); return state; },
     /** The card as the page would show it now (createFlowCard info) and its version, which moves when it changes. */
     card: () => ({ version: view.version(), ...view.info() }),
     /** The card's state by number (FLOW_CARD). */

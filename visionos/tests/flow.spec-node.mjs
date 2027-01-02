@@ -3,7 +3,8 @@
 // the same game state every tick (tools/game-flow.mjs: index.js with its card on a small page):
 //  - a made-up run on Marina Green Dr where every move and every end happens (tools/flow-drives.mjs madeUpRun):
 //    tick by tick the chain, the record, the wallet's lines, the store and the card are the game's;
-//  - a drive on the headset's core by hand in the traffic (FLOW_DRIVE): the core's own flow beside the game's,
+//  - a drive on the headset's core by hand in the traffic (FLOW_DRIVE: banked as the guided cab takes over, lost to
+//    a crash, banked again, and banked at a stand on the controller): the core's own flow beside the game's,
 //    fed the core's car and traffic and the loops' state as the core builds them, agree every tick, and its
 //    record in the drive's one store is the game's;
 //  - the frame carries the card's state and version, the bridge its text; a harness has no flow; and the bundle
@@ -106,7 +107,7 @@ test('a drive by hand in the traffic: the core\'s flow beside the game\'s own, o
     assert.equal(fed, ticks);
     const info = core.flowInfo();
     assert.ok(info.record.counts.speed >= 2 && info.record.counts.drift >= 1, JSON.stringify(info.record.counts));
-    assert.deepEqual(ends, ['bank:roam', 'bust:crash', 'bank:roam']);
+    assert.deepEqual(ends, ['bank:roam', 'bust:crash', 'bank:roam', 'bank:stop']);
     assert.ok(labels.includes('Drift'), labels.join(', '));
     assert.ok(info.tips >= 500, `${info.tips} cents of tips`);
     assert.ok(gameLines.length >= 1 && info.record.pending === null, `${gameLines.length} lines, all booked`);

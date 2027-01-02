@@ -150,6 +150,7 @@ import { createBumpMeter } from './bump-meter.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, HORN_RATE } from './progress-session.mjs';
 import { createFlowSession, FLOW_CARD } from './flow-session.mjs';
+import { createLoopSounds, LOOP_CUES } from './loop-sounds.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
@@ -164,7 +165,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 94;
+export const CORE_VERSION = 95;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -2526,7 +2527,13 @@ export function createDriveCore(source, options = {}) {
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
   // The game's free-roam flow (core/flow-session.mjs, flow/index.js: one of the loops, always on in free roam): its record under
   // its own key in the drive's store, its tips into the same wallet as the shop's (loops/index.js hands it main.js's `meter`).
-  const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall });
+  // The loops' sounds (core/loop-sounds.mjs: loop-sounds/index.js, the flow chain's cues and a controller's pulse at a bank), which
+  // hear the flow's bank as the page's bus hands it on (`ctx.emit('flow', r)`: `{ ...detail, type }`) and follow its live chain;
+  // the loops' state of the last tick, the controller's last sample and the tick of the last display frame they heard.
+  let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;
+  const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall,
+    emit: (type, detail) => { loopSounds?.on({ ...detail, type }); options.flowEmit?.(type, detail); } });
+  loopSounds = flow && options.loopSounds !== false ? createLoopSounds({ chain: () => flow.chain(), line: () => Boolean(bayFm?.line), pad: () => loopPad }) : null;
   // The loop's second game and the list after the opening race (core/getaway.mjs: the game's missions/, race-end/ and sticky's
   // glue). The street's dice: the page's Math.random, here a fixed sequence so that a drive replays (SplitMix32 from one seed).
   let getawayDice = 0x9e3779b9;
@@ -3737,11 +3744,13 @@ export function createDriveCore(source, options = {}) {
       vehicles: traffic?.vehicles ?? null, simTick: tick };
     const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,
       shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };
-    flow.step(g, look);
+    loopsNow = flow.step(g, look);
     // (a test may run the game's own flow beside it on the same game and look: `options.flowGame(g, look)`)
     if (options.flowGame) options.flowGame(g, look);
   }
 
+  /** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
+  const PAD_AT_REST = Object.freeze({ connected: true, axes: Object.freeze([0]), buttons: Object.freeze([]) });
   /** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
   const padOf = (pad) => ({
     axes: [finite(pad.stickX)],
@@ -3762,6 +3771,9 @@ export function createDriveCore(source, options = {}) {
     if (waterTick()) return frame();
     // (main.js manualInput: `if (!pad || keys.size || touch.active) gamepadDriving = false`)
     if (Object.values(keys).some(Boolean)) padDriving = false;
+    // (loop-sounds/pad.js: a key down puts the pad down; a controller there lies still)
+    loopPad = loopPad && PAD_AT_REST;
+    if (Object.values(keys).some(Boolean)) loopSounds?.other();
     if (race?.keyMap()) {
       return advance(race.keys({ left: keys.left, right: keys.right, gas: keys.gas, brake: keys.reverse, handbrake: keys.handbrake, boost: keys.kickdown || keys.boost }, null, car.speed), null);
     }
@@ -3798,6 +3810,8 @@ export function createDriveCore(source, options = {}) {
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;
     // (main.js manualInput, first: `gamepadDriving = true` once the stick steers or RB, LT or RT is pressed)
     if (wheel || pad.a || pad.b || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;
+    // (the controller's sample, as loop-sounds/pad.js finds the first pad: the controls the drive reads of it)
+    loopPad = padOf(pad);
     if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
     // (main.js manualInput: `const pads=Math.min(padPedals(pad), -padDriftBrake(pad, { quiet: padInMenu, gas: pad?.buttons?.[PAD.rt]?.value ?? 0, speed: car.speed }) || 1)`)
     const P = padOf(pad);
@@ -3886,10 +3900,11 @@ export function createDriveCore(source, options = {}) {
   }
   // (assisted driving's pace is automatic gas to the race's launch: held through the count it is no wheelspin)
   // (the assisted driver and the on-screen controls are the game's touch driving: no pad's pulses)
-  const stepAssist = (options) => (waterTick() ? frame() : (padDriving = false, advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true)));
+  // (loop-sounds/pad.js: the headset's look and pinch, its touch, put the pad down; a controller there lies still)
+  const stepAssist = (options) => (loopPad = loopPad && PAD_AT_REST, loopSounds?.other(), waterTick() ? frame() : (padDriving = false, advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true)));
 
   /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
-  const stepRaceDriver = (options) => (waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })))));
+  const stepRaceDriver = (options) => (loopPad = loopPad && PAD_AT_REST, waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })))));
 
   // (main.js vehicleSurface, which the drawn cab stands on: drivingPose sets a car at rest to the ground's grade and lays
   // each wheel on the road where it bends or twists under the car; vehiclePose stands it level on a deck. The bakery's
@@ -4674,6 +4689,24 @@ export function createDriveCore(source, options = {}) {
     flowText: () => (flow ? flow.card() : null),
     /** What the flow knows (flow/index.js info(), less the page's view), or null. */
     flowInfo: () => (flow ? flow.info() : null),
+    /**
+     * The loops' sounds for one display frame (loop-sounds/index.js frame, core/loop-sounds.mjs): `dt` seconds since the last,
+     * the ticks since then counted here, `silent` the app's sound has not started, `paused` the drive is paused. Returns
+     * { cues: [{ id, p, at, delay }] (the clip `<id>-<p>` to play `delay` s after this frame), pulses: [{ at, ms, strong, weak }]
+     * (the controller's, `at` s after it) }, or null without the flow.
+     */
+    loopCues(dt = 0, silent = false, paused = false) {
+      if (!loopSounds) return null;
+      const ticks = loopsTick === null ? 0 : Math.max(0, tick - loopsTick);
+      loopsTick = tick;
+      return loopSounds.frame({ dt: Number(dt) || 0, ticks, state: loopsNow, silent: Boolean(silent), paused: Boolean(paused) });
+    },
+    /** What the loops' sounds know (index.js info(), less the page's audio), or null. */
+    loopSoundsInfo: () => (loopSounds ? loopSounds.info() : null),
+    /** The loops' state of the last tick (loops/state.mjs loopState, as the flow and the loops' sounds read it), or null. */
+    loopSoundsState: () => loopsNow,
+    /** Flow's live chain (flow/index.js chain(): read only), or null. */
+    flowChain: () => (flow ? flow.chain() : null),
     /** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
     flowFlush: () => { if (flow) flow.flush(); },
     /** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
