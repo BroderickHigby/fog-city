@@ -8302,7 +8302,16 @@ var FogCityDriveCore = (function(exports) {
 		set: range$1(0, 1, set),
 		ping: range$1(1, 5, ping)
 	});
-	Object.freeze(Object.keys(SCORES));
+	/** The cue ids. */
+	var CUE_IDS = Object.freeze(Object.keys(SCORES));
+	/** The score of cue `id` with its number `p` (clamped into the cue's range), or null for an unknown cue. */
+	function scoreOf(id, p = 0) {
+		const list = SCORES[id];
+		if (!list) return null;
+		let lo = 0;
+		while (lo < list.length && !list[lo]) lo++;
+		return list[Math.max(lo, Math.min(list.length - 1, Math.round(Number(p) || 0)))];
+	}
 	//#endregion
 	//#region waterfront/street-events/sounds.mjs
 	var part$1 = (o) => Object.freeze({
@@ -8314,7 +8323,7 @@ var FogCityDriveCore = (function(exports) {
 		...o
 	});
 	/** A cue: `level` its loudness into the game's bus (the loops' own cues are 0.1 to 0.3), `parts` its voices. */
-	function cue(id, level, parts) {
+	function cue$1(id, level, parts) {
 		const list = Object.freeze(parts.map(part$1));
 		return Object.freeze({
 			id,
@@ -8336,7 +8345,7 @@ var FogCityDriveCore = (function(exports) {
 		"A6",
 		"B6"
 	].map(hz));
-	cue("cash", .16, [
+	cue$1("cash", .16, [
 		{
 			wave: "sine",
 			hz: hz("A5"),
@@ -8433,7 +8442,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	});
 	/** In D major, like every other cue: three quick calls and the whole chord, over a crowd. */
-	var TRIUMPH = cue("finish-triumph", .34, [
+	var TRIUMPH = cue$1("finish-triumph", .34, [
 		brass(0, 293.66, .07),
 		brass(.13, 369.99, .07),
 		brass(.26, 440, .07),
@@ -8453,12 +8462,12 @@ var FogCityDriveCore = (function(exports) {
 		},
 		...crowd(.8, 3)
 	]);
-	var PODIUM$1 = cue("finish-podium", .28, [
+	var PODIUM$1 = cue$1("finish-podium", .28, [
 		brass(0, 369.99, .08),
 		brass(.16, [293.66, 440], .5, .55),
 		...crowd(.75, 2.4)
 	]);
-	var HOME = cue("finish-home", .2, [
+	var HOME = cue$1("finish-home", .2, [
 		{
 			wave: "triangle",
 			hz: 440,
@@ -124581,7 +124590,7 @@ var FogCityDriveCore = (function(exports) {
 		];
 	}
 	var cyc = (t, period) => (t % period + period) % period;
-	var pulse = (u, a, b, fade = .5) => clamp$10(Math.min((u - a) / fade, (b - u) / fade), 0, 1);
+	var pulse$1 = (u, a, b, fade = .5) => clamp$10(Math.min((u - a) / fade, (b - u) / fade), 0, 1);
 	var adult = (role, o = {}) => ({
 		kind: "adult",
 		role,
@@ -124957,7 +124966,7 @@ var FogCityDriveCore = (function(exports) {
 						handR: side$1(1, -.05 + .1 * clap, .35, -.2)
 					};
 				} else if (i % 3 === 1 && u > 9 && u < 11) {
-					const k = pulse(u, 9, 11, .5);
+					const k = pulse$1(u, 9, 11, .5);
 					pose = blendPose(pose, {
 						hipY: d.hipY * .42,
 						cBend: .55,
@@ -125046,7 +125055,7 @@ var FogCityDriveCore = (function(exports) {
 				const beat = (t - (c === 2 ? .35 : 0)) * 2.3, count = cyc(beat, 8), [cx, cz] = spots[c];
 				const bump = c === 2 && cyc(beat, 32) > 24 && cyc(beat, 32) < 31;
 				const rock = count >= 6 ? Math.sin((count - 6) / 2 * Math.PI) : 0;
-				let gap = 1.05 + .28 * rock - (bump ? .45 * pulse(cyc(beat, 32), 24, 31, 1.5) : 0);
+				let gap = 1.05 + .28 * rock - (bump ? .45 * pulse$1(cyc(beat, 32), 24, 31, 1.5) : 0);
 				const turn = count >= 2 && count < 5 ? ease((count - 2) / 3) : 0;
 				const axis = .3 * Math.sin(t * .17 + c);
 				const ax = Math.cos(axis), az = Math.sin(axis);
@@ -125197,7 +125206,7 @@ var FogCityDriveCore = (function(exports) {
 					] }
 				};
 				if (m.watch) {
-					const k = pulse(cyc(t, 26), 18, 22, .7);
+					const k = pulse$1(cyc(t, 26), 18, 22, .7);
 					pose = blendPose(pose, {
 						...pose,
 						handL: side$1(-1, -.12, -.12, -.34),
@@ -125229,7 +125238,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function picnicker(d, t, base, seed) {
 		const u = cyc(t + seed * 2.3, 9);
-		const reach = pulse(u, 1.2, 2.2, .35), toMouth = pulse(u, 2.2, 4.6, .4), chew = toMouth > .5 ? .3 + .3 * Math.abs(Math.sin(t * 9)) : 0;
+		const reach = pulse$1(u, 1.2, 2.2, .35), toMouth = pulse$1(u, 2.2, 4.6, .4), chew = toMouth > .5 ? .3 + .3 * Math.abs(Math.sin(t * 9)) : 0;
 		let handR = side$1(1, .12, -.42, -.3);
 		if (reach > 0) handR = { c: [
 			mix$1(.12, .05, reach),
@@ -125342,7 +125351,7 @@ var FogCityDriveCore = (function(exports) {
 				[.8, -.65],
 				[-.75, .6]
 			];
-			const toast = pulse(cyc(t, 24), 17, 20, .6);
+			const toast = pulse$1(cyc(t, 24), 17, 20, .6);
 			ms.forEach((m, i) => {
 				const d = m.d, [x, z] = spots[m.spot], heading = face$1(x, z, 0, 0);
 				let pose = m.sitKind === "side" ? {
@@ -125523,7 +125532,7 @@ var FogCityDriveCore = (function(exports) {
 				const [x, z] = spots[m.spot], heading = face$1(x, z, 0, 0);
 				let pose = sit(d, m.sitKind);
 				if (m.kind === "child") {
-					const bite = pulse(cyc(t, 4), 1, 2.4, .3);
+					const bite = pulse$1(cyc(t, 4), 1, 2.4, .3);
 					pose = {
 						...pose,
 						handL: side$1(-1, -.02, -.15 + .12 * bite, -.22),
@@ -125814,7 +125823,7 @@ var FogCityDriveCore = (function(exports) {
 					mouth: .8
 				};
 				else if (u < 13) {
-					const k = pulse(u, 11.4, 13, .3);
+					const k = pulse$1(u, 11.4, 13, .3);
 					jpose = {
 						...stand(d),
 						cLean: .05,
@@ -125857,7 +125866,7 @@ var FogCityDriveCore = (function(exports) {
 						]
 					} : w.pose;
 				} else {
-					const k = pulse(u, 19, 21, .5);
+					const k = pulse$1(u, 19, 21, .5);
 					const w = stroll(d, u, 19, 19.6, [ballSpots[2][0] * .6, jz + ballSpots[2][1] * .6], [0, jz]);
 					jx = w.x;
 					jzz = w.z;
@@ -126007,7 +126016,7 @@ var FogCityDriveCore = (function(exports) {
 						hy = mix$1(.06, waist, ease((u - 7.6) / .9));
 						off = .05;
 						tilt = 0;
-						const k = pulse(u, 6.5, 7.8, .4);
+						const k = pulse$1(u, 6.5, 7.8, .4);
 						pose = {
 							...stand(d),
 							hipY: mix$1(d.hipY, d.hipY * .6, k),
@@ -126146,7 +126155,7 @@ var FogCityDriveCore = (function(exports) {
 		})),
 		frame(g, t, ms) {
 			const out = [], props = [];
-			const drop = pulse(cyc(t, 26), 20, 22.2, .4), dropBeat = cyc(t, 26) - 20;
+			const drop = pulse$1(cyc(t, 26), 20, 22.2, .4), dropBeat = cyc(t, 26) - 20;
 			ms.forEach((m, i) => {
 				const d = m.d, [x0, z0] = ring(7, 2.6, i % 7, .2), x = i === 7 ? 0 : x0 + .3 * Math.sin(t * .3 + i), z = i === 7 ? 0 : z0 + .3 * Math.cos(t * .27 + i);
 				const tempo = [
@@ -126367,7 +126376,7 @@ var FogCityDriveCore = (function(exports) {
 				22 + 3 * Math.sin(t * .7),
 				-26 + 2 * Math.cos(t * .35)
 			];
-			const runback = pulse(cyc(t, 17), 9, 13, 1.2);
+			const runback = pulse$1(cyc(t, 17), 9, 13, 1.2);
 			const c = ms[0].d, cz = 1.2 * runback, cx = 0;
 			const kid = {
 				x: cx,
@@ -126652,7 +126661,7 @@ var FogCityDriveCore = (function(exports) {
 				};
 			} else {
 				const h = circ(9) - .9, out = 12, v = u - 16;
-				const throwK = pulse(v, 0, 1, .3);
+				const throwK = pulse$1(v, 0, 1, .3);
 				owner = {
 					x: 0,
 					z: 0,
@@ -126903,7 +126912,7 @@ var FogCityDriveCore = (function(exports) {
 						handR: side$1(1, -.1, -.15, -.3),
 						hNod: .5,
 						hTurn: 0
-					}, idle, pulse(u, 9, 10.6, .5), d);
+					}, idle, pulse$1(u, 9, 10.6, .5), d);
 					const aim = {
 						...stand(d),
 						hipY: d.hipY * .72,
@@ -126919,7 +126928,7 @@ var FogCityDriveCore = (function(exports) {
 							-.2
 						],
 						handL: side$1(-1, -.12, .08, -.3),
-						handR: side$1(1, -.12 + .35 * pulse(u, 1.8, 3.2, .3), .08 + .25 * pulse(u, 1.8, 3.2, .3), -.3)
+						handR: side$1(1, -.12 + .35 * pulse$1(u, 1.8, 3.2, .3), .08 + .25 * pulse$1(u, 1.8, 3.2, .3), -.3)
 					};
 					out.push({
 						x: phX,
@@ -127067,7 +127076,7 @@ var FogCityDriveCore = (function(exports) {
 					hNod: .5
 				};
 				else if (m.coffee) {
-					const sip = pulse(cyc(t, 9), 5, 6.5, .4);
+					const sip = pulse$1(cyc(t, 9), 5, 6.5, .4);
 					pose = {
 						...pose,
 						handR: side$1(1, -.05, -.3 + .42 * sip, -.25 - .05 * sip),
@@ -127085,7 +127094,7 @@ var FogCityDriveCore = (function(exports) {
 					hNod: .12 + .12 * Math.max(0, Math.sin(t * 3.4 + i))
 				};
 				if (huddle) {
-					const v = u - 36, hands = pulse(v, .3, 3.8, .6), up = pulse(v, 3.8, 5.7, .3);
+					const v = u - 36, hands = pulse$1(v, .3, 3.8, .6), up = pulse$1(v, 3.8, 5.7, .3);
 					const centre = toMember({
 						x,
 						z,
@@ -127209,7 +127218,7 @@ var FogCityDriveCore = (function(exports) {
 				mouth: .4 * Math.abs(Math.sin(t * 6))
 			};
 			if (leaving && u > 7.5 && u < 11) {
-				const qx = (quitter - 3.5) * .75, k = pulse(u, 7.5, 11, .8);
+				const qx = (quitter - 3.5) * .75, k = pulse$1(u, 7.5, 11, .8);
 				fx = mix$1(fx, qx * 1.3, k);
 				fz = mix$1(-2.2, 2, k * .6);
 				fh = face$1(fx, fz, qx * 1.6, 3.6);
@@ -127569,7 +127578,7 @@ var FogCityDriveCore = (function(exports) {
 		],
 		frame(g, t, ms) {
 			const u = cyc(t, 40), playing = u < 33, beat = t * 2, bob = Math.abs(Math.sin(beat * Math.PI));
-			const bow = pulse(u, 34, 38, .7), out = [], props = [];
+			const bow = pulse$1(u, 34, 38, .7), out = [], props = [];
 			for (const m of ms) {
 				const d = m.d;
 				if (m.role === "singer") {
@@ -127634,7 +127643,7 @@ var FogCityDriveCore = (function(exports) {
 						yaw: Math.PI
 					});
 				} else if (m.role === "sax") {
-					const solo = pulse(u, 14, 22, 1), plays = playing && (u < 4 || u > 14 && u < 22 || u > 28);
+					const solo = pulse$1(u, 14, 22, 1), plays = playing && (u < 4 || u > 14 && u < 22 || u > 28);
 					const pose = {
 						...stand(d),
 						hipY: d.hipY * (.97 - .03 * bob),
@@ -127863,7 +127872,7 @@ var FogCityDriveCore = (function(exports) {
 		],
 		frame(g, t, ms) {
 			const u = cyc(t, 40), playing = u < 33, beat = t * 2, out = [], props = [];
-			const cheer = playing ? 0 : pulse(u, 33.3, 39.7, .5);
+			const cheer = playing ? 0 : pulse$1(u, 33.3, 39.7, .5);
 			const spots = [
 				[-2.6, -1.4],
 				[-1.3, -1.6],
@@ -128101,7 +128110,7 @@ var FogCityDriveCore = (function(exports) {
 						pose = w.pose;
 						heading = w.heading;
 					}
-					const reach = pulse(u, 6.5, 9.5, .6);
+					const reach = pulse$1(u, 6.5, 9.5, .6);
 					if (!w.moving) pose = {
 						...stand(d),
 						handR: side$1(1, .05 + .35 * reach, .15 + .3 * reach, -.45 * reach - .05),
@@ -128344,7 +128353,7 @@ var FogCityDriveCore = (function(exports) {
 				[.55, .05],
 				[1.6, -.05]
 			];
-			const selfie = pulse(cyc(t, 15), 7, 12, .6);
+			const selfie = pulse$1(cyc(t, 15), 7, 12, .6);
 			ms.forEach((m, i) => {
 				const d = m.d, [x, z] = spots[i];
 				let pose = sit(d, kinds[i]);
@@ -128470,7 +128479,7 @@ var FogCityDriveCore = (function(exports) {
 		],
 		frame(g, t, ms) {
 			const u = cyc(t, 14), out = [], props = [];
-			const smile = pulse(u, 4, 9, .4), jump = u > 6.2 && u < 7.4 ? Math.sin((u - 6.2) / 1.2 * Math.PI) : 0, look = pulse(u, 9.5, 13, .5);
+			const smile = pulse$1(u, 4, 9, .4), jump = u > 6.2 && u < 7.4 ? Math.sin((u - 6.2) / 1.2 * Math.PI) : 0, look = pulse$1(u, 9.5, 13, .5);
 			const row = [
 				-.34,
 				.33,
@@ -128480,7 +128489,7 @@ var FogCityDriveCore = (function(exports) {
 			ms.forEach((m, i) => {
 				const d = m.d;
 				if (m.role === "photographer") {
-					const closer = pulse(u, 1, 3.5, .4);
+					const closer = pulse$1(u, 1, 3.5, .4);
 					let pose = {
 						...stand(d),
 						footL: [
@@ -128555,7 +128564,7 @@ var FogCityDriveCore = (function(exports) {
 						}
 					});
 				} else if (m.role === "tripod") {
-					const step = pulse(cyc(t + 5, 19), 10, 15, .8);
+					const step = pulse$1(cyc(t + 5, 19), 10, 15, .8);
 					const pose = {
 						...stand(d),
 						cBend: .18 * (1 - step),
@@ -129094,7 +129103,7 @@ var FogCityDriveCore = (function(exports) {
 			ms.forEach((m, i) => {
 				const d = m.d;
 				if (m.role === "cook") {
-					const give = pulse(u, 6.6, 8.2, .5), flip = Math.sin(t * 5) * (1 - give);
+					const give = pulse$1(u, 6.6, 8.2, .5), flip = Math.sin(t * 5) * (1 - give);
 					out.push({
 						x: .1,
 						z: .72,
@@ -129131,7 +129140,7 @@ var FogCityDriveCore = (function(exports) {
 						pose = w.pose;
 						heading = w.heading;
 					} else heading = 0 + Math.PI;
-					const reach = pulse(u, 6.8, 8.6, .5);
+					const reach = pulse$1(u, 6.8, 8.6, .5);
 					if (!w.moving) pose = {
 						...stand(d),
 						handR: side$1(1, .05 + .3 * reach, .12 + .25 * reach, -.42 * reach - .05),
@@ -129148,7 +129157,7 @@ var FogCityDriveCore = (function(exports) {
 						[x, z] = EAT;
 						heading = -Math.PI / 2 + .4;
 						taco = true;
-						const bite = pulse(cyc(u, 2.5), .4, 1.4, .3);
+						const bite = pulse$1(cyc(u, 2.5), .4, 1.4, .3);
 						pose = {
 							...stand(d),
 							handR: side$1(1, 0, .32 + .12 * bite, -.25 - .05 * bite),
@@ -129327,7 +129336,7 @@ var FogCityDriveCore = (function(exports) {
 		adult,
 		child,
 		cyc,
-		pulse,
+		pulse: pulse$1,
 		face: face$1
 	});
 	addTownActs({
@@ -129335,7 +129344,7 @@ var FogCityDriveCore = (function(exports) {
 		ACTIVITIES,
 		adult,
 		cyc,
-		pulse,
+		pulse: pulse$1,
 		face: face$1
 	});
 	addSillyActs({
@@ -129343,7 +129352,7 @@ var FogCityDriveCore = (function(exports) {
 		ACTIVITIES,
 		adult,
 		cyc,
-		pulse,
+		pulse: pulse$1,
 		face: face$1,
 		skateStride
 	});
@@ -153164,7 +153173,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/missions/chase/sounds.mjs
 	/** An angry double horn: two reeds a third apart, twice. */
-	var HONK = cue("chase-honk", .2, [{
+	var HONK = cue$1("chase-honk", .2, [{
 		wave: "sawtooth",
 		hz: [349, 440],
 		hold: .1,
@@ -153187,7 +153196,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}]);
 	/** Tires that slide: a narrow band of noise that drops. */
-	var SCREECH = cue("chase-screech", .26, [{
+	var SCREECH = cue$1("chase-screech", .26, [{
 		wave: "noise",
 		attack: .03,
 		hold: .35,
@@ -153212,7 +153221,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}]);
 	/** Metal on metal: a thud and a rattle. */
-	var BUMP = cue("chase-bump", .34, [
+	var BUMP = cue$1("chase-bump", .34, [
 		{
 			wave: "sine",
 			hz: 92,
@@ -158792,7 +158801,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/playground/kinds/photo.mjs
-	var RULES$9 = Object.freeze({
+	var RULES$10 = Object.freeze({
 		seconds: 240,
 		cone: 24,
 		stop: 4
@@ -158935,7 +158944,7 @@ var FogCityDriveCore = (function(exports) {
 	* A photo counts when the camera stands within the sight's range, faces it within RULES.cone
 	* degrees, and the car is stopped (or the player is on foot). Returns { target } or { hint }.
 	*/
-	function judgePhoto(targets, s, R = RULES$9) {
+	function judgePhoto(targets, s, R = RULES$10) {
 		if (!s.onFoot && Math.abs(s.car?.speed ?? 0) > R.stop) return {
 			target: null,
 			hint: "Stop to frame the photo"
@@ -158961,7 +158970,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Photo hunt",
 		colour: "#b99bff",
 		glyph: "P",
-		rules: RULES$9,
+		rules: RULES$10,
 		/** The photo key K and the album's shutter count in a run of this kind (sample.snap). */
 		snaps: true,
 		icon(g) {
@@ -158989,11 +158998,11 @@ var FogCityDriveCore = (function(exports) {
 				...local(t)
 			})
 		}),
-		goal: (c) => `${c.targets.length} sights · ${RULES$9.seconds / 60} min`,
+		goal: (c) => `${c.targets.length} sights · ${RULES$10.seconds / 60} min`,
 		task: (c) => `Photograph ${c.targets.length} sights`,
 		createRun(ch) {
 			return makeRun({ found: [] }, (s, st, events, hud) => {
-				const R = RULES$9, left = R.seconds - s.t, total = ch.targets.length;
+				const R = RULES$10, left = R.seconds - s.t, total = ch.targets.length;
 				if (s.snap) {
 					const shot = judgePhoto(ch.targets.filter((t) => !st.found.includes(t.id)), s, R);
 					if (shot.target) {
@@ -159060,7 +159069,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/playground/kinds/jump.mjs
-	var RULES$8 = Object.freeze({
+	var RULES$9 = Object.freeze({
 		seconds: 30,
 		lane: 14,
 		before: 15,
@@ -159108,7 +159117,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Stunt jump",
 		colour: "#ff8a3d",
 		glyph: "J",
-		rules: RULES$8,
+		rules: RULES$9,
 		placed: true,
 		icon(g) {
 			g.beginPath();
@@ -159167,7 +159176,7 @@ var FogCityDriveCore = (function(exports) {
 				maxAir: 0
 			}, (s, st, events, hud) => {
 				const car = s.car;
-				const R = RULES$8, left = R.seconds - s.t;
+				const R = RULES$9, left = R.seconds - s.t;
 				const f = frame(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
 				const inWindow = f.along >= lo && f.along <= 45 && Math.abs(f.across) <= R.lane;
 				const airborne = !car.grounded || car.airTicks > 0;
@@ -159252,9 +159261,9 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/playground/kinds/trial.mjs
-	var RULES$7 = Object.freeze({ cruise: 21 });
+	var RULES$8 = Object.freeze({ cruise: 21 });
 	/** Trial points from the time: 1,000 at par, more when faster. Par = the route length at RULES.cruise. */
-	var trialPar = (length) => Math.round(length / RULES$7.cruise);
+	var trialPar = (length) => Math.round(length / RULES$8.cruise);
 	function trialScore(seconds, par) {
 		return {
 			score: Math.round(1e3 * par / Math.max(1, seconds)),
@@ -159271,7 +159280,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Time trial",
 		colour: "#62b8ff",
 		glyph: "T",
-		rules: RULES$7,
+		rules: RULES$8,
 		placed: true,
 		countsUp: true,
 		icon(g) {
@@ -159716,7 +159725,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/playground/kinds/delivery.mjs
-	var RULES$6 = Object.freeze({
+	var RULES$7 = Object.freeze({
 		seconds: 150,
 		drops: DROPS$1.count,
 		reach: 10,
@@ -159765,7 +159774,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Delivery",
 		colour: "#7ee8c3",
 		glyph: "D",
-		rules: RULES$6,
+		rules: RULES$7,
 		icon(g) {
 			g.beginPath();
 			g.rect(-.5, -.42, 1, .88);
@@ -159782,7 +159791,7 @@ var FogCityDriveCore = (function(exports) {
 			...c,
 			start: local(c.at)
 		}),
-		goal: () => `${RULES$6.drops} drops · ${RULES$6.seconds} s`,
+		goal: () => `${RULES$7.drops} drops · ${RULES$7.seconds} s`,
 		task: () => "Stop at each gold marker",
 		/** `extra.drops`: the doors [{ x, z, street }]; left out, they are picked on `extra.roads` round the start (off `extra.world`'s water). */
 		createRun(ch, extra = {}) {
@@ -159815,7 +159824,7 @@ var FogCityDriveCore = (function(exports) {
 				scrapes: 0
 			}, (s, st, events, hud) => {
 				const car = s.car;
-				const R = RULES$6, left = R.seconds - s.t, drop = st.drops[st.next];
+				const R = RULES$7, left = R.seconds - s.t, drop = st.drops[st.next];
 				if (st.hits === null || car.hits < st.hits) st.hits = car.hits ?? 0;
 				if ((car.hits ?? 0) > st.hits) {
 					st.scrapes++;
@@ -159863,14 +159872,14 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/playground/kinds/drift.mjs
-	var RULES$5 = Object.freeze({
+	var RULES$6 = Object.freeze({
 		seconds: 30,
 		minSlipDeg: 10,
 		minSpeed: 7
 	});
 	var slipDeg = (car) => Math.abs(Math.atan2(car.lateral ?? 0, Math.max(.5, Math.abs(car.speed)))) * DEG;
 	/** Drift points for one sample: slip over the threshold, times the speed, inside the zone only. */
-	function driftRate(slipDeg, speed, minSlip = RULES$5.minSlipDeg, minSpeed = RULES$5.minSpeed) {
+	function driftRate(slipDeg, speed, minSlip = RULES$6.minSlipDeg, minSpeed = RULES$6.minSpeed) {
 		if (speed < minSpeed || slipDeg < minSlip) return 0;
 		return Math.min(1.5, (slipDeg - minSlip) / 20) * Math.min(speed, 25) * 10;
 	}
@@ -159891,7 +159900,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Drift zone",
 		colour: "#ff5fb4",
 		glyph: "Z",
-		rules: RULES$5,
+		rules: RULES$6,
 		icon(g) {
 			for (const r of [.34, .66]) {
 				g.beginPath();
@@ -159908,7 +159917,7 @@ var FogCityDriveCore = (function(exports) {
 				start: { ...center }
 			};
 		},
-		goal: () => `${RULES$5.seconds} s in the ring`,
+		goal: () => `${RULES$6.seconds} s in the ring`,
 		task: () => "Slide inside the ring!",
 		createRun(ch) {
 			return makeRun({
@@ -159916,7 +159925,7 @@ var FogCityDriveCore = (function(exports) {
 				inside: 0
 			}, (s, st, events, hud) => {
 				const car = s.car;
-				const R = RULES$5, left = R.seconds - s.t;
+				const R = RULES$6, left = R.seconds - s.t;
 				const inside = Math.hypot(car.x - ch.center.x, car.z - ch.center.z) <= ch.radius;
 				const slip = slipDeg(car);
 				const rate = inside && car.grounded ? driftRate(slip, Math.abs(car.speed), R.minSlipDeg, ch.minSpeed ?? R.minSpeed) : 0;
@@ -159943,7 +159952,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/playground/kinds/trap.mjs
-	var RULES$4 = Object.freeze({
+	var RULES$5 = Object.freeze({
 		seconds: 40,
 		gate: 12
 	});
@@ -159966,7 +159975,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Speed trap",
 		colour: "#f7c774",
 		glyph: "S",
-		rules: RULES$4,
+		rules: RULES$5,
 		placed: true,
 		icon(g) {
 			g.beginPath();
@@ -159998,7 +160007,7 @@ var FogCityDriveCore = (function(exports) {
 		createRun(ch) {
 			return makeRun({ prevAlong: null }, (s, st, events, hud) => {
 				const car = s.car;
-				const R = RULES$4, left = R.seconds - s.t, f = frame(ch.gate, ch.heading, car);
+				const R = RULES$5, left = R.seconds - s.t, f = frame(ch.gate, ch.heading, car);
 				if (st.prevAlong !== null && st.prevAlong < 0 && f.along >= 0 && Math.abs(f.across) <= R.gate) return {
 					status: "done",
 					result: {
@@ -160175,7 +160184,7 @@ var FogCityDriveCore = (function(exports) {
 		st.landingSpeed = landingSpeed;
 		return st;
 	}
-	var RULES$3 = Object.freeze({
+	var RULES$4 = Object.freeze({
 		start: 15,
 		runOut: 20,
 		pad: 350,
@@ -160195,11 +160204,11 @@ var FogCityDriveCore = (function(exports) {
 	* Medals by time (x par: RULES.medals); gold also needs the calm jar (a run at gold pace past half is silver).
 	*/
 	function cargoScore(seconds, par, peak) {
-		const calm = peak < RULES$3.calm;
-		const score = Math.round(1e3 * par / Math.max(1, seconds)) + (calm ? RULES$3.bonus : 0);
-		let medal = medalFor(seconds, RULES$3.medals.map((k) => k * par), true);
+		const calm = peak < RULES$4.calm;
+		const score = Math.round(1e3 * par / Math.max(1, seconds)) + (calm ? RULES$4.bonus : 0);
+		let medal = medalFor(seconds, RULES$4.medals.map((k) => k * par), true);
 		if (medal === "gold" && !calm) medal = "silver";
-		const detail = `${clock(seconds)} · par ${parClock(par)} · slosh peak ${Math.round(Math.min(1, peak) * 100)}%` + (calm ? ` · calm +${RULES$3.bonus}` : "");
+		const detail = `${clock(seconds)} · par ${parClock(par)} · slosh peak ${Math.round(Math.min(1, peak) * 100)}%` + (calm ? ` · calm +${RULES$4.bonus}` : "");
 		return {
 			score,
 			medal,
@@ -160221,14 +160230,14 @@ var FogCityDriveCore = (function(exports) {
 	function cargoCourse(roads, stops) {
 		const pts = stops.map(([id]) => nodeOf(roads, id));
 		if (pts.some((p) => !p)) return null;
-		const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z), pad = RULES$3.pad;
+		const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z), pad = RULES$4.pad;
 		const route = windowedRoute(makeRoute(buildItinerary(roads, stops, [
 			Math.min(...xs) - pad,
 			Math.max(...xs) + pad,
 			Math.min(...zs) - pad,
 			Math.max(...zs) + pad
 		])));
-		const start = RULES$3.start, finish = route.length - RULES$3.runOut, gates = [];
+		const start = RULES$4.start, finish = route.length - RULES$4.runOut, gates = [];
 		for (let s = start + COURSE_RULES.gateFirst; s < finish - 100; s += COURSE_RULES.gateEvery) gates.push(Math.round(s));
 		return {
 			route,
@@ -160342,7 +160351,7 @@ var FogCityDriveCore = (function(exports) {
 		colour: "#c3e86b",
 		glyph: "C",
 		plural: "smooth cargo runs",
-		rules: RULES$3,
+		rules: RULES$4,
 		placed: true,
 		countsUp: true,
 		icon(g) {
@@ -160408,7 +160417,7 @@ var FogCityDriveCore = (function(exports) {
 					st.told = m;
 					mark = m;
 				}
-				if (jar.lump && jar.lump.add >= RULES$3.lump) events.push({
+				if (jar.lump && jar.lump.add >= RULES$4.lump) events.push({
 					type: "lump",
 					cause: jar.lump.cause,
 					add: jar.lump.add,
@@ -160420,7 +160429,7 @@ var FogCityDriveCore = (function(exports) {
 				});
 				if (jar.add > 0 && HINT[jar.cause]) {
 					st.hint = HINT[jar.cause];
-					st.hintUntil = s.t + RULES$3.hint;
+					st.hintUntil = s.t + RULES$4.hint;
 				}
 				st.progress = advanceProgress(st.progress, c.route.nearest(car.x, car.z, st.progress.s), c.gates);
 				if (crossed$1(st.progress, c.finish, c.gates)) return {
@@ -160433,7 +160442,7 @@ var FogCityDriveCore = (function(exports) {
 					hud: st.hud,
 					events
 				};
-				if (s.t > par * RULES$3.limit) return {
+				if (s.t > par * RULES$4.limit) return {
 					status: "failed",
 					reason: "Out of time. The starter went flat.",
 					hud: st.hud,
@@ -160476,7 +160485,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/playground/kinds/oranges.mjs
 	var G = 9.81;
-	var RULES$2 = Object.freeze({
+	var RULES$3 = Object.freeze({
 		seconds: 40,
 		falseStart: 8,
 		substep: 1 / 120,
@@ -160815,14 +160824,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The car's catch box at a pose, for the test (the box is the sim's: src/sim/car.ts CAR.halfLength, halfWidth). */
 	var BOX$1 = {
-		hl: 2.2 + RULES$2.reachLong,
-		hw: .95 + RULES$2.reachSide
+		hl: 2.2 + RULES$3.reachLong,
+		hw: .95 + RULES$3.reachSide
 	};
 	/**
 	* Step the cargo by `dt` seconds (from `t0` after GO) with the car moving from pose `from` to `to` ({ x, z, heading,
 	* lift } , lift = the car's floor over the road). Fills `out` with what happened ({ caught: [i], lost: [i] }).
 	*/
-	function stepCargo(c, ch, t0, dt, from, to, out, R = RULES$2) {
+	function stepCargo(c, ch, t0, dt, from, to, out, R = RULES$3) {
 		const k = c.kind, r = k.radius, half = ch.halfWidth - r, lip = ch.lipAt, lost = ch.lostAt, path = ch.path, prof = ch.profile;
 		const steps = Math.max(1, Math.ceil(dt / R.substep - 1e-9)), h = dt / steps;
 		const p = {
@@ -160963,7 +160972,7 @@ var FogCityDriveCore = (function(exports) {
 		plural: "hill spills",
 		colour: "#e070ff",
 		glyph: "O",
-		rules: RULES$2,
+		rules: RULES$3,
 		placed: true,
 		countsUp: true,
 		challenges: SPILL_CHALLENGES,
@@ -161096,7 +161105,7 @@ var FogCityDriveCore = (function(exports) {
 			function step(s) {
 				const events = [], car = s.car;
 				const say = (text, seconds = 1.6, force = false) => {
-					if (!force && st.time - st.sayAt < RULES$2.saySpacing) return;
+					if (!force && st.time - st.sayAt < RULES$3.saySpacing) return;
 					st.sayAt = st.time;
 					events.push({
 						type: "say",
@@ -161105,7 +161114,7 @@ var FogCityDriveCore = (function(exports) {
 					});
 				};
 				if (!st.prev) {
-					if (Math.hypot(car.x - ch.start.x, car.z - ch.start.z) > RULES$2.falseStart) return {
+					if (Math.hypot(car.x - ch.start.x, car.z - ch.start.z) > RULES$3.falseStart) return {
 						status: "failed",
 						reason: "False start: wait for GO.",
 						hud: st.hud,
@@ -161118,7 +161127,7 @@ var FogCityDriveCore = (function(exports) {
 						lift: 0
 					});
 				}
-				const dt = Math.min(RULES$2.frameCap, Math.max(0, s.dt ?? 0));
+				const dt = Math.min(RULES$3.frameCap, Math.max(0, s.dt ?? 0));
 				const now = pose(car, spare);
 				out.caught.length = 0;
 				out.lost.length = 0;
@@ -161146,7 +161155,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				for (const i of out.lost) {
 					st.lost++;
-					const near = cargo.near[i] > 0 && cargo.near[i] <= RULES$2.nearMiss;
+					const near = cargo.near[i] > 0 && cargo.near[i] <= RULES$3.nearMiss;
 					if (near) cargo.how[i] = 2;
 					events.push({
 						type: "lost",
@@ -161168,7 +161177,7 @@ var FogCityDriveCore = (function(exports) {
 					say(LAST, 1.4, true);
 				}
 				if (st.hits === null || (car.hits ?? 0) < st.hits) st.hits = car.hits ?? 0;
-				if (live === 0 || st.time >= RULES$2.seconds) {
+				if (live === 0 || st.time >= RULES$3.seconds) {
 					if (live) {
 						for (let i = 0; i < total; i++) if (cargo.state[i] !== CAUGHT && cargo.state[i] !== LOST) {
 							cargo.state[i] = LOST;
@@ -161205,8 +161214,8 @@ var FogCityDriveCore = (function(exports) {
 					}
 				}
 				const rolling = live - inCrate;
-				if (best < 0 || bd < RULES$2.targetNear) st.aim = -1;
-				else if (bd > RULES$2.targetFar || st.aim >= 0) st.aim = best;
+				if (best < 0 || bd < RULES$3.targetNear) st.aim = -1;
+				else if (bd > RULES$3.targetFar || st.aim >= 0) st.aim = best;
 				let target = null;
 				if (st.aim >= 0) {
 					ch.path.at(cargo.s[st.aim], ahead);
@@ -161250,7 +161259,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/playground/kinds/curb.mjs
-	var RULES$1 = Object.freeze({
+	var RULES$2 = Object.freeze({
 		seconds: 60,
 		boxLength: 6.4,
 		boxDepth: 2.4,
@@ -161301,7 +161310,7 @@ var FogCityDriveCore = (function(exports) {
 	var wheelsWanted = (downhill, side) => (downhill ? 1 : -1) * (side === "left" ? -1 : 1);
 	/** Which way the wheels are, judged for this hill: 'curbed' (the rule), 'wrong' or 'straight'. */
 	function wheelsFor(ch, steer) {
-		if (!(Math.abs(steer) >= RULES$1.wheelsMin)) return "straight";
+		if (!(Math.abs(steer) >= RULES$2.wheelsMin)) return "straight";
 		return Math.sign(steer) === ch.want ? "curbed" : "wrong";
 	}
 	/**
@@ -161310,7 +161319,7 @@ var FogCityDriveCore = (function(exports) {
 	* the curb, the angle off the curb's line, and how far the car's centre is from the box's centre.
 	*/
 	function measure(ch, car) {
-		const R = RULES$1, { fx, fz } = forward(car.heading), rx = -fz, rz = fx;
+		const R = RULES$2, { fx, fz } = forward(car.heading), rx = -fz, rz = fx;
 		const K = ch.kerb, n = ch.toCurb, u = ch.along;
 		const at = (a, b) => ({
 			x: car.x + fx * a + rx * b,
@@ -161362,7 +161371,7 @@ var FogCityDriveCore = (function(exports) {
 	* higher is better, and the medal follows it.
 	*/
 	function curbScore(ch, m, { wheels, touched = false, time }) {
-		const R = RULES$1, P = R.points;
+		const R = RULES$2, P = R.points;
 		const ticket = wheels === "wrong" ? "wrong" : wheels === "straight" ? "straight" : m.gap > R.legal ? "far" : null;
 		const parts = {
 			gap: m.mounted ? 0 : P.gap * clamp01$2((R.legal - m.gap) / (R.legal - R.snug)),
@@ -161404,7 +161413,7 @@ var FogCityDriveCore = (function(exports) {
 		label: "Curb your wheels",
 		colour: "#4fd36b",
 		glyph: "W",
-		rules: RULES$1,
+		rules: RULES$2,
 		placed: true,
 		plural: "curb challenges",
 		icon(g) {
@@ -161431,7 +161440,7 @@ var FogCityDriveCore = (function(exports) {
 			const toCurb = {
 				x: sign * Math.cos(c.heading),
 				z: sign * Math.sin(c.heading)
-			}, R = RULES$1;
+			}, R = RULES$2;
 			const box = {
 				x: kerb.x - toCurb.x * R.boxDepth / 2,
 				z: kerb.z - toCurb.z * R.boxDepth / 2
@@ -161457,10 +161466,10 @@ var FogCityDriveCore = (function(exports) {
 				want: wheelsWanted(downhill, c.side)
 			};
 		},
-		goal: (c, where) => `${where === "card" ? slope(c) : hillLine(c)} · gold ${RULES$1.medals[2]}`,
+		goal: (c, where) => `${where === "card" ? slope(c) : hillLine(c)} · gold ${RULES$2.medals[2]}`,
 		task: () => "Park inside the box!",
 		createRun(ch) {
-			const R = RULES$1;
+			const R = RULES$2;
 			return makeRun({
 				phase: "approach",
 				still: 0,
@@ -161699,7 +161708,7 @@ var FogCityDriveCore = (function(exports) {
 	/** By id: { label, colour, glyph, icon, rules, resolve, goal, createRun, ... } (the interface: README.md). */
 	var KINDS$1 = Object.freeze(Object.fromEntries(KIND_LIST.map((k) => [k.id, k])));
 	/** Run rules (seconds, radii in m, speeds in m/s): the Playground's own, and each kind's under its id. */
-	var RULES = Object.freeze({
+	var RULES$1 = Object.freeze({
 		markerReach: 10,
 		markerSpeed: 9,
 		rearm: 25,
@@ -164009,7 +164018,7 @@ var FogCityDriveCore = (function(exports) {
 	* kinds that draw their own run. `route` the drive's route, `def` the slice's drive.
 	*/
 	function heldChallenges(roads, route, def, limit, env = {}) {
-		const reach = COURSE.onRoute + RULES.markerReach;
+		const reach = COURSE.onRoute + RULES$1.markerReach;
 		const spine = [];
 		for (let s = def.from; s <= def.to; s += 10) spine.push(route.at(s));
 		const inside = (p, within) => {
@@ -164031,7 +164040,7 @@ var FogCityDriveCore = (function(exports) {
 				continue;
 			}
 			if (!inside(r.start, reach)) continue;
-			if (r.kind === "trap" && !inside(r.gate, COURSE.onRoute + RULES.trap.gate)) continue;
+			if (r.kind === "trap" && !inside(r.gate, COURSE.onRoute + RULES$1.trap.gate)) continue;
 			if (r.kind === "photo" && !r.targets.every((t) => spine.some((p) => Math.hypot(t.x - p.x, t.z - p.z) <= t.range + COURSE.onRoute))) continue;
 			if (r.kind === "trial") {
 				let held = true;
@@ -164056,7 +164065,7 @@ var FogCityDriveCore = (function(exports) {
 		const byId = new Map(list.map((c) => [c.id, c]));
 		let phase = "free", current = null, run = null, runT = 0, countLeft = 0, lastResult = null, snapAsked = null;
 		let gone = null;
-		let aside = createPutAway(list, RULES.rearm);
+		let aside = createPutAway(list, RULES$1.rearm);
 		const read = {
 			s: 0,
 			x: 0,
@@ -164203,7 +164212,7 @@ var FogCityDriveCore = (function(exports) {
 				colour: KINDS$1.drift.colour
 			} : null;
 			phase = "count";
-			countLeft = RULES.countdown;
+			countLeft = RULES$1.countdown;
 			runT = 0;
 			lastResult = null;
 			gone = createGone();
@@ -164451,13 +164460,13 @@ var FogCityDriveCore = (function(exports) {
 					speed: speedOf(g),
 					mine: false,
 					rest: false
-				}, RULES)) showOffer(best, g);
+				}, RULES$1)) showOffer(best, g);
 			} else if (phase === "intro") {
 				if (me && eligible(g) && offersAt({
 					d: away(current, me),
 					speed: speedOf(g),
 					up: true
-				}, RULES)) keepOffer(g);
+				}, RULES$1)) keepOffer(g);
 				else {
 					aside.put(null);
 					phase = "free";
@@ -164603,7 +164612,7 @@ var FogCityDriveCore = (function(exports) {
 				lastResult = null;
 				snapAsked = null;
 				gone = null;
-				aside = createPutAway(list, RULES.rearm);
+				aside = createPutAway(list, RULES$1.rearm);
 				read.s = 0;
 				read.x = 0;
 				read.z = 0;
@@ -167871,7 +167880,8 @@ off: 1200 });
 	}
 	/**
 	* The flow. `host`: { roads (the slice's street graph), storage (the drive's one store: getItem, setItem),
-	* meter (the taxi's wallet: adjust(id, cents), taximeter.mjs; with none a line is dropped as the page drops it), now() (the app's clock, ms since 1970) }.
+	* meter (the taxi's wallet: adjust(id, cents), taximeter.mjs; with none a line is dropped as the page drops it), now() (the app's clock, ms since 1970),
+	* emit(type, detail) (the game's events: index.js `ctx.emit('flow', r)` when a chain is banked) }.
 	*/
 	function createFlowSession(host) {
 		const record = createRecord(host.storage ?? null, () => host.now ? host.now() : 0);
@@ -167914,6 +167924,7 @@ off: 1200 });
 					chain: r.chain,
 					best: was.best
 				};
+				host.emit?.("flow", r);
 				const best = was.best && r.cents >= FLOW_SESSION.note.best;
 				view.message("bank", (best ? "Best chain: " : "Banked ") + money(r.cents), movesText(r.moves) + " · ×" + r.chain);
 				pay();
@@ -167973,7 +167984,9 @@ off: 1200 });
 			* run, shift, daily, card, mission, quiet, calm }).
 			*/
 			step(g, game) {
-				run(g, loopState(g, game));
+				const state = loopState(g, game);
+				run(g, state);
+				return state;
 			},
 			/** The card as the page would show it now (createFlowCard info) and its version, which moves when it changes. */
 			card: () => ({
@@ -168018,6 +168031,619 @@ off: 1200 });
 			chain: () => flow.chain,
 			/** Write what the record has not written (index.js: on pagehide). */
 			flush: () => record.flush()
+		};
+	}
+	//#endregion
+	//#region waterfront/loop-sounds/schedule.mjs
+	var RULES = Object.freeze({
+		/** The least time between two cue starts (s). */
+		spacing: .12,
+		/** The most cues sounding at once. */
+		cap: 3,
+		/** A cue may be set to start this far ahead (s) on the audio clock, so the spacing holds at any frame rate. */
+		lookahead: .3,
+		/** The next big cue may start once this share of the last one has sounded. */
+		overlap: .85,
+		/** The most cues waiting at once (one more pushes out the least important). */
+		slots: 8,
+		/** The radar's ping, in ticks between two pings: at the radar's edge and right on top of a relic. */
+		pingFar: 200,
+		pingNear: 30,
+		pingFarM: 170,
+		pingNearM: 14
+	});
+	var cue = (big, order, wait, hold, rumble = null) => Object.freeze({
+		big,
+		order,
+		wait,
+		hold,
+		rumble
+	});
+	/**
+	* The cues: `big` a moment that has the stage alone; `order` who goes first when several wait (lower first);
+	* `wait` the ticks it may wait for a line to end (or for the stage); `hold` the ticks it may wait through a hold
+	* (Infinity: as long as the hold lasts, like its HUD note); `rumble` the gamepad pulse that goes with it (pad.mjs).
+	*/
+	var CUES = Object.freeze({
+		bank: cue(true, 1, 120, 30, "bank"),
+		find: cue(true, 2, 120, 30, "find"),
+		set: cue(true, 2, 300, 30, "find"),
+		gig: cue(true, 3, 300, Infinity),
+		district: cue(true, 4, 600, Infinity),
+		rank: cue(true, 5, 900, Infinity, "rank"),
+		lift: cue(false, 6, 10, 0),
+		tick: cue(false, 7, 10, 0),
+		loss: cue(false, 8, 20, 0)
+	});
+	/** Ticks between two radar pings at `m` metres from the nearest relic. */
+	function pingTicks(m, rules = RULES) {
+		const d = Number.isFinite(m) ? m : rules.pingFarM;
+		const k = Math.max(0, Math.min(1, (d - rules.pingNearM) / (rules.pingFarM - rules.pingNearM)));
+		return Math.round(rules.pingNear + (rules.pingFar - rules.pingNear) * k ** .8);
+	}
+	function createSchedule(rules = RULES) {
+		const slots = Array.from({ length: rules.slots }, () => ({
+			id: "",
+			p: 0,
+			seq: 0,
+			waited: 0,
+			held: 0,
+			felt: false,
+			fresh: false,
+			used: false
+		}));
+		const ends = new Float64Array(rules.cap);
+		let seq = 0, used = 0, lastAt = -Infinity, bigFree = -Infinity, pingUntil = -Infinity, sincePing = Infinity, lastBand = 0, nextAt = 0;
+		const tally = () => {
+			const o = { ping: 0 };
+			for (const id of Object.keys(CUES)) o[id] = 0;
+			return o;
+		};
+		const played = tally(), spent = tally(), dropped = tally();
+		let pingCuts = 0;
+		/** What one frame says (the same object every frame): play[0 .. n) to start, feel[0 .. felt) to pulse, ping (a band) to sound. */
+		const out = {
+			n: 0,
+			play: Array.from({ length: rules.slots }, () => ({
+				id: "",
+				p: 0,
+				at: 0
+			})),
+			felt: 0,
+			feel: Array.from({ length: rules.slots }, () => ""),
+			ping: 0,
+			pingAt: 0,
+			cut: false
+		};
+		function free(s) {
+			s.used = false;
+			s.id = "";
+			used--;
+		}
+		const before = (a, b) => CUES[a.id].order < CUES[b.id].order || CUES[a.id].order === CUES[b.id].order && a.seq < b.seq;
+		/** A moment happened: queue its cue. The same cue waiting already takes the larger number (one fanfare for two ranks). */
+		function push(id, p = 0) {
+			const c = CUES[id];
+			if (!c) return false;
+			let room = null, weakest = null;
+			for (const s of slots) {
+				if (!s.used) {
+					room ??= s;
+					continue;
+				}
+				if (s.id === id) {
+					s.p = Math.max(s.p, p);
+					return true;
+				}
+				if (!weakest || before(weakest, s)) weakest = s;
+			}
+			if (!room) {
+				if (CUES[weakest.id].order <= c.order) {
+					dropped[id]++;
+					return false;
+				}
+				dropped[weakest.id]++;
+				free(weakest);
+				room = weakest;
+			}
+			room.id = id;
+			room.p = p;
+			room.seq = seq++;
+			room.waited = 0;
+			room.held = 0;
+			room.felt = false;
+			room.fresh = true;
+			room.used = true;
+			used++;
+			return true;
+		}
+		function sounding(at) {
+			let n = 0;
+			for (let i = 0; i < ends.length; i++) if (ends[i] > at) n++;
+			return n;
+		}
+		function sound(at, len) {
+			let k = 0;
+			for (let i = 1; i < ends.length; i++) if (ends[i] < ends[k]) k = i;
+			ends[k] = at + len;
+		}
+		/** The waiting cue to start next (its time in nextAt): the first in order that may start within the lookahead. */
+		function next(now) {
+			let best = null;
+			for (const s of slots) {
+				if (!s.used) continue;
+				let at = Math.max(now, lastAt + rules.spacing);
+				if (CUES[s.id].big) at = Math.max(at, bigFree);
+				if (at - now > rules.lookahead || sounding(at) >= rules.cap) continue;
+				if (!best || before(s, best)) {
+					best = s;
+					nextAt = at;
+				}
+			}
+			return best;
+		}
+		/**
+		* One frame. `now` the audio clock (s); `ticks` sim ticks since the last frame; `facts` = { hold, line, silent,
+		* band (the radar's, 0 when it does not show), metres (to the nearest relic) }. Returns `out`.
+		*/
+		function frame(now, ticks, facts) {
+			out.n = 0;
+			out.felt = 0;
+			out.ping = 0;
+			out.cut = false;
+			const hold = Boolean(facts.hold);
+			for (const s of slots) {
+				if (!s.used) continue;
+				if (s.fresh) {
+					s.fresh = false;
+					continue;
+				}
+				if (hold) s.held += ticks;
+				else s.waited += ticks;
+				if (s.held > CUES[s.id].hold || s.waited > CUES[s.id].wait) {
+					dropped[s.id]++;
+					free(s);
+				}
+			}
+			const band = facts.band > 0 && !hold ? facts.band : 0;
+			if (band === 0) sincePing = Infinity;
+			else if (lastBand > 0) sincePing += ticks;
+			lastBand = band;
+			if (hold) return out;
+			for (const s of slots) {
+				if (!s.used || s.felt) continue;
+				s.felt = true;
+				if (CUES[s.id].rumble) out.feel[out.felt++] = CUES[s.id].rumble;
+			}
+			const due = band > 0 && sincePing >= pingTicks(facts.metres, rules);
+			if (facts.silent) {
+				for (const s of slots) if (s.used) {
+					spent[s.id]++;
+					free(s);
+				}
+				if (due) {
+					sincePing = 0;
+					spent.ping++;
+				}
+				return out;
+			}
+			if (facts.line) return out;
+			for (let guard = 0; guard < slots.length; guard++) {
+				const s = next(now);
+				if (!s) break;
+				const at = nextAt, len = scoreOf(s.id, s.p).seconds;
+				const e = out.play[out.n++];
+				e.id = s.id;
+				e.p = s.p;
+				e.at = at;
+				played[s.id]++;
+				lastAt = at;
+				sound(at, len);
+				if (CUES[s.id].big) bigFree = at + len * rules.overlap;
+				if (pingUntil > at) {
+					out.cut = true;
+					pingUntil = -Infinity;
+					pingCuts++;
+				}
+				free(s);
+			}
+			if (due && used === 0 && sounding(now) === 0) {
+				out.ping = band;
+				out.pingAt = now;
+				sincePing = 0;
+				pingUntil = now + scoreOf("ping", band).seconds;
+				played.ping++;
+			}
+			return out;
+		}
+		return {
+			push,
+			frame,
+			/** How many cues wait. */
+			waiting: () => used,
+			/**
+			* Would the radar's ping be due within `ahead` ticks, at `band` and `metres`? (index.js looks for a voice
+			* line only when a cue waits or a ping is near: the look costs an allocation.)
+			*/
+			pingSoon: (ahead, band, metres) => band > 0 && sincePing + ahead >= pingTicks(metres, rules),
+			info: () => ({
+				waiting: slots.filter((s) => s.used).map((s) => s.id),
+				played: { ...played },
+				spent: { ...spent },
+				dropped: { ...dropped },
+				pingCuts,
+				sincePing: Number.isFinite(sincePing) ? sincePing : null
+			})
+		};
+	}
+	//#endregion
+	//#region waterfront/loop-sounds/moments.mjs
+	/** The cue of a game event as [id, p], written into `into` (no allocation), or null for an event with no sound. */
+	function cueOfEvent(e, into = ["", 0]) {
+		switch (e?.type) {
+			case "rank":
+				into[0] = "rank";
+				into[1] = 0;
+				return into;
+			case "gig":
+				into[0] = "gig";
+				into[1] = e.size === "L" ? 1 : 0;
+				return into;
+			case "district":
+				into[0] = "district";
+				into[1] = Number(e.percent) >= 100 ? 1 : 0;
+				return into;
+			case "flow":
+				into[0] = "bank";
+				into[1] = Math.max(1, Math.min(5, Math.round(Number(e.chain) || 1)));
+				return into;
+			case "request":
+				if (!e.met) return null;
+				into[0] = "gig";
+				into[1] = 0;
+				return into;
+			case "happening":
+				into[0] = "gig";
+				into[1] = 1;
+				return into;
+			case "feat":
+				into[0] = "district";
+				into[1] = 0;
+				return into;
+			case "regular":
+				if (!(Number(e.cents) > 0)) return null;
+				into[0] = "gig";
+				into[1] = e.ending ? 1 : 0;
+				return into;
+			case "lost":
+				if (!e.returned) return null;
+				into[0] = "gig";
+				into[1] = 1;
+				return into;
+			case "grip":
+				if (!(Number(e.cents) > 0)) return null;
+				into[0] = "gig";
+				into[1] = e.medal === "gold" ? 1 : 0;
+				return into;
+			case "viewer":
+				if (!(Number(e.cents) > 0)) return null;
+				into[0] = "gig";
+				into[1] = 0;
+				return into;
+			case "angel": {
+				if (e.kind !== "exit" || !(Number(e.cents) > 0)) return null;
+				const mult = Number(e.mult) || 0;
+				if (mult >= 10) {
+					into[0] = "district";
+					into[1] = 1;
+					return into;
+				}
+				into[0] = "gig";
+				into[1] = mult >= 2 ? 1 : 0;
+				return into;
+			}
+			case "coldchain":
+				if (!e.delivered || !(Number(e.cents) > 0)) return null;
+				into[0] = "gig";
+				into[1] = e.grade === "A" ? 1 : 0;
+				return into;
+			case "mixer":
+				if (!e.escaped || !(Number(e.cents) > 0)) return null;
+				into[0] = "gig";
+				into[1] = e.unseen ? 1 : 0;
+				return into;
+			case "mission":
+				if (!e.won) return null;
+				into[0] = "district";
+				into[1] = e.stars >= 3 ? 1 : 0;
+				return into;
+			default: return null;
+		}
+	}
+	/** What the follower remembers of the chain between two frames. */
+	function createChainMemo() {
+		return {
+			primed: false,
+			live: false,
+			points: 0,
+			moves: 0,
+			multiplier: 1,
+			banks: 0,
+			p: 0
+		};
+	}
+	/**
+	* The chain's sound this frame: '' (nothing), 'tick', 'lift' or 'loss', with its multiplier in memo.p.
+	* `chain` is flow's live chain ({ live, points, moves, multiplier }); `banks` counts the banked chains (the
+	* `flow` events heard so far): a chain that ended while `banks` stayed the same was lost.
+	*/
+	function followChain(memo, chain, banks) {
+		let cue = "";
+		if (!chain) return cue;
+		if (memo.primed) {
+			const ended = memo.live && (!chain.live || chain.moves < memo.moves || chain.points < memo.points);
+			if (ended && banks === memo.banks) {
+				cue = "loss";
+				memo.p = memo.multiplier;
+			}
+			const fresh = ended || !memo.live;
+			const points = fresh ? 0 : memo.points, mult = fresh ? 1 : memo.multiplier;
+			if (!cue && chain.live && chain.points > points) {
+				cue = chain.multiplier > mult ? "lift" : "tick";
+				memo.p = chain.multiplier;
+			}
+		}
+		memo.primed = true;
+		memo.live = Boolean(chain.live);
+		memo.points = chain.points;
+		memo.moves = chain.moves;
+		memo.multiplier = chain.multiplier;
+		memo.banks = banks;
+		return cue;
+	}
+	//#endregion
+	//#region waterfront/loop-sounds/pad.mjs
+	/** How long a pad stays "in use" after its last input (ms). */
+	var RECENT_MS = 1e4;
+	var pulse = (at, ms, strong, weak) => Object.freeze({
+		at,
+		ms,
+		strong,
+		weak
+	});
+	/** The pulses: at (s after the moment), ms (how long), strong and weak (the two motors, 0 to 1). */
+	var PULSES = Object.freeze({
+		bank: Object.freeze([pulse(0, 40, .04, .18)]),
+		find: Object.freeze([pulse(0, 50, .09, .14)]),
+		rank: Object.freeze([pulse(0, 40, .05, .2), pulse(.15, 50, .09, .24)])
+	});
+	/** Did the pad move this sample: the stick past its dead zone, or a trigger or button down? (main.js reads the same.) */
+	function padActive(pad) {
+		if (!pad || pad.connected === false) return false;
+		const axes = pad.axes ?? [];
+		if (Math.abs(axes[0] ?? 0) > .1 || Math.abs(axes[1] ?? 0) > .14) return true;
+		const buttons = pad.buttons ?? [];
+		for (let i = 0; i < buttons.length; i++) {
+			const b = buttons[i];
+			if (b && (b.pressed || (b.value ?? 0) > .05)) return true;
+		}
+		return false;
+	}
+	/** Who drives: the pad, if it moved last and lately. `now` in ms. */
+	function createPadWatch({ recent = RECENT_MS } = {}) {
+		let padAt = -Infinity, otherAt = -Infinity;
+		return {
+			/** The pad moved (padActive). */
+			pad(now) {
+				padAt = now;
+			},
+			/** A key or a touch: the player put the pad down. */
+			other(now) {
+				otherAt = now;
+			},
+			driving: (now) => padAt > otherAt && now - padAt <= recent,
+			info: (now) => ({
+				sincePad: Number.isFinite(padAt) ? Math.round(now - padAt) : null,
+				sinceOther: Number.isFinite(otherAt) ? Math.round(now - otherAt) : null
+			})
+		};
+	}
+	//#endregion
+	//#region visionos/core/loop-sounds.mjs
+	/** index.js's and pad.js's own numbers: ticks between two looks for a voice line (LINE_EVERY) and at the pad (EVERY). */
+	var LOOP_SOUNDS = Object.freeze({
+		lineEvery: 6,
+		padEvery: 20
+	});
+	/** The game's events index.js listens for (those the headset has: flow's bank). */
+	var LOOP_EVENTS = Object.freeze([
+		"flow",
+		"rank",
+		"gig",
+		"district",
+		"relic",
+		"request",
+		"happening",
+		"feat",
+		"regular",
+		"lost",
+		"grip",
+		"viewer",
+		"angel",
+		"coldchain",
+		"mixer",
+		"mission"
+	]);
+	/** The cues by number, as the bridge packs them (score.mjs CUE_IDS). */
+	var LOOP_CUES = CUE_IDS;
+	/**
+	* `host`: chain() flow's live chain (or null), line() a voice line is on air, pad() the controller's last sample
+	* (a Gamepad's shape: { connected, axes, buttons }) or null while none drives.
+	*/
+	function createLoopSounds(host = {}) {
+		const schedule = createSchedule();
+		const memo = createChainMemo();
+		const facts = {
+			hold: true,
+			line: false,
+			silent: true,
+			band: 0,
+			metres: Infinity
+		};
+		const pair = ["", 0];
+		const watch = createPadWatch();
+		let banks = 0, frames = 0, errors = 0, lastError = null, t = 0;
+		let lineWait = 0, lineNow = false, lineFrames = 0, heldFrames = 0;
+		let connected = false, padWait = 0, pulses = 0, lastPulse = null;
+		const log = [];
+		const chain = () => {
+			try {
+				return host.chain?.() ?? null;
+			} catch {
+				return null;
+			}
+		};
+		const first = () => {
+			try {
+				const p = host.pad?.() ?? null;
+				return p && p.connected !== false ? p : null;
+			} catch {
+				return null;
+			}
+		};
+		function on(e) {
+			try {
+				if (!LOOP_EVENTS.includes(e?.type) || e.type === "relic") return;
+				if (!cueOfEvent(e, pair)) return;
+				if (e.type === "flow") banks++;
+				schedule.push(pair[0], pair[1]);
+			} catch (error) {
+				errors++;
+				lastError = String(error);
+			}
+		}
+		/** Once a frame: `playing` the player is at the wheel or on foot. */
+		function padFrame(ticks, playing) {
+			if (!connected && first()) {
+				connected = true;
+				padWait = 0;
+			}
+			if (!connected || !playing || (padWait -= ticks) > 0) return;
+			padWait = LOOP_SOUNDS.padEvery;
+			const pad = first();
+			if (!pad) {
+				connected = false;
+				return;
+			}
+			if (padActive(pad)) watch.pad(t * 1e3);
+		}
+		/** The pulses for `id` (PULSES) when the player plays with the pad, into `out`. */
+		function pulse(id, out) {
+			const list = PULSES[id];
+			if (!list || !connected || !watch.driving(t * 1e3)) return false;
+			for (const p of list) out.push({
+				at: p.at,
+				ms: p.ms,
+				strong: p.strong,
+				weak: p.weak
+			});
+			pulses++;
+			lastPulse = id;
+			return true;
+		}
+		/**
+		* `dt` seconds of the display since the last frame, `ticks` the drive's ticks since then, `state` the loops' state
+		* (loops/state.mjs loopState; null before the first tick: a hold), `silent` the app's sound has not started,
+		* `paused` the drive is paused. Returns { cues: [{ id, p, at, delay }], pulses: [{ at, ms, strong, weak }] }.
+		*/
+		function frame({ dt = 0, ticks = 0, state = null, silent = false, paused = false } = {}) {
+			frames++;
+			t += Math.max(0, Number(dt) || 0);
+			const cues = [], felt = [];
+			const s = state ?? { hold: true };
+			const c = chain();
+			if (c) {
+				const cue = followChain(memo, c, banks);
+				if (cue) schedule.push(cue, memo.p);
+			}
+			facts.hold = Boolean(paused || s.hold || s.racing);
+			facts.silent = Boolean(silent);
+			facts.band = 0;
+			facts.metres = Infinity;
+			if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || schedule.pingSoon(LOOP_SOUNDS.lineEvery + ticks, facts.band, facts.metres))) {
+				if ((lineWait -= ticks) <= 0) {
+					lineWait = LOOP_SOUNDS.lineEvery;
+					try {
+						lineNow = Boolean(host.line?.());
+					} catch {
+						lineNow = false;
+					}
+				}
+			} else {
+				lineWait = 0;
+				lineNow = false;
+			}
+			facts.line = lineNow;
+			if (schedule.waiting() > 0) {
+				if (facts.hold) heldFrames++;
+				else if (facts.line && !facts.silent) lineFrames++;
+			}
+			padFrame(ticks, Boolean(s.driving || s.onFoot));
+			const out = schedule.frame(t, ticks, facts);
+			for (let i = 0; i < out.felt; i++) pulse(out.feel[i], felt);
+			if (out.n && !facts.silent) {
+				for (let i = 0; i < out.n; i++) {
+					const e = out.play[i];
+					cues.push({
+						id: e.id,
+						p: e.p,
+						at: e.at,
+						delay: Math.max(0, e.at - t)
+					});
+					log.push({
+						id: e.id,
+						p: e.p,
+						at: +e.at.toFixed(3)
+					});
+				}
+				if (log.length > 40) log.splice(0, log.length - 40);
+			}
+			return {
+				cues,
+				pulses: felt
+			};
+		}
+		return {
+			on,
+			frame,
+			/** A key pressed or the headset's look and pinch drive: the player put the pad down (pad.js keydown, touch). */
+			other: () => watch.other(t * 1e3),
+			info() {
+				return {
+					facts: { ...facts },
+					chain: Boolean(chain()),
+					frames,
+					errors,
+					lastError,
+					banks,
+					clock: t,
+					behind: {
+						line: lineFrames,
+						hold: heldFrames
+					},
+					...schedule.info(),
+					last: log.slice(-12),
+					pad: {
+						connected,
+						driving: watch.driving(t * 1e3),
+						pulses,
+						last: lastPulse,
+						...watch.info(t * 1e3)
+					}
+				};
+			},
+			/** Queue cue `id` with its number `p` by hand (tests, checks): true when it waits now. */
+			cue: (id, p = 0) => schedule.push(id, p)
 		};
 	}
 	//#endregion
@@ -174591,7 +175217,7 @@ off: 1200 });
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 94;
+	var CORE_VERSION = 95;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -177452,12 +178078,25 @@ off: 1200 });
 			storage: hintStore,
 			meter: walletMeter
 		}) : null;
+		let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;
 		const flow = harness || options.flow === false ? null : createFlowSession({
 			roads,
 			storage: hintStore,
 			meter: ownMeter ? walletMeter : null,
-			now: () => playgroundWall
+			now: () => playgroundWall,
+			emit: (type, detail) => {
+				loopSounds?.on({
+					...detail,
+					type
+				});
+				options.flowEmit?.(type, detail);
+			}
 		});
+		loopSounds = flow && options.loopSounds !== false ? createLoopSounds({
+			chain: () => flow.chain(),
+			line: () => Boolean(bayFm?.line),
+			pad: () => loopPad
+		}) : null;
 		let getawayDice = 2654435769;
 		const getawayRand = () => {
 			getawayDice = getawayDice + 2654435769 | 0;
@@ -178846,9 +179485,15 @@ off: 1200 });
 				quiet: false,
 				calm: false
 			};
-			flow.step(g, look);
+			loopsNow = flow.step(g, look);
 			if (options.flowGame) options.flowGame(g, look);
 		}
+		/** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
+		const PAD_AT_REST = Object.freeze({
+			connected: true,
+			axes: Object.freeze([0]),
+			buttons: Object.freeze([])
+		});
 		/** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
 		const padOf = (pad) => ({
 			axes: [finite(pad.stickX)],
@@ -178883,6 +179528,8 @@ off: 1200 });
 			handsOn = "gaze";
 			if (waterTick()) return frame();
 			if (Object.values(keys).some(Boolean)) padDriving = false;
+			loopPad = loopPad && PAD_AT_REST;
+			if (Object.values(keys).some(Boolean)) loopSounds?.other();
 			if (race?.keyMap()) return advance(race.keys({
 				left: keys.left,
 				right: keys.right,
@@ -178931,6 +179578,7 @@ off: 1200 });
 				pad.lt,
 				pad.rt
 			].some((value) => finite(value) > .05)) padDriving = true;
+			loopPad = padOf(pad);
 			if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
 			const P = padOf(pad);
 			return advance(handInput(false, false, Math.min(padPedals(P), -padDriftBrake(P, {
@@ -179045,9 +179693,9 @@ off: 1200 });
 				brake: Math.abs(car.speed) > .5 ? .35 : 1
 			};
 		}
-		const stepAssist = (options) => waterTick() ? frame() : (padDriving = false, advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true));
+		const stepAssist = (options) => (loopPad = loopPad && PAD_AT_REST, loopSounds?.other(), waterTick() ? frame() : (padDriving = false, advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true)));
 		/** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
-		const stepRaceDriver = (options) => waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 })));
+		const stepRaceDriver = (options) => (loopPad = loopPad && PAD_AT_REST, waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 }))));
 		const drawSurface = harness ? null : Object.freeze({
 			deckAt: wheelDeck,
 			apron: (x, z) => forecourt && forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null,
@@ -179772,7 +180420,7 @@ off: 1200 });
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 94,
+				coreVersion: 95,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -180329,6 +180977,30 @@ off: 1200 });
 			flowText: () => flow ? flow.card() : null,
 			/** What the flow knows (flow/index.js info(), less the page's view), or null. */
 			flowInfo: () => flow ? flow.info() : null,
+			/**
+			* The loops' sounds for one display frame (loop-sounds/index.js frame, core/loop-sounds.mjs): `dt` seconds since the last,
+			* the ticks since then counted here, `silent` the app's sound has not started, `paused` the drive is paused. Returns
+			* { cues: [{ id, p, at, delay }] (the clip `<id>-<p>` to play `delay` s after this frame), pulses: [{ at, ms, strong, weak }]
+			* (the controller's, `at` s after it) }, or null without the flow.
+			*/
+			loopCues(dt = 0, silent = false, paused = false) {
+				if (!loopSounds) return null;
+				const ticks = loopsTick === null ? 0 : Math.max(0, tick - loopsTick);
+				loopsTick = tick;
+				return loopSounds.frame({
+					dt: Number(dt) || 0,
+					ticks,
+					state: loopsNow,
+					silent: Boolean(silent),
+					paused: Boolean(paused)
+				});
+			},
+			/** What the loops' sounds know (index.js info(), less the page's audio), or null. */
+			loopSoundsInfo: () => loopSounds ? loopSounds.info() : null,
+			/** The loops' state of the last tick (loops/state.mjs loopState, as the flow and the loops' sounds read it), or null. */
+			loopSoundsState: () => loopsNow,
+			/** Flow's live chain (flow/index.js chain(): read only), or null. */
+			flowChain: () => flow ? flow.chain() : null,
 			/** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
 			flowFlush: () => {
 				if (flow) flow.flush();
@@ -180586,7 +181258,6 @@ off: 1200 });
 		playing: 32,
 		voicesOff: 64
 	});
-	/** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
 	var CAR_VOICE = Object.freeze({
 		loops: CAR_LOOPS,
 		stride: 5,
@@ -180740,6 +181411,39 @@ off: 1200 });
 			nosVoice(dt, silent) {
 				const v = core.nosVoice(Number(dt) || 0, Boolean(silent));
 				return Float64Array.from(NOS_VOICE, (k) => Number(v[k]));
+			},
+			/**
+			* The loops' sounds for one display frame, after nosVoice() (drive-core.mjs loopCues): `dt` seconds, `silent` the app's sound
+			* has not started, `paused` the drive is paused. Returns a Float64Array of rows of LOOP_ROW numbers: a cue [0, its number in
+			* LOOP_CUES, p, delay (s after this frame), 0], a controller's pulse [1, at (s after this frame), ms, strong, weak]; empty
+			* without the flow or when nothing sounds.
+			*/
+			loopCues(dt, silent, paused) {
+				const out = core.loopCues(Number(dt) || 0, Boolean(silent), Boolean(paused));
+				if (!out) return /* @__PURE__ */ new Float64Array(0);
+				const rows = new Float64Array((out.cues.length + out.pulses.length) * 5);
+				let k = 0;
+				for (const c of out.cues) {
+					rows.set([
+						0,
+						LOOP_CUES.indexOf(c.id),
+						c.p,
+						c.delay,
+						0
+					], k);
+					k += 5;
+				}
+				for (const p of out.pulses) {
+					rows.set([
+						1,
+						p.at,
+						p.ms,
+						p.strong,
+						p.weak
+					], k);
+					k += 5;
+				}
+				return rows;
 			},
 			/** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
 			resetHintWords: () => JSON.stringify(core.resetHintWords()),

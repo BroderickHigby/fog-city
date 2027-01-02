@@ -1,8 +1,9 @@
 // Drives for the free-roam flow's tests (tests/flow.spec-node.mjs) and the kit's reference (export-reference.mjs):
 //  - FLOW_DRIVE, a drive on the headset's core by hand: the guided cab to the Embarcadero, then flat out in the
 //    traffic with a hand-brake slide and back to the guided cab (60 mph, flat out and a drift, banked as the
-//    guided cab takes over), flat out again until the cab hits something (the chain lost), and the guided cab
-//    once more (the wallet's lines, a best and a chain that is not);
+//    guided cab takes over), flat out again until the cab hits something (the chain lost), the guided cab once
+//    more (the wallet's lines, a best and a chain that is not), and flat out on the controller and braked to a
+//    stand (a chain banked at the stop while the controller drives: the loops' sounds pulse it);
 //  - madeUpRun(), the game's states frame by frame on Marina Green Dr's straight, made so that every move and
 //    every end happens at least once: the traffic cars beside the cab (a near miss, a close shave, a threading,
 //    a Drift-by, a Fly-by), a slide, air and a soft landing, 60 and 80 mph, and the chain banked by its clock, a
@@ -24,6 +25,9 @@ export const FLOW_DRIVE = Object.freeze([
   [4, 'stepAssist', { gas: 1 }],
   [40, 'steer', { rt: 1 }],
   [6, 'stepAssist', { gas: 1 }],
+  [4, 'steer', { rt: 1 }],
+  [2.2, 'steer', { lt: 1 }],
+  [4, 'steer', {}],
 ]);
 
 /** The controller input of a 'steer' phase now: the guided cab's steering on the stick, moved by `bias`. */

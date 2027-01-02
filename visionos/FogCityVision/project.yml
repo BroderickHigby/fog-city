@@ -69,6 +69,11 @@
 # and third, and for the rest) as the game's own cue player renders finish/look.mjs's scores (`node
 # visionos/tools/capture-finish-sounds.mjs`, seconds in headless Chromium; committed; the scene export
 # copies them into the scene's audio/finish, not into the app by themselves).
+# Resources/LoopSounds holds the loops' cues (the flow chain's wooden ticks a step higher for each
+# multiplier, the lift, a lost chain's fall, the bank's keys and sparkle, and the other loops' cues)
+# as the game's own cue player renders loop-sounds/score.mjs's scores (`node
+# visionos/tools/capture-loop-sounds.mjs`, seconds in headless Chromium; committed; the scene export
+# copies them into the scene's audio/loop, not into the app by themselves).
 # Resources/embarcadero.map.json is the part of the game's geography its dashboard map can show
 # from the drive's streets (`node visionos/tools/export-map.mjs`, about 15 seconds; committed): the
 # drive core paints the game's own street-map sheets from it (DriveCore.streetMap).

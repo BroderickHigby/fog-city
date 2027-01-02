@@ -352,6 +352,7 @@ public final class DriveRunner: @unchecked Sendable {
         // What the new ticks say once: their events and lines, a restart, a change of phase.
         var events: [DriveEvent] = [], spoken: [String] = [], marks: [[Double]] = [], raceFx: [RaceFx] = []
         var soil: [Double]?
+        var loopCues = LoopCues()
         var ticks = 0, restarted = false, phaseChanged = false, askedRecover = false
         var radio: BayFm.Frame?, hud: DriveHUD?
         var mapSheet: StreetMapSheet?
@@ -362,6 +363,7 @@ public final class DriveRunner: @unchecked Sendable {
             marks += tick.step.marks
             if let read = tick.step.soil { soil = read }
             raceFx += tick.step.raceFx
+            loopCues.append(tick.step.loopCues)
             ticks += tick.step.ticks
             restarted = restarted || tick.step.restarted
             phaseChanged = phaseChanged || tick.step.phaseChanged
@@ -424,7 +426,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, fanBodies: shown.fanBodies, near: shown.near, boarding: shown.boarding, marks: marks, soil: soil, raceFx: raceFx,
                                   parkLife: shown.parkLife, parkPoses: shown.parkPoses, crowdBodies: shown.crowdBodies, crowdHidden: shown.crowdHidden, parkRead: shown.parkRead, parkProps: shown.parkProps, parkBodyProps: shown.parkBodyProps, parkBodyFigures: shown.parkBodyFigures, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
-                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice, nosVoice: newest.step.nosVoice, wharfCars: shown.wharfCars, getaway: shown.getaway)
+                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice, nosVoice: newest.step.nosVoice, wharfCars: shown.wharfCars, getaway: shown.getaway, loopCues: loopCues)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

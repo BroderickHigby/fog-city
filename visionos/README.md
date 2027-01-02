@@ -1695,14 +1695,41 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`tools/game-flow.mjs`: a page small enough to read its card back) and holds every tick alike:
   a made-up run on Marina Green Dr where every move and every end happens (4,581 ticks: a $57
   chain of nine moves, a crash, a person, a reset, a stop, the guided cab, a race and a menu's
-  travel) and a drive by hand in the traffic on the headset's core (4,032 ticks: 60 mph, flat out
-  and a drift banked, then a crash), down to the wallet's lines and the store; the kit's
+  travel) and a drive by hand in the traffic on the headset's core (4,644 ticks: 60 mph, flat out
+  and a drift banked, then a crash, then a near miss banked at a stand), down to the wallet's
+  lines and the store; the kit's
   `FlowCardTests` replays that drive in JavaScriptCore against Node's cards
   (`reference-flow.json`). No drive on the slice's streets leaves the ground on a street (its one
   flight is over the Embarcadero Plaza), so air and the Fly-by are the made-up run's. Not
   carried: the flow's page in the Career panel, the notes (the card is always on the headset's
   dashboard, where the game notes a big chain only while its card is off the screen), a phone's
-  first-time move name, and the chain's sounds (`loop-sounds/`).
+  first-time move name. The chain's sounds are the next entry's.
+- **The loops' sounds** (Jan 2, CORE_VERSION 95). The game scores its loops with small synthesised
+  cues (`waterfront/loop-sounds`): a tick as a flow chain grows, a lift as its multiplier climbs, a
+  falling loss when it breaks, a bank chord when its pot is banked, rising a step with each
+  chain; and, with a controller driving, a short rumble at a bank. `index.js` gathers them from
+  the chain each frame (`followChain`) and from the loops' moments (`cueOfEvent`), and its
+  `schedule.mjs` spaces, caps, holds (while the game holds or races) and drops them, never over
+  Bay FM's line, then plays them a beat ahead on the audio clock. `core/loop-sounds.mjs` runs
+  the game's own `schedule.mjs`, `moments.mjs` and `pad.mjs` as they are, under `index.js`'s frame
+  word for word, on the display's frames (`loopCues(dt, silent, paused)`, after the ticks they
+  follow): the flow's bank reaches it as the game's `'flow'` event, the radio's line is Bay FM's
+  line (what `#bayfm-line` shows), a paused headset holds, and the controller rule is `pad.js`'s
+  (looked at every 20 ticks, driving while it moved last, within 10 s; when keys or looking steer,
+  the controller lies still, as a pad left on the table, but stays connected). Its cues are the
+  game's own sounds: `tools/capture-loop-sounds.mjs` plays every score in `score.mjs` through the
+  game's `voices.js` in Chromium's offline audio (32 clips, 48 kHz, each checked to make the
+  nodes its score asks for) into `Resources/LoopSounds`, and the app plays each cue at its delay
+  on the audio clock (`DriveAudio.playLoop`: four voices, scheduled at the host time), its pulse
+  on the controller when Rumble is on. `loop-sounds.spec` runs the game's own `attachLoopSounds`
+  and pad beside it (`tools/game-loop-sounds.mjs`, with the game's test audio) at 90 frames a
+  second and holds every cue and pulse alike: a made-up run through Bay FM's line, a pause, a key
+  pressed, the controller again and the sound off (14 ticks, 3 lifts, 2 losses and 3 banks
+  heard, two banks dropped, 183 frames behind the line and 48 held), and the hand drive, whose
+  last bank, at a stand with the controller driving, pulses once. The kit's `LoopCuesTests`
+  replays that drive in JavaScriptCore against Node's cues (`reference-flow.json`). Not carried:
+  the cues of the loops the drive does not run (career ranks, gigs, districts, finds, the set
+  list's cues and the pings of a street request), which wait on those loops.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5557,6 +5584,12 @@ The cloud cannot measure or judge these:
     whether the card is easy to read at a glance without looking away from the road, whether the
     pop and slide feel like the game's (and stay still with Reduce Motion), and whether the tips
     reach the wallet the garage shows.
+116. **The loops' sounds** (Jan 2) have never been heard on the headset. Drive a chain as in 115:
+    a soft tick should come with each move, a rising lift as the multiplier climbs, a chord when
+    the chain banks (a step higher with each bank) and a falling tone when it is lost, never over
+    the Bay FM host's voice and never while paused. Bank with the Xbox controller driving and
+    Rumble on: a short buzz should come with the chord. Say whether the cues sit under the engine
+    and radio at the right level, and whether they land on the moment or lag it.
 
 ## Street scenery from the running game
 

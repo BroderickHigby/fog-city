@@ -42,6 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
+      # (pnpm/action-setup once said "Installation Completed!" on a Mac with no pnpm on the path, and every
+      # step after it was skipped: put package.json's pnpm there with the image's own npm if so)
+      - run: command -v pnpm || npm install -g "$(node -p "require('./package.json').packageManager")"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -84,6 +87,7 @@ jobs:
           node visionos/tools/capture-sound-bank.mjs --check
           node visionos/tools/capture-nos-sound.mjs --check
           node visionos/tools/capture-finish-sounds.mjs --check
+          node visionos/tools/capture-loop-sounds.mjs --check
           node visionos/tools/capture-chase-sounds.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check
           node visionos/tools/capture-cable-boards.mjs --check
@@ -110,6 +114,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
+      # (pnpm/action-setup once said "Installation Completed!" on a Mac with no pnpm on the path, and every
+      # step after it was skipped: put package.json's pnpm there with the image's own npm if so)
+      - run: command -v pnpm || npm install -g "$(node -p "require('./package.json').packageManager")"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -184,6 +191,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
+      # (pnpm/action-setup once said "Installation Completed!" on a Mac with no pnpm on the path, and every
+      # step after it was skipped: put package.json's pnpm there with the image's own npm if so)
+      - run: command -v pnpm || npm install -g "$(node -p "require('./package.json').packageManager")"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -301,6 +311,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
+      # (pnpm/action-setup once said "Installation Completed!" on a Mac with no pnpm on the path, and every
+      # step after it was skipped: put package.json's pnpm there with the image's own npm if so)
+      - run: command -v pnpm || npm install -g "$(node -p "require('./package.json').packageManager")"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -540,6 +553,9 @@ jobs:
           echo "key, issuer and team set; build $BUILD"
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
+      # (pnpm/action-setup once said "Installation Completed!" on a Mac with no pnpm on the path, and every
+      # step after it was skipped: put package.json's pnpm there with the image's own npm if so)
+      - run: command -v pnpm || npm install -g "$(node -p "require('./package.json').packageManager")"
       - uses: actions/setup-node@v5
         with:
           node-version: 22

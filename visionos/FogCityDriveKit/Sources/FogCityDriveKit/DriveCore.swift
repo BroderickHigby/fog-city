@@ -346,6 +346,14 @@ public final class DriveCore {
         NosVoice(packed: numbers("nosVoice", [dt, silent ? 1 : 0]))
     }
 
+    /// The loops' sounds for one display frame of `dt` seconds, after nosVoice (core/loop-sounds.mjs: the web game's
+    /// loop-sounds/index.js, the flow chain's cues by its own schedule and a bank's pulse on the controller while it
+    /// drives): `silent` the app's sound has not started, `paused` the drive is paused (the game's menu: a hold). Empty
+    /// from a core without the flow, and in a frame where nothing sounds.
+    public func loopCues(dt: Double, silent: Bool, paused: Bool) -> LoopCues {
+        LoopCues(packed: numbers("loopCues", [dt, silent ? 1 : 0, paused ? 1 : 0]))
+    }
+
     /// The reset prompt showing now in the game's words (waterfront/reset-hint resetHintText) for a
     /// keyboard, the panel and a controller; nil while none shows.
     public func resetHintWords() -> ResetHintWords? {

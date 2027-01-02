@@ -85,6 +85,7 @@ import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
 import { readSoundBank, BANK_CLIPS } from './capture-sound-bank.mjs';
 import { readNosSound, NOS_SOUNDS } from './capture-nos-sound.mjs';
 import { readFinishSounds, FINISH_SOUNDS } from './capture-finish-sounds.mjs';
+import { readLoopSounds, LOOP_SOUNDS } from './capture-loop-sounds.mjs';
 import { readChaseSounds, CHASE_SOUNDS } from './capture-chase-sounds.mjs';
 import { missionLines } from '../../waterfront/missions/lines.mjs';
 import { lineId, voiceFor } from '../../waterfront/voices/lines.mjs';
@@ -4840,6 +4841,18 @@ export async function exportScene(id = 'embarcadero') {
     if (!bytes) throw new Error(`no finish sound ${id}: run node visionos/tools/capture-finish-sounds.mjs`);
     files.set(`audio/finish/${id}.wav`, bytes);
     audio.finish[id] = `audio/finish/${id}.wav`;
+  }
+  // The loops' cues (loop-sounds/score.mjs: the flow chain's ticks, lifts, losses and banks, and the other loops'),
+  // rendered by the game's own cue player (capture-loop-sounds.mjs, float WAV); the core's loop cues name the clip
+  // to play, `<id>-<p>`, in the car
+  const loopSounds = readLoopSounds();
+  if (!loopSounds) throw new Error('no loop sounds: run node visionos/tools/capture-loop-sounds.mjs');
+  audio.loop = { source: 'waterfront/loop-sounds/score.mjs' };
+  for (const clip of LOOP_SOUNDS) {
+    const bytes = loopSounds.files.get(clip);
+    if (!bytes) throw new Error(`no loop sound ${clip}: run node visionos/tools/capture-loop-sounds.mjs`);
+    files.set(`audio/loop/${clip}.wav`, bytes);
+    audio.loop[clip] = `audio/loop/${clip}.wav`;
   }
   // The getaway's chase (missions/chase/sounds.mjs HONK, SCREECH, BUMP), rendered by the game's own cue
   // player at each cue's own level (capture-chase-sounds.mjs); the core's 'street-sound' events name the

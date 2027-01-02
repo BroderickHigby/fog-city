@@ -5,7 +5,7 @@ import XCTest
 /// banked as tips) on the headset: the core runs the game's own flow modules under index.js's glue
 /// (core/flow-session.mjs), the frame carries the card's state and a version, and DriveCore.flowCard() reads the
 /// card as view.js shows it. Here: along the drive by hand in the traffic (tools/flow-drives.mjs FLOW_DRIVE: 60 mph,
-/// flat out and a drift banked as the guided cab takes over, then a crash), replayed through the bridge's calls,
+/// flat out and a drift banked as the guided cab takes over, a crash, then a near miss banked at a stand), replayed through the bridge's calls,
 /// JavaScriptCore moves the card when Node did and reads the same card each time (Fixtures/reference-flow.json,
 /// export-reference.mjs exportFlowReference). visionos/tests/flow.spec-node.mjs holds the core's flow to the
 /// game's own, tick by tick.

@@ -1,0 +1,666 @@
+{
+ "format": "fog-city-vision-loop-sounds",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/loop-sounds/voices.js": "223f54b23aa4b693277e1cafe9a65563060b1d8cffeac1663210ab2a0f7b5410",
+  "waterfront/loop-sounds/score.mjs": "68a979da01afab51ff6ece4f0dbb2056a63669222c6cf5acbe396921fba12a52",
+  "waterfront/loop-sounds/index.js": "7283b34c688055b9dfdf84a0e5ef5e10a27b28e47d8f3d77ce5ffea766cdf9ae",
+  "render": "504663809aa7aab60a85d6a003dcfae01eae349487c4fd2f5c597d0ff6e240a5",
+  "visionos/tools/capture-loop-sounds.mjs": "570e2bfb7c919b125e96f2548dbec980318e566b4a8a96e913a814f16eedd056",
+  "visionos/tools/loop-sounds-entry.mjs": "7d79d8aa0a31479f89e9d769d15311750344f0bbb7032e9c98157f7eabc8dc7c",
+  "visionos/tools/capture-finish-sounds.mjs": "f63cb640596f2e3773ae8b47d34a48b1e5d6d4de26019e68e76caf114b729cd7"
+ },
+ "source": "waterfront/loop-sounds/index.js sound: voices.play(scoreOf(e.id, e.p), e.at); (voices.js createVoices on the game's bus)",
+ "rendered": {
+  "channels": "mono",
+  "sample": "32-bit float",
+  "rate": 48000,
+  "bus": 1
+ },
+ "clips": {
+  "tick-1": {
+   "file": "tick-1.wav",
+   "id": "tick",
+   "p": 1,
+   "level": 0.064,
+   "seconds": 0.107,
+   "parts": 3,
+   "nodes": {
+    "sources": 3,
+    "filters": 0,
+    "gains": 4,
+    "pans": 0
+   },
+   "sha256": "3a7b36f4e61a8c1cf55efa5e31707d1c6db05ecf2fa7aee7a030b42f8447c7ec",
+   "bytes": 20588,
+   "rate": 48000,
+   "peak": 0.07419,
+   "rms": 0.01203,
+   "peakAt": 0.00292
+  },
+  "tick-2": {
+   "file": "tick-2.wav",
+   "id": "tick",
+   "p": 2,
+   "level": 0.064,
+   "seconds": 0.107,
+   "parts": 3,
+   "nodes": {
+    "sources": 3,
+    "filters": 0,
+    "gains": 4,
+    "pans": 0
+   },
+   "sha256": "ef069233b1429007a7d87f95e5a14786453fd2da375c7e2be160e02fd3f0397d",
+   "bytes": 20588,
+   "rate": 48000,
+   "peak": 0.0752,
+   "rms": 0.01204,
+   "peakAt": 0.00258
+  },
+  "tick-3": {
+   "file": "tick-3.wav",
+   "id": "tick",
+   "p": 3,
+   "level": 0.064,
+   "seconds": 0.107,
+   "parts": 3,
+   "nodes": {
+    "sources": 3,
+    "filters": 0,
+    "gains": 4,
+    "pans": 0
+   },
+   "sha256": "813709ae321c6da75aafbce9a12b3b8b2fe5f0b552e195efe5bf6fecd96217d3",
+   "bytes": 20588,
+   "rate": 48000,
+   "peak": 0.0763,
+   "rms": 0.01203,
+   "peakAt": 0.00231
+  },
+  "tick-4": {
+   "file": "tick-4.wav",
+   "id": "tick",
+   "p": 4,
+   "level": 0.064,
+   "seconds": 0.107,
+   "parts": 3,
+   "nodes": {
+    "sources": 3,
+    "filters": 0,
+    "gains": 4,
+    "pans": 0
+   },
+   "sha256": "4c0c273099208a138b4eea9794e6e6831e0a36a871af56375c533e33173367dd",
+   "bytes": 20588,
+   "rate": 48000,
+   "peak": 0.07548,
+   "rms": 0.01203,
+   "peakAt": 0.00194
+  },
+  "tick-5": {
+   "file": "tick-5.wav",
+   "id": "tick",
+   "p": 5,
+   "level": 0.064,
+   "seconds": 0.107,
+   "parts": 3,
+   "nodes": {
+    "sources": 3,
+    "filters": 0,
+    "gains": 4,
+    "pans": 0
+   },
+   "sha256": "f47daafce20c397c0e2f285fef9940aa4a8cc2e09665c30fb79521706f9c9e58",
+   "bytes": 20588,
+   "rate": 48000,
+   "peak": 0.07441,
+   "rms": 0.01201,
+   "peakAt": 0.00233
+  },
+  "lift-2": {
+   "file": "lift-2.wav",
+   "id": "lift",
+   "p": 2,
+   "level": 0.076,
+   "seconds": 0.407,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 2,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "238004f816c0872796be2f5ffabe5a4b4bcf6f3269cb408c529178f8d71463bd",
+   "bytes": 78188,
+   "rate": 48000,
+   "peak": 0.08663,
+   "rms": 0.01604,
+   "peakAt": 0.10221
+  },
+  "lift-3": {
+   "file": "lift-3.wav",
+   "id": "lift",
+   "p": 3,
+   "level": 0.076,
+   "seconds": 0.407,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 2,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "c80ecd45a3a64e51a4b4f4d910319da742e064e38f47cfa7768ae6c201cfafab",
+   "bytes": 78188,
+   "rate": 48000,
+   "peak": 0.08581,
+   "rms": 0.01652,
+   "peakAt": 0.1021
+  },
+  "lift-4": {
+   "file": "lift-4.wav",
+   "id": "lift",
+   "p": 4,
+   "level": 0.076,
+   "seconds": 0.407,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 2,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "36e22ad930d09b573109327353038b09ae0c90f43550c5781f56a3ce4290583f",
+   "bytes": 78188,
+   "rate": 48000,
+   "peak": 0.09638,
+   "rms": 0.01631,
+   "peakAt": 0.102
+  },
+  "lift-5": {
+   "file": "lift-5.wav",
+   "id": "lift",
+   "p": 5,
+   "level": 0.076,
+   "seconds": 0.407,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 2,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "afcc3b380d5255e0cf16d91cfee444fa6edaa4e6f22bde9e795b64f8fadc6a3d",
+   "bytes": 78188,
+   "rate": 48000,
+   "peak": 0.0862,
+   "rms": 0.01678,
+   "peakAt": 0.10219
+  },
+  "loss-1": {
+   "file": "loss-1.wav",
+   "id": "loss",
+   "p": 1,
+   "level": 0.058,
+   "seconds": 0.437,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 2,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "19fadd246924eb9bdb693806501f1d898410f280b2502bb6988ff7ce184cbbf9",
+   "bytes": 83948,
+   "rate": 48000,
+   "peak": 0.05657,
+   "rms": 0.01765,
+   "peakAt": 0.12667
+  },
+  "loss-2": {
+   "file": "loss-2.wav",
+   "id": "loss",
+   "p": 2,
+   "level": 0.058,
+   "seconds": 0.437,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 2,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "cef7d39b80ec2c0016148b0e2e343baacf65e075becff85bdda685f6259e28cd",
+   "bytes": 83948,
+   "rate": 48000,
+   "peak": 0.05653,
+   "rms": 0.01792,
+   "peakAt": 0.12494
+  },
+  "loss-3": {
+   "file": "loss-3.wav",
+   "id": "loss",
+   "p": 3,
+   "level": 0.058,
+   "seconds": 0.437,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 2,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "1a1cec5f1088b33b46f08447746d7eefc08ac07e13b6d54009c348d659c31072",
+   "bytes": 83948,
+   "rate": 48000,
+   "peak": 0.05669,
+   "rms": 0.01825,
+   "peakAt": 0.1234
+  },
+  "loss-4": {
+   "file": "loss-4.wav",
+   "id": "loss",
+   "p": 4,
+   "level": 0.058,
+   "seconds": 0.437,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 2,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "27a967a10af8885c47bfa3f8e8c211a511068101238c0d5e3fea58f5276c80bf",
+   "bytes": 83948,
+   "rate": 48000,
+   "peak": 0.05757,
+   "rms": 0.01886,
+   "peakAt": 0.12367
+  },
+  "loss-5": {
+   "file": "loss-5.wav",
+   "id": "loss",
+   "p": 5,
+   "level": 0.058,
+   "seconds": 0.437,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 2,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "d62f0b535751933fb62302332b788a345c5d989d245c325845a96a8343c7b1d1",
+   "bytes": 83948,
+   "rate": 48000,
+   "peak": 0.05837,
+   "rms": 0.01927,
+   "peakAt": 0.12294
+  },
+  "bank-1": {
+   "file": "bank-1.wav",
+   "id": "bank",
+   "p": 1,
+   "level": 0.112,
+   "seconds": 0.654,
+   "parts": 8,
+   "nodes": {
+    "sources": 8,
+    "filters": 0,
+    "gains": 9,
+    "pans": 0
+   },
+   "sha256": "0fcee450171ba15e0ac9dc68e1187e930cfe009551f84881be2c67d42753b60d",
+   "bytes": 125612,
+   "rate": 48000,
+   "peak": 0.17841,
+   "rms": 0.0322,
+   "peakAt": 0.08225
+  },
+  "bank-2": {
+   "file": "bank-2.wav",
+   "id": "bank",
+   "p": 2,
+   "level": 0.112,
+   "seconds": 0.654,
+   "parts": 8,
+   "nodes": {
+    "sources": 8,
+    "filters": 0,
+    "gains": 9,
+    "pans": 0
+   },
+   "sha256": "70353d9490a51490aa70bf1e2930fdb0a32cf3f840b705343e9163ceb9c29730",
+   "bytes": 125612,
+   "rate": 48000,
+   "peak": 0.17841,
+   "rms": 0.0322,
+   "peakAt": 0.08225
+  },
+  "bank-3": {
+   "file": "bank-3.wav",
+   "id": "bank",
+   "p": 3,
+   "level": 0.112,
+   "seconds": 0.729,
+   "parts": 11,
+   "nodes": {
+    "sources": 11,
+    "filters": 0,
+    "gains": 12,
+    "pans": 0
+   },
+   "sha256": "8d5a938dd39186b62e0f9cebcf3a83b897d1eb71e7dbe98f57265a86e944fa58",
+   "bytes": 140012,
+   "rate": 48000,
+   "peak": 0.18936,
+   "rms": 0.0362,
+   "peakAt": 0.15517
+  },
+  "bank-4": {
+   "file": "bank-4.wav",
+   "id": "bank",
+   "p": 4,
+   "level": 0.112,
+   "seconds": 0.729,
+   "parts": 11,
+   "nodes": {
+    "sources": 11,
+    "filters": 0,
+    "gains": 12,
+    "pans": 0
+   },
+   "sha256": "f43680c51331b947a47571145e78467040ee3acea2803da236d57700441be678",
+   "bytes": 140012,
+   "rate": 48000,
+   "peak": 0.18936,
+   "rms": 0.0362,
+   "peakAt": 0.15517
+  },
+  "bank-5": {
+   "file": "bank-5.wav",
+   "id": "bank",
+   "p": 5,
+   "level": 0.112,
+   "seconds": 0.729,
+   "parts": 12,
+   "nodes": {
+    "sources": 12,
+    "filters": 0,
+    "gains": 13,
+    "pans": 0
+   },
+   "sha256": "a59e104cdeb6a628ca5108aa25a3f8474f1ded662af2419986c1b6e657c46ab0",
+   "bytes": 140012,
+   "rate": 48000,
+   "peak": 0.18936,
+   "rms": 0.03651,
+   "peakAt": 0.15517
+  },
+  "gig-0": {
+   "file": "gig-0.wav",
+   "id": "gig",
+   "p": 0,
+   "level": 0.12,
+   "seconds": 0.768,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 0,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "9a3890ab72efbea49c08ee218e9c7ca7f2d356577fc65f420f250a8a6b2e3b86",
+   "bytes": 147500,
+   "rate": 48000,
+   "peak": 0.12851,
+   "rms": 0.02613,
+   "peakAt": 0.15744
+  },
+  "gig-1": {
+   "file": "gig-1.wav",
+   "id": "gig",
+   "p": 1,
+   "level": 0.12,
+   "seconds": 0.779,
+   "parts": 5,
+   "nodes": {
+    "sources": 5,
+    "filters": 0,
+    "gains": 6,
+    "pans": 0
+   },
+   "sha256": "c07b881c81c8d564bdb80056dc04e7e7f5584b0637bcd9c5b8e6bf7081512076",
+   "bytes": 149612,
+   "rate": 48000,
+   "peak": 0.17684,
+   "rms": 0.02738,
+   "peakAt": 0.15742
+  },
+  "rank-0": {
+   "file": "rank-0.wav",
+   "id": "rank",
+   "p": 0,
+   "level": 0.095,
+   "seconds": 0.985,
+   "parts": 7,
+   "nodes": {
+    "sources": 16,
+    "filters": 3,
+    "gains": 8,
+    "pans": 0
+   },
+   "sha256": "8db185dd30bd45a7bdd65748453a0f05c990d59598e14258f99611288ee853dd",
+   "bytes": 189164,
+   "rate": 48000,
+   "peak": 0.16027,
+   "rms": 0.03558,
+   "peakAt": 0.6076
+  },
+  "district-0": {
+   "file": "district-0.wav",
+   "id": "district",
+   "p": 0,
+   "level": 0.091,
+   "seconds": 0.86,
+   "parts": 4,
+   "nodes": {
+    "sources": 4,
+    "filters": 4,
+    "gains": 5,
+    "pans": 0
+   },
+   "sha256": "da1546914d1402fd0b416786ced573f2e4bd5754abb678aede643b4a9b23b7a7",
+   "bytes": 165164,
+   "rate": 48000,
+   "peak": 0.18131,
+   "rms": 0.03021,
+   "peakAt": 0.1784
+  },
+  "district-1": {
+   "file": "district-1.wav",
+   "id": "district",
+   "p": 1,
+   "level": 0.091,
+   "seconds": 0.86,
+   "parts": 7,
+   "nodes": {
+    "sources": 7,
+    "filters": 5,
+    "gains": 8,
+    "pans": 0
+   },
+   "sha256": "2526a15b92a2c275f56b2fe518689ba6c0291bad310e5aaaea2269bf7a8c63ee",
+   "bytes": 165164,
+   "rate": 48000,
+   "peak": 0.18477,
+   "rms": 0.03375,
+   "peakAt": 0.12644
+  },
+  "find-0": {
+   "file": "find-0.wav",
+   "id": "find",
+   "p": 0,
+   "level": 0.142,
+   "seconds": 0.449,
+   "parts": 10,
+   "nodes": {
+    "sources": 10,
+    "filters": 1,
+    "gains": 11,
+    "pans": 0
+   },
+   "sha256": "59c5987fee9a1ca7a482e1894f954e49c6f6da0c646d90fa8a012850b33bd56f",
+   "bytes": 86252,
+   "rate": 48000,
+   "peak": 0.14644,
+   "rms": 0.02702,
+   "peakAt": 0.00421
+  },
+  "set-0": {
+   "file": "set-0.wav",
+   "id": "set",
+   "p": 0,
+   "level": 0.123,
+   "seconds": 0.945,
+   "parts": 14,
+   "nodes": {
+    "sources": 17,
+    "filters": 2,
+    "gains": 15,
+    "pans": 0
+   },
+   "sha256": "0edb69e003665eba767389980c35b18350952ec031cf1e44a52c651c3ae75f16",
+   "bytes": 181484,
+   "rate": 48000,
+   "peak": 0.16666,
+   "rms": 0.03672,
+   "peakAt": 0.18427
+  },
+  "set-1": {
+   "file": "set-1.wav",
+   "id": "set",
+   "p": 1,
+   "level": 0.123,
+   "seconds": 1.045,
+   "parts": 14,
+   "nodes": {
+    "sources": 18,
+    "filters": 2,
+    "gains": 15,
+    "pans": 0
+   },
+   "sha256": "6bbb287bfb6564cc1d928990a76a718a679d6ab15f11a65201d815870e985b4d",
+   "bytes": 200684,
+   "rate": 48000,
+   "peak": 0.19162,
+   "rms": 0.04292,
+   "peakAt": 0.17842
+  },
+  "ping-1": {
+   "file": "ping-1.wav",
+   "id": "ping",
+   "p": 1,
+   "level": 0.045,
+   "seconds": 0.383,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 0,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "d20891e1ff1a6781e4fd51fe4c99114ced53f9232fa54294576ab8ad12a90350",
+   "bytes": 73580,
+   "rate": 48000,
+   "peak": 0.04461,
+   "rms": 0.00781,
+   "peakAt": 0.00625
+  },
+  "ping-2": {
+   "file": "ping-2.wav",
+   "id": "ping",
+   "p": 2,
+   "level": 0.045,
+   "seconds": 0.383,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 0,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "8ca121d78ca2ab2f3d06fdebf01a6aaf1e463b491938b3e5e7ce246de8315ddc",
+   "bytes": 73580,
+   "rate": 48000,
+   "peak": 0.04463,
+   "rms": 0.00785,
+   "peakAt": 0.00627
+  },
+  "ping-3": {
+   "file": "ping-3.wav",
+   "id": "ping",
+   "p": 3,
+   "level": 0.045,
+   "seconds": 0.383,
+   "parts": 2,
+   "nodes": {
+    "sources": 2,
+    "filters": 0,
+    "gains": 3,
+    "pans": 0
+   },
+   "sha256": "b0b6858f3b11d2767de5af8666756191285082070717701674f859d4898fa713",
+   "bytes": 73580,
+   "rate": 48000,
+   "peak": 0.04471,
+   "rms": 0.00784,
+   "peakAt": 0.00625
+  },
+  "ping-4": {
+   "file": "ping-4.wav",
+   "id": "ping",
+   "p": 4,
+   "level": 0.045,
+   "seconds": 0.311,
+   "parts": 1,
+   "nodes": {
+    "sources": 1,
+    "filters": 0,
+    "gains": 2,
+    "pans": 0
+   },
+   "sha256": "d5b398d3d5b1c2cc2a519547dfcc706d2f63ed149fdb19f963d3f4a049e96d91",
+   "bytes": 59756,
+   "rate": 48000,
+   "peak": 0.04453,
+   "rms": 0.00841,
+   "peakAt": 0.00623
+  },
+  "ping-5": {
+   "file": "ping-5.wav",
+   "id": "ping",
+   "p": 5,
+   "level": 0.045,
+   "seconds": 0.311,
+   "parts": 1,
+   "nodes": {
+    "sources": 1,
+    "filters": 0,
+    "gains": 2,
+    "pans": 0
+   },
+   "sha256": "9b4b9dbc397ce3a695a420b43ac589236910029ed355c435e45908c8acc4c62e",
+   "bytes": 59756,
+   "rate": 48000,
+   "peak": 0.04476,
+   "rms": 0.00841,
+   "peakAt": 0.00617
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

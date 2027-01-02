@@ -60,6 +60,6 @@ public struct DrivePresenter {
                                 fareMark: step.fareMark, rivalLamps: step.rivalLamps, streetcars: step.streetcars, streetcarRiders: step.streetcarRiders, ghost: step.ghost,
                                 fans: step.fans, fansRead: step.fansRead, fanBodies: step.fanBodies, near: step.near, boarding: step.boarding, marks: step.marks, soil: step.soil, raceFx: step.raceFx,
                                 parkLife: step.parkLife, parkPoses: step.parkPoses, crowdBodies: step.crowdBodies, crowdHidden: step.crowdHidden, parkRead: step.parkRead, parkProps: step.parkProps, parkBodyProps: step.parkBodyProps, parkBodyFigures: step.parkBodyFigures, kites: step.kites, trailBikes: step.trailBikes, trailKites: step.trailKites,
-                                cableCars: step.cableCars, cableCrew: step.cableCrew, map: step.map, mapSheet: step.mapSheet, carVoice: step.carVoice, nosVoice: step.nosVoice, wharfCars: step.wharfCars, getaway: step.getaway)
+                                cableCars: step.cableCars, cableCrew: step.cableCrew, map: step.map, mapSheet: step.mapSheet, carVoice: step.carVoice, nosVoice: step.nosVoice, wharfCars: step.wharfCars, getaway: step.getaway, loopCues: step.loopCues)
     }
 }
