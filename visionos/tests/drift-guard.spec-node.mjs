@@ -9156,3 +9156,115 @@ test('the nearest of each place\'s crowd still wear the crowd\'s skinned bodies,
     'parkLife?.update(out.parkLife, poses: hidden.isEmpty ? out.parkPoses : (out.parkLife?.hiding(hidden, in: out.parkPoses) ?? out.parkPoses), read: out.parkRead)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });
+
+test('the free-roam flow still runs the game\'s own modules under index.js\'s glue, its card as view.js draws it', () => {
+  const game = read('waterfront/flow/index.js'), view = read('waterfront/flow/view.js'), loops = read('waterfront/loops/index.js');
+  const mine = read('visionos/core/flow-session.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: one of the loops, handed main.js's storage and meter; its glue
+  inOrder(loops, ["import { attachFlow } from '../flow/index.js';", "['flow', attachFlow]",
+    'const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent,', 'try { mod.m.frame(f); }'], 'loops/index.js');
+  inOrder(read('waterfront/loops/state.mjs'), ["const atWheel = g.mode === 'driver' && Boolean(g.car) && !onFoot && g.riding !== 'tram';",
+    "loose: atWheel && !intro && !menu && !racing && !run && !mission && fare !== 'drop' && !daily && !g.autopilot && !quiet,"], 'loops/state.mjs');
+  // (what the headset copies word for word, in index.js's order)
+  const HAPPEN = [
+    "if (h.kind === 'move') {", 'lastMove = h.label;', "} else if (h.kind === 'bank') {", 'const r = h.result, was = record.bank(r);',
+    "ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };",
+    "view.message('bank', (best ? 'Best chain: ' : 'Banked ') + money(r.cents), movesText(r.moves) + ' · ×' + r.chain);", 'pay();',
+    "} else if (h.kind === 'bust') {", 'record.bust();', "ended = { kind: 'bust', why: h.why, points: h.points, cents: 0, moves: h.moves, chain: h.multiplier, best: false };",
+    "lostToBump = h.why === 'bump';", "if (!lostToBump) view.message('bust', 'Chain lost', count(h.points) + ' pts gone');",
+    "} else if (h.kind === 'off') {", "view.message('off', 'Watch out for people', lostToBump ? 'Chain lost' : '', VIEW.off);", 'lostToBump = false;',
+  ];
+  const GATHER = [
+    'const list = g.vehicles, car = g.car;', 'if (!list || !car) return 0;', 'const v = list[i], s = v?.state;',
+    'if (!s || !v.active || v.taken || Math.abs(s.x - car.x) > reach || Math.abs(s.z - car.z) > reach) continue;',
+    'const b = bodies[n++], dim = v.model?.dimensions;', 'b.key = v.id; b.x = s.x; b.z = s.z; b.heading = s.heading ?? 0; b.speed = s.speed ?? 0;',
+    'b.hl = dim?.halfLength ?? 2.3; b.hw = dim?.halfWidth ?? 0.95;',
+  ];
+  const RUN = [
+    'const tick = g.simTick ?? simTick;', 'const ticks = lastTick === null ? 0 : Math.max(0, Math.min(600, tick - lastTick));', 'lastTick = tick; simTick = tick;',
+    'near = state.loose && !state.menu ? gather(g) : 0;', 'if (state.loose && g.car) onStreet = streets.on(g.car.x, g.car.z);',
+    'const out = stepFlow(flow, g.car, bodies, near, ticks, state.loose, state.menu, onStreet);', 'for (let i = 0; i < out.length; i++) happen(out[i]);',
+    'if (state.shift) view.clear();', 'view.frame(flow.chain, flow.detector.held, ticks);', 'if (record.data().owed >= RECORD.carry) pay();',
+  ];
+  const INFO = [
+    'live: c.live, points: c.points, multiplier: c.multiplier, moves: c.moves, left: c.left, best: d.best, tips: d.tips, last: lastMove,',
+    'window: c.window, held: flow.detector.held, off: flow.off, ended, street: onStreet, streets: streets.done,',
+    'record: { bestMoves: d.bestMoves, bestMultiplier: d.bestMultiplier, chains: d.chains, lost: d.lost, counts: { ...d.counts }, owed: d.owed, pending: d.pending?.id ?? null, hints: Object.keys(d.hints) },',
+  ];
+  const SEND = ['const line = record.line(simTick);', 'if (line) send(line);', 'if (record.pending()) send(record.pending());'];
+  inOrder(game, ['const REACH = 30, BODIES = 24;', 'const NOTE = Object.freeze({ best: 500, big: 2500 });', "const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');",
+    'const record = createRecord(ctx.storage ?? null);', 'const flow = createFlow();', 'const streets = createStreetIndex(ctx.roads);',
+    'if (!deadline || deadline.didTimeout) streets.add(8000);',
+    'const bodies = Array.from({ length: BODIES }, () => ({ key: null, x: 0, z: 0, heading: 0, speed: 0, hl: 2.3, hw: 0.95 }));',
+    "let lastTick = null, simTick = 0, near = 0, lastMove = '', ended = null, lostToBump = false, onStreet = true;",
+    'try { Promise.resolve(ctx.meter?.adjust?.(line.id, line.cents)).then(() => record.booked(line.id), () => {}); }', ...SEND,
+    "view.move(h.label, h.gain, h.stepped, record.show(h.type + h.tier));", ...HAPPEN.slice(2),
+    'function gather(g, reach = REACH) {', ...GATHER, ...RUN, "addEventListener('pagehide', () => record.flush());", ...INFO, 'view: view.info(),'], 'flow/index.js');
+  inOrder(game, ["const best = was.best && r.cents >= NOTE.best;"], 'flow/index.js NOTE.best');
+  // -- the card: view.js's timers, words and looks
+  const FRAME = [
+    "set('live');", "const k = chain.window > 0 ? Math.max(0, Math.min(BAR_STEPS, Math.ceil(chain.left / chain.window * BAR_STEPS))) : 0;",
+    'if (firstLeft > 0 && (firstLeft -= ticks) <= 0) mark(false);', "if (state === 'live') set('');", "else if (state && (msgLeft -= ticks) <= 0) set('');",
+  ];
+  inOrder(view, ['export const VIEW = Object.freeze({ result: 150, first: 330, off: 210 });', 'const BAR_STEPS = 40;',
+    'background:rgba(15,26,29,.88);border-radius:14px;padding:10px 14px 11px;box-shadow:0 6px 24px rgba(0,0,0,.35);color:#f8f1df;', 'animation:flow-in .2s ease-out}',
+    '#flow-chain .fl-mult{font:800 26px/1 system-ui,sans-serif;color:#f7c774;transform-origin:left center}', '#flow-chain .fl-mult.x1{color:#8b9a9a}',
+    '#flow-chain .fl-bar i{display:block;height:100%;border-radius:2px;background:#f7c774;transform-origin:left center;transition:transform .25s linear,background-color .2s}',
+    '#flow-chain.held .fl-bar i{background:#96f3d1}', '#flow-chain .fl-move{margin-top:7px;color:#96f3d1;font-weight:600;white-space:nowrap}',
+    '#flow-chain .fl-move span{margin-left:6px;color:#d9e0dc;', '#flow-chain .fl-msg span{display:block;margin-top:3px;color:#a9b6b3;font-size:12px}',
+    '#flow-chain[data-state=bank] .fl-msg b{color:#96f3d1}', '#flow-chain[data-state=bust] .fl-msg b{color:#ff8a6b}', '#flow-chain[data-state=off] .fl-msg b{color:#ff8a6b;font-size:16px}',
+    '#flow-chain .pa{animation:flow-pop-a .34s ease-out}', '#flow-chain .ma{animation:flow-move-a .24s ease-out}',
+    '@keyframes flow-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}', '@keyframes flow-pop-a{from{transform:scale(1.32)}to{transform:none}}',
+    '@keyframes flow-move-a{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}', '@media (prefers-reduced-motion:reduce)',
+    "const node = el('div', { id: 'flow-chain', hidden: true, attrs: { 'aria-hidden': 'true' } }, live, msg);",
+    ...FRAME, "moveGain.textContent = '+' + count(gain);", 'firstLeft = first ? VIEW.first : 0;', "message(kind, title, sub = '', ticks = VIEW.result) {",
+    "clear() { set(''); msgLeft = 0; mark(false); firstLeft = 0; },"], 'flow/view.js');
+  // -- the core: the same glue on the drive's tick, its card without a page
+  inOrder(mine, ["import { createFlow, stepFlow } from '../../waterfront/flow/flow.mjs';", "import { createRecord, RECORD } from '../../waterfront/flow/record.mjs';",
+    "import { createStreetIndex } from '../../waterfront/flow/street.mjs';", "import { VIEW } from '../../waterfront/flow/view.js';",
+    "export const FLOW_SESSION = Object.freeze({ reach: 30, bodies: 24, note: Object.freeze({ best: 500, big: 2500 }), barSteps: 40 });",
+    "const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');", ...FRAME.slice(0, 1),
+    "const k = chain.window > 0 ? Math.max(0, Math.min(FLOW_SESSION.barSteps, Math.ceil(chain.left / chain.window * FLOW_SESSION.barSteps))) : 0;", ...FRAME.slice(2),
+    "text.moveGain = '+' + count(gain);", 'firstLeft = first ? VIEW.first : 0;', "message(kind, title, sub = '', ticks = VIEW.result) {",
+    "clear() { set(''); msgLeft = 0; mark(false); firstLeft = 0; },",
+    'const record = createRecord(host.storage ?? null, () => (host.now ? host.now() : 0));', 'while (!streets.done) streets.add(8000);',
+    'const bodies = Array.from({ length: FLOW_SESSION.bodies }, () => ({ key: null, x: 0, z: 0, heading: 0, speed: 0, hl: 2.3, hw: 0.95 }));',
+    "let lastTick = null, simTick = 0, near = 0, lastMove = '', ended = null, lostToBump = false, onStreet = true;",
+    'try { Promise.resolve(host.meter?.adjust?.(line.id, line.cents)).then(() => record.booked(line.id), () => {}); }', ...SEND,
+    "view.move(h.label, h.gain, h.stepped, record.show(h.type + h.tier));", ...HAPPEN.slice(2, 5), 'const best = was.best && r.cents >= FLOW_SESSION.note.best;', ...HAPPEN.slice(5),
+    'function gather(g, reach = FLOW_SESSION.reach) {', ...GATHER.slice(0, 2), 'for (let i = 0; i < list.length && n < FLOW_SESSION.bodies; i++) {', ...GATHER.slice(2),
+    ...RUN, 'step(g, game) { run(g, loopState(g, game)); },', ...INFO, 'flush: () => record.flush(),'], 'core/flow-session.mjs');
+  inOrder(driveCore, ["'garage', 'garageVersion',", "'flow', 'flowVersion',",
+    "const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall });",
+    // (after the Playground's step on a put-back tick, and after the garage's on every other, as loops/index.js runs after main.js's frame)
+    'stepPlayground(guided); stepFlow(guided); return frame();', 'stepPlayground(guided); stepGarage(); stepFlow(guided);',
+    "const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,", 'vehicles: traffic?.vehicles ?? null, simTick: tick };',
+    "const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,",
+    'shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };', 'flow.step(g, look);',
+    'flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0',
+    'flowText: () => (flow ? flow.card() : null),', 'flowFlush: () => { if (flow) flow.flush(); },'], 'drive-core.mjs');
+  // -- the kit and the app: read when the card moves, drawn in the game's colours, written as the drive leaves sight
+  inOrder(kit('FlowCard.swift'), ['case hidden = "", live, bank, bust, off', 'public static let ground = "#0f1a1d", groundOpacity = 0.88',
+    'public static let text = "#f8f1df", gold = "#f7c774", grey = "#8b9a9a", mint = "#96f3d1", moveGain = "#d9e0dc"', 'public static let quiet = "#a9b6b3", coral = "#ff8a6b", trackOpacity = 0.14',
+    'public var titleColor: String { state == .bank ? Colors.mint : Colors.coral }'], 'FlowCard.swift');
+  inOrder(kit('DriveFields.swift'), ['case garage, garageVersion', 'case flow, flowVersion'], 'DriveFields.swift');
+  inOrder(kit('DriveLoop.swift'), ['hasFlow = core.flowCard() != nil', 'if hasFlow { core.flowFlush(); eventsBetween += core.takeEvents() }',
+    'var events: [DriveEvent] = eventsBetween', 'let version = Int(frame[.flowVersion])', 'flowNow = frame[.flow] > 0.5 ? core.flowCard() : nil', 'hud.flow = flowNow'], 'DriveLoop.swift');
+  inOrder(read('visionos/FogCityVision/Sources/Panels.swift'), ['.scaleEffect(pop, anchor: .leading)', '.animation(still ? nil : .linear(duration: 0.25), value: card.bar)',
+    '.animation(still ? nil : .linear(duration: 0.2), value: card.held)', '.offset(y: came || still ? 0 : -9)', 'withAnimation(.easeOut(duration: 0.2)) { came = true }',
+    'pop = 1.32', 'withAnimation(.easeOut(duration: 0.34)) { pop = 1 }', 'withAnimation(.easeOut(duration: 0.24)) { slide = 0 }', '.accessibilityHidden(true)',
+    'if race == nil, model.hud.raceCard == nil, let card = model.hud.flow {', 'FlowCardView(card: card, still: model.reduceMotion)'], 'Panels.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveView.swift'), ['if now != .active, model.phase == .driving, !model.autodrive { model.send(.pause) }'], 'DriveView.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
+});

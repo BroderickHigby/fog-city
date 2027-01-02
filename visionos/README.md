@@ -1672,6 +1672,37 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`reference-park-bodies.json`, 112 samples). Not carried: the silent disco's headphones fitted
   to a body's head (`near.headphones`): the one silent disco is in Golden Gate Park's Music
   Concourse, 3.6 km from the drive's streets, so its dancers keep the figure's headphones.
+- **Free-roam flow scoring** (Jan 2, CORE_VERSION 94). The game's loops score free roam
+  (`waterfront/flow`): a near miss in traffic, a drift, air over a crest, a held 60, 80 or 100 mph
+  each add points and keep a chain's clock alive; moves chain into a multiplier (a threading, a
+  Drift-by, a Fly-by and a clean landing among them); when the clock runs out, the cab stops, the
+  guided cab takes over or a race begins, the pot is banked as tips into the taxi's wallet, and a
+  crash, a reset or a person touched (which turns flow off for 20 s, "Watch out for people") loses
+  it. Nothing counts off the street, where people walk. `core/flow-session.mjs` runs the game's
+  own `flow.mjs`, `moves.mjs`, `chain.mjs`, `record.mjs` and `street.mjs` as they are, under
+  `flow/index.js`'s glue word for word (the traffic within 30 m gathered each tick, `happen`, the
+  wallet's lines booked when the wallet answers), on the loops' own state (`loops/state.mjs`
+  `loopState`: at the wheel, no race, run, mission or drop-off, no menu), each tick after the
+  drive's garage, as `loops/index.js` runs after `main.js`'s frame. Its record (best chain, tips,
+  counts, the move names shown) lives under the game's key in the drive's one store, and it is
+  written as the headset leaves sight, as the game writes it on `pagehide`. The card is
+  `view.js`'s without its page (`createFlowCard`: its state, words and timers in sim ticks); the
+  frame carries its state and a version, `flowText()` the card, and the app draws it at the right
+  of the dashboard in the game's colours (gold multiplier, grey at ×1, the bar mint while a move
+  holds the clock, "Banked" in mint, "Chain lost" in coral), popping the multiplier and sliding a
+  move in as the game's CSS does, still under Reduce Motion, and unread by VoiceOver as the game's
+  card is `aria-hidden`. `flow.spec` runs the game's own `attachFlow` beside it
+  (`tools/game-flow.mjs`: a page small enough to read its card back) and holds every tick alike:
+  a made-up run on Marina Green Dr where every move and every end happens (4,581 ticks: a $57
+  chain of nine moves, a crash, a person, a reset, a stop, the guided cab, a race and a menu's
+  travel) and a drive by hand in the traffic on the headset's core (4,032 ticks: 60 mph, flat out
+  and a drift banked, then a crash), down to the wallet's lines and the store; the kit's
+  `FlowCardTests` replays that drive in JavaScriptCore against Node's cards
+  (`reference-flow.json`). No drive on the slice's streets leaves the ground on a street (its one
+  flight is over the Embarcadero Plaza), so air and the Fly-by are the made-up run's. Not
+  carried: the flow's page in the Career panel, the notes (the card is always on the headset's
+  dashboard, where the game notes a big chain only while its card is off the screen), a phone's
+  first-time move name, and the chain's sounds (`loop-sounds/`).
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5519,6 +5550,13 @@ The cloud cannot measure or judge these:
     their feet. Say whether a cup floats off a hand or sinks into it, whether anyone pops between
     body and figure as the cab speeds up (the reach shrinks to 26 m), and the frame time with and
     without `-crowdBodies NO`.
+115. **Free-roam flow scoring** (Jan 2) has never been seen on the headset. Take the wheel from the
+    guided cab on the Embarcadero, hold the trigger past 60 mph and pull a hand-brake slide: the
+    card at the dashboard's right should show the multiplier, the pot and its bar, the move's name
+    in mint, then "Banked" when the guided cab takes over, and "Chain lost" after a hit. Say
+    whether the card is easy to read at a glance without looking away from the road, whether the
+    pop and slide feel like the game's (and stay still with Reduce Motion), and whether the tips
+    reach the wallet the garage shows.
 
 ## Street scenery from the running game
 

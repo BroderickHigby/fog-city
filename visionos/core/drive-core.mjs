@@ -149,6 +149,7 @@ import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { createBumpMeter } from './bump-meter.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, HORN_RATE } from './progress-session.mjs';
+import { createFlowSession, FLOW_CARD } from './flow-session.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
@@ -163,7 +164,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 93;
+export const CORE_VERSION = 94;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -500,6 +501,10 @@ export const FRAME_FIELDS = Object.freeze([
   // while its screen is open, and a number moved on each change (a key, a purchase, the marker shown
   // or the cab in its ring), so garageText() is read only when it moves.
   'garage', 'garageVersion',
+  // The game's free-roam flow (core/flow-session.mjs, flow/index.js and view.js): its card's state (FLOW_CARD: 0 hidden,
+  // 1 a live chain, 2 banked, 3 lost, 4 "Watch out for people"), and a number moved on each change, so flowText() is read
+  // only when it moves.
+  'flow', 'flowVersion',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -2519,6 +2524,9 @@ export function createDriveCore(source, options = {}) {
     read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
   };
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
+  // The game's free-roam flow (core/flow-session.mjs, flow/index.js: one of the loops, always on in free roam): its record under
+  // its own key in the drive's store, its tips into the same wallet as the shop's (loops/index.js hands it main.js's `meter`).
+  const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall });
   // The loop's second game and the list after the opening race (core/getaway.mjs: the game's missions/, race-end/ and sticky's
   // glue). The street's dice: the page's Math.random, here a fixed sequence so that a drive replays (SplitMix32 from one seed).
   let getawayDice = 0x9e3779b9;
@@ -3371,6 +3379,7 @@ export function createDriveCore(source, options = {}) {
       tick++;
       stepRun();
       stepPlayground(guided);
+      stepFlow(guided);
       return frame();
     }
     // (main.js step: the cable cars' points the traffic gives way to, taken before the cab moves)
@@ -3700,6 +3709,7 @@ export function createDriveCore(source, options = {}) {
     stepRun();
     stepPlayground(guided);
     stepGarage();
+    stepFlow(guided);
     parkedView();
     kerbWholeView();
     return frame();
@@ -3714,6 +3724,22 @@ export function createDriveCore(source, options = {}) {
     if (!garage) return;
     garage.frame(car, Boolean(race?.active()));
     for (const e of garage.takeEvents()) events.push(e);
+  }
+
+  /**
+   * The flow's frame after the tick (loops/index.js frame, once a drawn frame after main.js's: `state = look(g, dt)`, then
+   * flow/index.js `frame(f) { run(f.g, f.state); }`): what main.js's `get()` hands the loops, and what their `look` reads of the
+   * missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
+   */
+  function stepFlow(guided) {
+    if (!flow) return;
+    const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,
+      vehicles: traffic?.vehicles ?? null, simTick: tick };
+    const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,
+      shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };
+    flow.step(g, look);
+    // (a test may run the game's own flow beside it on the same game and look: `options.flowGame(g, look)`)
+    if (options.flowGame) options.flowGame(g, look);
   }
 
   /** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
@@ -4320,6 +4346,7 @@ export function createDriveCore(source, options = {}) {
       playground: playground ? playground.phase() : PLAYGROUND_PHASES.free, playgroundVersion: playground ? playground.version() : 0,
       garage: garage?.isOpen() ? 1 : 0, garageVersion: garage ? garage.version() : 0,
       soil: trails ? trails.soilVersion() : 0,
+      flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0,
     };
   }
 
@@ -4640,6 +4667,15 @@ export function createDriveCore(source, options = {}) {
     garageInfo: () => (garage ? { marker: GARAGE_MARKER, y: ground(GARAGE_MARKER.x, GARAGE_MARKER.z), words: { title: GARAGE_WORDS.title, place: GARAGE_WORDS.place, aria: GARAGE_WORDS.aria }, hornRate: HORN_RATE } : null),
     /** What the garage screen shows now (progress-session.mjs text: its tabs, tiles, detail, rivals, toast and the marker's state). */
     garageText: () => (garage ? garage.text() : null),
+    /**
+     * The flow's card as the game's view.js shows it now (flow-session.mjs card: { version, shown, state, multiplier, points, move,
+     * gain, bar, held, first, title, sub, x1, pops, moves }), or null without the flow.
+     */
+    flowText: () => (flow ? flow.card() : null),
+    /** What the flow knows (flow/index.js info(), less the page's view), or null. */
+    flowInfo: () => (flow ? flow.info() : null),
+    /** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
+    flowFlush: () => { if (flow) flow.flush(); },
     /** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
     garageKey: (k) => Boolean(garage?.key(String(k))),
     /** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */

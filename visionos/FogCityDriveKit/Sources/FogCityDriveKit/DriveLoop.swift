@@ -161,6 +161,9 @@ public struct DriveHUD: Equatable {
     public var garage: GarageText?
     /// The taxi's paint and horn (apply-loadout.js createLoadout's inputs); nil from a core without a garage.
     public var loadout: GarageLoadout?
+    /// The free-roam flow's card while it is up (flow/view.js: the chain's multiplier, pot, clock and last move,
+    /// or how it ended); nil while no chain is alive or from a core without the flow.
+    public var flow: FlowCard?
     /// The getaway after the opening run while it is on (core/getaway.mjs, as missions/hud.js draws it): its card, goal, live
     /// line, bar and the hunters' signs, the stranger and the rider; nil otherwise.
     public var getaway: GetawayView?
@@ -651,6 +654,13 @@ public final class DriveLoop {
     /// VoiceOver last heard.
     private let hasGarage: Bool
     private var garageSeen = -1
+    /// The core has the game's free-roam flow; its card as last read, at the frame's flowVersion it was read at.
+    private let hasFlow: Bool
+    private var flowSeen = -1
+    private var flowNow: FlowCard?
+    /// The core's events taken between two frames (the flow's record written as the drive left sight), heard with
+    /// the next frame's.
+    private var eventsBetween: [DriveEvent] = []
     /// A change of place's cover stood in the last hud (playground/hop.js): the hud is read each frame while it does, so its fade is on time.
     private var hopShown = false
     private var garageScreen: GarageText?
@@ -750,6 +760,7 @@ public final class DriveLoop {
         hasFans = core.fans > 0
         hasPlayground = core.playgroundInfo() != nil
         hasGarage = core.garageInfo() != nil
+        hasFlow = core.flowCard() != nil
         garageLoadout = hasGarage ? core.garageLoadout() : nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
@@ -1122,7 +1133,9 @@ public final class DriveLoop {
             case .resume:
                 if phase == .paused { phase = .driving; clock.reset() }
             case .pause:
+                // (out of sight: the game's flow writes its record at once, as on pagehide and a hidden tab)
                 if phase == .driving { phase = .paused }
+                if hasFlow { core.flowFlush(); eventsBetween += core.takeEvents() }
             case .horn:
                 // (main.js: `if(horn&&!hornHeld)promenade?.horn(car);`, whatever the drive)
                 guard phase == .driving else { break }
@@ -1190,7 +1203,8 @@ public final class DriveLoop {
             driveInputs.pad?.b = false
             driveInputs.pad?.rightStickClick = false
         }
-        var events: [DriveEvent] = []
+        var events: [DriveEvent] = eventsBetween
+        eventsBetween = []
         var spoken: [String] = []
         var ticks = 0
         // The race's own pause (the web game's race/pause.mjs, through the core), once per drawn frame
@@ -1648,6 +1662,16 @@ public final class DriveLoop {
             }
             hud.garage = open ? garageScreen : nil
             hud.loadout = garageLoadout
+        }
+        if hasFlow {
+            // (the flow's card, read again only when the frame's flowVersion moves; never said aloud: the game's card
+            // is aria-hidden, "this card changes too often to be read out")
+            let version = Int(frame[.flowVersion])
+            if version != flowSeen {
+                flowSeen = version
+                flowNow = frame[.flow] > 0.5 ? core.flowCard() : nil
+            }
+            hud.flow = flowNow
         }
         if hasPlayground {
             hud.playground = core.playgroundText()
