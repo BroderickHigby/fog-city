@@ -221,10 +221,15 @@ export function createRaceSession(env, options = {}) {
   const openingPays = options.openingPays ?? true;
   // (race/index.js levelNow: the ladder level this race is run for, or 0; the headset runs no shift race for Dax's stake)
   const levelNow = () => raceLevel(course, false);
+  // (race/index.js `let caption`: the last line said, till when it shows)
+  let caption = null;
   /** race/index.js say: a caption, for as long as the game shows it; Dax's with the line under his name the first times. */
   function say(who, text) {
     const role = who === 'Dax' ? daxIntro.role(who + '|' + text + '|' + state.tick, state.phase) : '';
     events.push({ type: 'caption', who, text, seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1], role });
+    // (`const ticks = Math.round((2.6 + text.length * 0.045) * HZ);` ... `caption = { who, text, until: state.tick + ticks, heard };`: the
+    // headset voices no line of the race, so each is written, `heard` false)
+    caption = { text, until: state.tick + Math.round((HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1]) * HZ) };
   }
   /** The status line before the field is placed (race/index.js hud's race-gap while `me < 0`). */
   function statusLine() {
@@ -898,6 +903,9 @@ export function createRaceSession(env, options = {}) {
       : { key: 'race:' + state.raceId, now: course?.id ?? null, opening: Boolean(state.openingRun), next }),
     /** race/index.js resultUp: the result card is up (not a race the player left). */
     resultUp: () => state.phase === 'result' && !wasLeft(state),
+    /** The race's caption shows words now (race/index.js hud: `const capOn = Boolean(caption && tk < caption.until);` and
+     *  `show('race-caption', capOn && !caption.heard)`, with `name-only` for a caption with no text; loops/hud.js captionWords()). */
+    captionWords: () => Boolean(caption && state.tick < caption.until && caption.text),
     /** race/index.js race-card-timer: how much of the result card's time is left (1 to 0), while it stands; else null. */
     cardLeft: () => (state.phase === 'result' && !state.openingRun && !wasLeft(state) ? Math.max(0, 1 - state.t / TIMING.result) : null),
     /** The next course up the ladder after a podium place (race/index.js fieldResult.next: followOnCourse's `next` at the result), or null. */

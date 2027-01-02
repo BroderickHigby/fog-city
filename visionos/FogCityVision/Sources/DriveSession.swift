@@ -713,8 +713,9 @@ final class DriveSession {
             }
             let nearText = nearRecord, nearBodies = nearScene, nearDir = dir, boardingText = boardingRecord, trailText = trailRecord, mapText = mapRecord
             let runner = try DriveRunner(threaded: model.simThread) {
-                // (with what the device remembers from the start: the career and the flow read their records as they are made)
-                let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept)
+                // (with what the device remembers from the start: the career and the flow read their records as they are made; and a new
+                // seed for the big tipper's dice each launch, as the page's Math.random differs each visit)
+                let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept, dice: UInt32.random(in: .min ... .max))
                 // (before the drive is set up: furnishing the street starts the drive again)
                 if let street { core.furnish(scenery: street) }
                 // (and so does handing the people over; everyone must have a figure in the scene's file, or nobody walks)

@@ -89,7 +89,10 @@ public final class DriveCore {
     /// `kept`: what the device remembers between drives ({ key: text }, the game's localStorage), there from the start as the
     /// page's storage is for the modules it attaches: the loops' records (the career's XP, the flow's best chain) are read as
     /// the core makes them, so a drive goes on from the device's record and never writes a fresh one over it.
-    public init(bundleSource: String, sliceText: String, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:], virtualMachine: JSVirtualMachine? = nil) throws {
+    /// `dice`: the seed of the big tipper's dice (the page's Math.random; the core's are seeded so that a drive replays): the app
+    /// gives a new one each launch, so riders tip as they please; nil keeps the core's own, fixed seed (tests). `forceBigTip`: the
+    /// next paid fare the player drives is a big tipper (big-tipper/index.js `?bigtip=1`; tests and pictures).
+    public init(bundleSource: String, sliceText: String, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:], dice: UInt32? = nil, forceBigTip: Bool = false, virtualMachine: JSVirtualMachine? = nil) throws {
         let made: JSContext? = virtualMachine.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
         guard let context = made else { throw DriveCoreError.missing("a JavaScript context") }
         self.context = context
@@ -100,7 +103,7 @@ public final class DriveCore {
         guard let api = context.objectForKeyedSubscript("FogCityDriveCore"), !api.isUndefined else { throw DriveCoreError.missing("FogCityDriveCore") }
         context.setObject(sliceText, forKeyedSubscript: "__fogCitySlice" as NSString)
         context.setObject(kept as NSDictionary, forKeyedSubscript: "__fogCityKept" as NSString)
-        let options = "{ traffic: \(traffic), loopFare: \(loopFare), kept: __fogCityKept }"
+        let options = "{ traffic: \(traffic), loopFare: \(loopFare), kept: __fogCityKept, bigtipForce: \(forceBigTip)" + (dice.map { ", bigtipSeed: \($0)" } ?? "") + " }"
         let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice, \(options)); __fogCitySlice = undefined; __fogCityKept = undefined; return b; })()")
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let bridge, bridge.isObject else { throw DriveCoreError.missing("the bridge") }
@@ -113,8 +116,8 @@ public final class DriveCore {
         context.exceptionHandler = { [weak self] _, exception in self?.lastScriptError = exception?.toString() }
     }
 
-    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:]) throws {
-        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic, loopFare: loopFare, kept: kept)
+    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:], dice: UInt32? = nil, forceBigTip: Bool = false) throws {
+        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic, loopFare: loopFare, kept: kept, dice: dice, forceBigTip: forceBigTip)
     }
 
     /// The bundle's own list of a packed frame's fields (FRAME_FIELDS) and render pose fields (POSE_FIELDS).
@@ -946,6 +949,12 @@ public final class DriveCore {
     public func askRequest(_ kind: String) -> String? {
         let taken = call("askRequest", [kind]) { $0?.toString() } ?? ""
         return taken.isEmpty ? nil : taken
+    }
+
+    /// The big tipper's card as the game's big-tipper/card.js shows it now (core/bigtip-session.mjs: "Big tipper!", then the
+    /// amount, or none); read it when the frame's bigtipVersion moves. Nil from a core without the big tipper.
+    public func bigTipCard() -> BigTipCardText? {
+        decoded(BigTipCardText.self, "bigTipText")
     }
 
     /// Write what the flow's, the career's and the requests' records have not written yet (flow/index.js, career/index.js

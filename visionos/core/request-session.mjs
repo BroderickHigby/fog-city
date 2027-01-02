@@ -228,6 +228,8 @@ export function createRequestSession(host = {}) {
     flush: () => record.flush(),
     card: () => card.text(),
     version: () => card.version(),
+    /** The card's node for the HUD column (hud.js slot: its id, whether it is shown, its classes, card.js now(on)'s `data-calm`). */
+    node: Object.freeze({ id: 'request-card', there: () => card.isShown(), has: () => false, get calm() { return card.info().now; } }),
     /** index.js info(): the request aboard, the last choice, the record. */
     info: () => ({
       active: active && { tripId: active.tripId, kind: active.kind, state: active.judge.state, title: active.title, line: active.line, asked: active.asked, card: cardText(active.judge) },

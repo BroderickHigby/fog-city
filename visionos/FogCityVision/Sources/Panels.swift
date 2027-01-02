@@ -523,6 +523,55 @@ struct RequestCardView: View {
     }
 }
 
+/// The big tipper's card (waterfront/big-tipper/card.js) at the HUD's 1.45: 13 px words and a 15 px title, a 22 px round "$" badge
+/// in the card's tone, 7/11/7/9 px padding, 12 px corners, a ground of rgba(15,26,29,.84); gold for "Big tipper!", mint for the
+/// amount. Each step comes in from 0.92 of its size and nothing (0.26 s, cubic-bezier(.2,1.4,.4,1)), at once with Reduce Motion.
+struct BigTipCardView: View {
+    let card: BigTipCard
+    let still: Bool
+
+    var body: some View {
+        // (a new face for each step, so each comes in as card.js's `node.animate?.(IN, ...)` plays at each)
+        BigTipCardFace(card: card, still: still).id(card.pops)
+    }
+}
+
+private struct BigTipCardFace: View {
+    let card: BigTipCard
+    let still: Bool
+    @State private var entered = false
+
+    var body: some View {
+        let accent = Color(hex: card.accent)
+        let inside = entered || still
+        HStack(alignment: .center, spacing: 12) {
+            Text("$").font(.system(size: 19, weight: .heavy)).foregroundStyle(Color(hex: BigTipCard.Colors.badgeText))
+                .frame(width: 32, height: 32).background(Circle().fill(accent))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(card.title).font(.system(size: 22, weight: .heavy)).foregroundStyle(accent).lineLimit(1)
+                Text(card.line).font(.system(size: 19)).foregroundStyle(Color(hex: BigTipCard.Colors.line)).lineLimit(2)
+            }
+            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(Color(hex: BigTipCard.Colors.text))
+        .padding(.leading, 13).padding(.trailing, 16).padding(.vertical, 10)
+        .frame(width: 362, alignment: .leading)
+        .background(Color(hex: BigTipCard.Colors.ground).opacity(BigTipCard.Colors.groundOpacity))
+        .clipShape(RoundedRectangle(cornerRadius: 17))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
+        .scaleEffect(inside ? 1 : BigTipCard.Timing.enterScale)
+        .opacity(inside ? 1 : 0)
+        .onAppear {
+            guard !still else { return }
+            let (x1, y1, x2, y2) = BigTipCard.Timing.easing
+            withAnimation(.timingCurve(x1, y1, x2, y2, duration: BigTipCard.Timing.enter)) { entered = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.spoken)
+    }
+}
+
 /// The flow card's rows: a column as wide as its widest row's own width and at least `minWidth`, whatever it is
 /// offered, each row offered that width (the game's card is as wide as its words, min-width 172px, and its rows
 /// span it: the multiplier at the left and the pot at the right, the bar across).
@@ -1263,17 +1312,24 @@ struct RaceOverlay: View {
         // left, at once with Reduce Motion, and slides away left as it goes: hud-notes/index.js CSS)
         .overlay(alignment: model.hud.raceEnd != nil || model.hud.getaway != nil || model.hud.runCard != nil ? .bottomLeading : .topLeading) {
             ZStack(alignment: .topLeading) {
-                if let note = model.hud.note {
+                // (one thing of the left column at a time, the core's call: loops/hud.js arrange with front.mjs's order)
+                if model.hud.loopsFront == .note, let note = model.hud.note {
                     HudNoteView(note: note)
                         .id(note.seq)
                         .transition(.asymmetric(insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45)),
                                                 removal: .opacity.combined(with: .offset(x: -HudNote.Timing.leaveTo * 1.45))))
-                } else if let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {
+                } else if model.hud.loopsFront == .request, let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {
                     // (the rider's request in the same place, the left column's card (fare-requests/card.js, order 12): one thing at a
                     // time there (loops/front.mjs arrange: a note goes before it, and it comes back by itself when the note has gone),
                     // and nothing of the column while a card of the game's stands (loops/hud.js `.card .loops-col>*`))
                     RequestCardView(card: request, still: model.reduceMotion)
                         .transition(.opacity)
+                } else if model.hud.loopsFront == .bigTip, let tip = model.hud.bigTip {
+                    // (the big tipper's card in the same place (big-tipper/card.js, order 9): what the rider does at the drop-off, so
+                    // it shows under the fare run's end card too; it holds the notes back while it stands (front.mjs `hands`), and
+                    // each step comes in by itself and goes at once, as card.js's)
+                    BigTipCardView(card: tip, still: model.reduceMotion)
+                        .transition(.identity)
                 }
             }
             .animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)

@@ -2847,7 +2847,8 @@ export async function exportRequestsReference() {
   const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
   const drain = () => new Promise((resolve) => setImmediate(resolve));
   const kept = { [WALLET_KEY]: JSON.stringify({ cents: 5000, rides: 3, recent: {} }) };
-  const bridge = createBridge(sliceText, { traffic: true, kept });
+  // (the first paid fare is a big tipper, as big-tipper/index.js's `?bigtip=1` makes it; the second is left to the core's own dice)
+  const bridge = createBridge(sliceText, { traffic: true, kept, bigtipForce: true });
   const people = bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
   bridge.startShift(JSON.stringify(kept));
   const core = bridge.core, round = (v) => Math.round(v * 1e4) / 1e4 + 0;
@@ -2858,9 +2859,9 @@ export async function exportRequestsReference() {
     const braking = d.brake > 0.05;
     return [MODES.raw, round(braking ? (car.speed > 0.4 ? -d.brake : 0) : d.throttle), round(d.steer), braking && car.speed <= 0.4 ? 1 : 0, 0, 0];
   };
-  const at = FRAME_FIELDS.indexOf('requestVersion'), noteAt = FRAME_FIELDS.indexOf('noteVersion');
-  const calls = [], acts = [], cards = [], notes = [], stored = {}, rides = [];
-  let lastCard = bridge.frame()[at], lastNote = bridge.frame()[noteAt], boarded = null, paid = 0;
+  const at = FRAME_FIELDS.indexOf('requestVersion'), noteAt = FRAME_FIELDS.indexOf('noteVersion'), tipAt = FRAME_FIELDS.indexOf('bigtipVersion'), frontAt = FRAME_FIELDS.indexOf('loopsFront');
+  const calls = [], acts = [], cards = [], notes = [], tips = [], fronts = [], stored = {}, rides = [];
+  let lastCard = bridge.frame()[at], lastNote = bridge.frame()[noteAt], lastTip = bridge.frame()[tipAt], lastFront = bridge.frame()[frontAt], boarded = null, paid = 0;
   const act = (tick, what, kind = null) => {
     acts.push({ tick, act: what, ...(kind ? { kind } : {}) });
     if (what === 'ask') { if (bridge.askRequest(kind) !== kind) throw new Error(`the rider would not ask for ${kind}`); } else if (what === 'fare') { if (!bridge.requestFare(0)) throw new Error('no ride booked'); } else bridge.horn();
@@ -2882,6 +2883,8 @@ export async function exportRequestsReference() {
     if (aboard && aboard.tripId !== boarded) { boarded = aboard.tripId; rides.push({ trip: aboard.tripId, kind: aboard.kind, at: tick }); }
     if (f[at] !== lastCard) { lastCard = f[at]; cards.push({ tick, ...JSON.parse(bridge.requestText()) }); }
     if (f[noteAt] !== lastNote) { lastNote = f[noteAt]; notes.push({ tick, ...JSON.parse(bridge.noteText()) }); }
+    if (f[tipAt] !== lastTip) { lastTip = f[tipAt]; tips.push({ tick, ...JSON.parse(bridge.bigTipText()) }); }
+    if (f[frontAt] !== lastFront) { lastFront = f[frontAt]; fronts.push({ tick, front: lastFront }); }
     if (rides.length === 2 && rides[1].paid !== undefined && tick >= rides[1].paid + R.after) { tick++; break; }
   }
   // (the acts are kept in the order of their ticks; the ask after the first drop-off was noted before it came)
@@ -2895,13 +2898,16 @@ export async function exportRequestsReference() {
   if (!Object.keys(JSON.parse(stored[WALLET_KEY]).recent).some((id) => id.startsWith('request:'))) throw new Error('the requests reference paid no tip');
   const said = notes.map((n) => n.card?.title).filter(Boolean);
   if (!said.some((t) => t.startsWith('Met · tip ')) || !said.includes('Not this time')) throw new Error(`the requests reference said ${said.join(', ')}`);
+  if (tips.map((t) => t.card?.step ?? null).join() !== 'first,then,' || tips[0].tick !== rides[0].paid) throw new Error(`the requests reference's big tipper showed ${JSON.stringify(tips)}`);
+  if (!Object.keys(JSON.parse(stored[WALLET_KEY]).recent).includes('bigtip:' + rides[0].trip)) throw new Error('the requests reference paid no big tip');
+  if (!fronts.some((f) => f.front === 3) || !fronts.some((f) => f.front === 2) || !fronts.some((f) => f.front === 1)) throw new Error(`the requests reference's column showed ${JSON.stringify(fronts)}`);
   const script = [];
   for (const call of calls) {
     const step = script[script.length - 1];
     if (step && step.call.every((v, k) => v === call[k])) step.ticks++; else script.push({ ticks: 1, call });
   }
-  return { source: 'waterfront/fare-requests/index.js attachFareRequests and card.js createCard (core/request-session.mjs); hud-notes/ (core/loop-notes.mjs)',
-    kept, people, ticks: tick, rides, script, acts, cards, notes, stored };
+  return { source: 'waterfront/fare-requests/index.js attachFareRequests and card.js createCard (core/request-session.mjs); big-tipper/index.js attachBigTipper and card.js (core/bigtip-session.mjs); hud-notes/ (core/loop-notes.mjs); loops/hud.js and front.mjs (core/loops-hud.mjs)',
+    kept, bigtipForce: true, people, ticks: tick, rides, script, acts, cards, notes, tips, fronts, stored };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';

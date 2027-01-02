@@ -88169,14 +88169,14 @@ var FogCityDriveCore = (function(exports) {
 		"medium",
 		"high"
 	]);
-	var KEY$5 = "fogcity.quality";
+	var KEY$6 = "fogcity.quality";
 	/** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
 	var AUTO_KEY = "fogcity.quality.auto";
 	[...LEVELS];
 	function stored() {
 		if (typeof window === "undefined") return null;
 		try {
-			return localStorage.getItem(KEY$5);
+			return localStorage.getItem(KEY$6);
 		} catch {
 			return null;
 		}
@@ -143780,7 +143780,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var _v$1 = new Vector3();
 	var LEADS = /* @__PURE__ */ new WeakMap();
-	function leads(o) {
+	function leads$1(o) {
 		let l = LEADS.get(o.geometry);
 		if (!l) {
 			const si = o.geometry.getAttribute("skinIndex"), sw = o.geometry.getAttribute("skinWeight");
@@ -143807,7 +143807,7 @@ var FogCityDriveCore = (function(exports) {
 		root.updateMatrixWorld(true);
 		root.traverse((o) => {
 			if (!o.isSkinnedMesh) return;
-			const n = o.geometry.getAttribute("position").count, lead = leads(o), bones = o.skeleton.bones;
+			const n = o.geometry.getAttribute("position").count, lead = leads$1(o), bones = o.skeleton.bones;
 			for (let i = 0; i < n; i++) {
 				o.getVertexPosition(i, _v$1);
 				_v$1.applyMatrix4(o.matrixWorld);
@@ -146232,7 +146232,7 @@ var FogCityDriveCore = (function(exports) {
 		paid: LINES$2.intro[0],
 		free: LINES$2.intro[1]
 	});
-	var KEY$4 = "fogcity.daxMet.v1";
+	var KEY$5 = "fogcity.daxMet.v1";
 	/** The phases of a race in which Dax drives beside the player (state.mjs). */
 	var RACING = /* @__PURE__ */ new Set([
 		"grid",
@@ -146245,7 +146245,7 @@ var FogCityDriveCore = (function(exports) {
 			intro: false
 		};
 		try {
-			const read = JSON.parse(store?.getItem(KEY$4) ?? "null");
+			const read = JSON.parse(store?.getItem(KEY$5) ?? "null");
 			if (read && typeof read === "object") kept = {
 				met: Number.isInteger(read.met) && read.met > 0 ? read.met : 0,
 				intro: read.intro === true
@@ -146253,7 +146253,7 @@ var FogCityDriveCore = (function(exports) {
 		} catch {}
 		const write = () => {
 			try {
-				store?.setItem(KEY$4, JSON.stringify(kept));
+				store?.setItem(KEY$5, JSON.stringify(kept));
 			} catch {}
 		};
 		let lastKey = null, lastRole = "";
@@ -148544,10 +148544,10 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	var DEFAULT_GHOST_CHOICE = "ahead";
-	var KEY$3 = "fogcity.ghost.v1";
+	var KEY$4 = "fogcity.ghost.v1";
 	function read(storage) {
 		try {
-			const v = JSON.parse(storage?.getItem(KEY$3) ?? "null");
+			const v = JSON.parse(storage?.getItem(KEY$4) ?? "null");
 			return v && typeof v === "object" && v.runs && typeof v.runs === "object" ? v : {
 				choice: DEFAULT_GHOST_CHOICE,
 				runs: {}
@@ -148562,7 +148562,7 @@ var FogCityDriveCore = (function(exports) {
 	function write(storage, value) {
 		if (!storage) return false;
 		try {
-			storage.setItem(KEY$3, JSON.stringify(value));
+			storage.setItem(KEY$4, JSON.stringify(value));
 			return true;
 		} catch {
 			return false;
@@ -148613,7 +148613,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/online-safety/hidden.mjs
-	var KEY$2 = "fogcity.hidden.v1";
+	var KEY$3 = "fogcity.hidden.v1";
 	var MAX = 200;
 	/** A name is kept and matched by its first this many characters (the servers allow 24 at most). */
 	var NAME_MAX = 40;
@@ -148635,7 +148635,7 @@ var FogCityDriveCore = (function(exports) {
 	function load() {
 		if (entries) return entries;
 		try {
-			const kept = JSON.parse(store()?.getItem(KEY$2) ?? "[]");
+			const kept = JSON.parse(store()?.getItem(KEY$3) ?? "[]");
 			entries = Array.isArray(kept) ? kept.filter(valid).slice(0, MAX) : [];
 		} catch {
 			entries = [];
@@ -150281,6 +150281,7 @@ var FogCityDriveCore = (function(exports) {
 		const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(harness ? null : storage);
 		const openingPays = options.openingPays ?? true;
 		const levelNow = () => raceLevel(course, false);
+		let caption = null;
 		/** race/index.js say: a caption, for as long as the game shows it; Dax's with the line under his name the first times. */
 		function say(who, text) {
 			const role = who === "Dax" ? daxIntro.role(who + "|" + text + "|" + state.tick, state.phase) : "";
@@ -150291,6 +150292,10 @@ var FogCityDriveCore = (function(exports) {
 				seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1],
 				role
 			});
+			caption = {
+				text,
+				until: state.tick + Math.round((HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1]) * 60)
+			};
 		}
 		/** The status line before the field is placed (race/index.js hud's race-gap while `me < 0`). */
 		function statusLine() {
@@ -151368,6 +151373,9 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** race/index.js resultUp: the result card is up (not a race the player left). */
 			resultUp: () => state.phase === "result" && !wasLeft(state),
+			/** The race's caption shows words now (race/index.js hud: `const capOn = Boolean(caption && tk < caption.until);` and
+			*  `show('race-caption', capOn && !caption.heard)`, with `name-only` for a caption with no text; loops/hud.js captionWords()). */
+			captionWords: () => Boolean(caption && state.tick < caption.until && caption.text),
 			/** race/index.js race-card-timer: how much of the result card's time is left (1 to 0), while it stands; else null. */
 			cardLeft: () => state.phase === "result" && !state.openingRun && !wasLeft(state) ? Math.max(0, 1 - state.t / TIMING.result) : null,
 			/** The next course up the ladder after a podium place (race/index.js fieldResult.next: followOnCourse's `next` at the result), or null. */
@@ -156043,18 +156051,18 @@ var FogCityDriveCore = (function(exports) {
 		if (fare.phase === "pickup") return {
 			kicker: "Your passenger",
 			title: "Passenger at " + fare.pickup.label,
-			line: [far, "to " + placeOf(fare.drop.label)].filter(Boolean).join(" · "),
+			line: [far, "to " + placeOf$1(fare.drop.label)].filter(Boolean).join(" · "),
 			how
 		};
 		return {
 			kicker: "Taking them to",
-			title: placeOf(fare.drop.label),
+			title: placeOf$1(fare.drop.label),
 			line: far,
 			how: left !== null && left < 150 ? how.replace("green", "gold") : ""
 		};
 	}
 	/** "Fort Point · Golden Gate Bridge" -> "Fort Point · the Presidio": where it is, in the words the owner uses. */
-	var placeOf = (label) => (label ?? "").split(" · ")[0] + " · the Presidio";
+	var placeOf$1 = (label) => (label ?? "").split(" · ")[0] + " · the Presidio";
 	/**
 	* After the opening race (sticky/index.js showFinish): which passenger is booked at once, and whether the list has the calm ride's row.
 	* `ferry`: the race began at the Ferry Building (its line is on Marina Blvd, where the way to Crissy Field starts). `loopFare`: ?loopFare=1,
@@ -165146,7 +165154,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/progress/store.mjs
-	var KEY$1 = "fog-city-progress.v1";
+	var KEY$2 = "fog-city-progress.v1";
 	var UNLOCKS_KEY = "fog-city-unlocks.v1";
 	/**
 	* The owner's switches (CHANGE.md lists them), built with these defaults:
@@ -165279,7 +165287,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!storage) return;
 			let text = null;
 			try {
-				text = storage.getItem(KEY$1);
+				text = storage.getItem(KEY$2);
 			} catch {
 				writable = false;
 				return;
@@ -165309,7 +165317,7 @@ var FogCityDriveCore = (function(exports) {
 		function save() {
 			if (!writable) return false;
 			try {
-				storage.setItem(KEY$1, JSON.stringify(data));
+				storage.setItem(KEY$2, JSON.stringify(data));
 				return true;
 			} catch {
 				writable = false;
@@ -167706,7 +167714,9 @@ off: 1200 });
 		};
 		return index;
 	}
-	Object.freeze({
+	//#endregion
+	//#region waterfront/loops/ui.js
+	var TONES$1 = Object.freeze({
 		gold: "#f7c774",
 		mint: "#96f3d1",
 		violet: "#b99bff",
@@ -171651,6 +171661,15 @@ off: 1200 });
 			flush: () => record.flush(),
 			card: () => card.text(),
 			version: () => card.version(),
+			/** The card's node for the HUD column (hud.js slot: its id, whether it is shown, its classes, card.js now(on)'s `data-calm`). */
+			node: Object.freeze({
+				id: "request-card",
+				there: () => card.isShown(),
+				has: () => false,
+				get calm() {
+					return card.info().now;
+				}
+			}),
 			/** index.js info(): the request aboard, the last choice, the record. */
 			info: () => ({
 				active: active && {
@@ -171813,7 +171832,7 @@ off: 1200 });
 	function createLoopNotes() {
 		const queue = createNoteQueue();
 		let shownSeq = -1, version = 0, shown = 0;
-		let card = null;
+		let card = null, outAt = null;
 		function draw(n) {
 			if (!n) {
 				if (card) {
@@ -171844,11 +171863,15 @@ off: 1200 });
 			note: (n, ms) => queue.push(n, ms),
 			/** hud-notes/index.js `const frame = (ms) => { ...; draw(queue.tick(ms, { hold, covered: under })); ... }` */
 			frame(ms, { hold = false, covered = false } = {}) {
+				const had = card;
 				draw(queue.tick(ms, {
 					hold: Boolean(hold),
 					covered: Boolean(covered)
 				}));
+				if (had && !card) outAt = ms;
 			},
+			/** loops/hud.js arrangeCards: `note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;` */
+			state: (ms) => card ? "up" : outAt !== null && ms - outAt < 260 ? "going" : null,
 			card: () => card,
 			version: () => version,
 			drop: (key) => queue.drop(key),
@@ -171865,6 +171888,583 @@ off: 1200 });
 				waiting: queue.size(),
 				shown
 			})
+		};
+	}
+	//#endregion
+	//#region waterfront/loops/front.mjs
+	/** The cards, first wins. `with`: only while the card has this class.
+	*  `hands`: the player's hands are on it, or it says what just happened: the notes wait for it (hud.js notesCovered()).
+	*  `on`: something the player took up is going on, or says how it went: the quiet minute begins when it has gone.
+	*  `offer`: it came by itself, or ('here') it is what the player has come to: that one does not wait for the quiet minute. */
+	var CARDS = Object.freeze([
+		{
+			id: "grip-card",
+			hands: true,
+			on: true
+		},
+		{
+			id: "viewer-card",
+			with: "look",
+			hands: true,
+			on: true
+		},
+		{
+			id: "mixer-card",
+			with: "run",
+			hands: true,
+			on: true
+		},
+		{
+			id: "viewer-card",
+			with: "over",
+			hands: true,
+			on: true
+		},
+		{
+			id: "mixer-card",
+			with: "over",
+			hands: true,
+			on: true
+		},
+		{ id: "regular-card" },
+		{ id: "request-card" },
+		{
+			id: "bigtip-card",
+			hands: true
+		},
+		{
+			id: "cold-card",
+			with: "urgent",
+			hands: true,
+			on: true
+		},
+		{
+			id: "cold-card",
+			with: "run",
+			on: true
+		},
+		{
+			id: "cold-card",
+			with: "over",
+			hands: true,
+			on: true
+		},
+		{
+			id: "hap-card",
+			with: "pass",
+			hands: true,
+			on: true
+		},
+		{
+			id: "mission-offer",
+			hands: true,
+			offer: "here"
+		},
+		{
+			id: "pg-offer",
+			offer: "here"
+		},
+		{
+			id: "viewer-card",
+			offer: "here"
+		},
+		{
+			id: "mixer-card",
+			offer: "here"
+		},
+		{
+			id: "cold-card",
+			offer: "here"
+		},
+		{
+			id: "hap-card",
+			with: "over",
+			hands: true,
+			on: true
+		},
+		{
+			id: "lost-line",
+			with: "over",
+			hands: true,
+			on: true
+		},
+		{
+			id: "gigs-tracker",
+			with: "paid",
+			hands: true
+		},
+		{
+			id: "hap-card",
+			with: "news",
+			hands: true
+		},
+		{
+			id: "lost-line",
+			with: "news",
+			hands: true,
+			offer: true
+		},
+		{
+			id: "hap-card",
+			with: "mine"
+		},
+		{
+			id: "lost-line",
+			with: "mine"
+		},
+		{
+			id: "hap-card",
+			offer: true
+		},
+		{
+			id: "lost-line",
+			offer: true
+		},
+		{
+			id: "gigs-tracker",
+			with: "one",
+			offer: true
+		},
+		{
+			id: "relic-radar",
+			offer: true
+		}
+	].map(Object.freeze));
+	/** The place of a card in the list as it is now: `has(class)` reads its classes. -1: not a card (the notes). */
+	function placeOf(id, has) {
+		for (let i = 0; i < CARDS.length; i++) if (CARDS[i].id === id && (!CARDS[i].with || has(CARDS[i].with))) return i;
+		return -1;
+	}
+	/** Does this card (as it is now) have the flag `flag` in the list? */
+	var is = (id, has, flag) => {
+		const i = placeOf(id, has);
+		return i >= 0 && Boolean(CARDS[i][flag]);
+	};
+	/** Are the player's hands on this card now, or does it say what just happened? */
+	var handsOn = (id, has) => is(id, has, "hands");
+	/** Does the card at place `i` of the list wait now? `quiet`: the minute after a game; `talk`: somebody is talking. */
+	var waits = (i, quiet, talk) => i >= 0 && Boolean(CARDS[i].offer) && (talk || quiet && CARDS[i].offer !== "here");
+	/**
+	* Set `behind` on every thing of the column: { id, up (it has something to say), has(class) }.
+	* `note`: 'up' while a note shows, 'going' while the last one fades out (a regular's ride, which waited for it, comes back
+	* then: regulars/card.js covered()), else null. `quiet`: the minute after a game; `talk`: somebody is talking.
+	* Returns the card in front, or null.
+	*/
+	function arrange(things, note = null, quiet = false, talk = false) {
+		let first = null, place = CARDS.length;
+		for (const t of things) {
+			if (!t.up) continue;
+			const i = placeOf(t.id, t.has);
+			if (i >= 0 && i < place && !waits(i, quiet, talk)) {
+				place = i;
+				first = t;
+			}
+		}
+		const alone = Boolean(first && CARDS[place].hands);
+		for (const t of things) if (t === first) t.behind = !alone && (note === "up" || note === "going" && t.id !== "regular-card");
+		else if (t.id === "hud-notes") t.behind = alone;
+		else t.behind = Boolean(first || note) || waits(placeOf(t.id, t.has), quiet, talk);
+		return first;
+	}
+	/**
+	* Is the card `id` the one in front, or would it be if it had something to say (as it is now; or with the class `cls`:
+	* 'over', how it ended; '' for none)? What a card says, its module does not say again in a note (owner, 2026-12-24: less
+	* on the screen); a note says it only while the card can not.
+	*/
+	function leads(things, id, cls = null, quiet = false, talk = false) {
+		const me = things.find((t) => t.id === id);
+		const mine = me ? placeOf(id, cls !== null ? (c) => c === cls : me.has) : -1;
+		if (waits(mine, quiet, talk)) return false;
+		return !things.some((t) => {
+			if (t === me || !t.up) return false;
+			const i = placeOf(t.id, t.has);
+			return i >= 0 && i < mine && !waits(i, quiet, talk);
+		});
+	}
+	/** The id of the notes' layer (hud-notes/). */
+	var NOTES = "hud-notes";
+	//#endregion
+	//#region visionos/core/loops-hud.mjs
+	/** front()'s answer: which one thing of the column the player sees now (0: none of it). */
+	var LOOPS_FRONT = Object.freeze({
+		none: 0,
+		[NOTES]: 1,
+		"request-card": 2,
+		"bigtip-card": 3
+	});
+	/** The column. `talking()`: hud.js `const talking = () => Boolean(captionWords() || part('race-card'));`, the host's. */
+	function createLoopsHud({ talking = () => false } = {}) {
+		const placed = [];
+		let hidden = null, hold = null, card = null, calm = false, rest = false;
+		let front = null;
+		const thing = (id) => placed.find((t) => t.id === id) ?? null;
+		/** hud.js slot('left', node, { order }): `placed.push({ node, id: node.id, order, up: false, behind: false, marked: false, has: (c) => node.classList.contains(c) })`. */
+		function slot(node) {
+			placed.push({
+				node,
+				id: node.id,
+				up: false,
+				there: false,
+				behind: false,
+				marked: false,
+				has: (c) => Boolean(node.has?.(c))
+			});
+		}
+		slot({
+			id: NOTES,
+			there: () => true,
+			calm: false
+		});
+		/** hud.js update(state), once a frame before the modules: `const off = !hud || hud.hidden || q;` (the game's HUD never hides on
+		*  the drive: off in the quiet alone), then the column's hold, card and calm, and `rest = Boolean(state?.rest);`. */
+		function update(state) {
+			hidden = Boolean(state?.quiet);
+			hold = Boolean(state?.hold);
+			card = Boolean(state?.card);
+			calm = Boolean(state?.calm);
+			rest = Boolean(state?.rest);
+		}
+		/**
+		* hud.js arrangeCards, once a frame after the modules' own frames. `note`: 'up' while a note shows, 'going' while the last one
+		* fades out (hud-notes/index.js: `old.classList.add('out'); setTimeout(() => old.remove(), 260);`), else null.
+		*/
+		function arrangeCards(note = null) {
+			if (hidden) {
+				front = null;
+				return;
+			}
+			for (const t of placed) {
+				t.there = Boolean(t.node.there());
+				t.up = t.there && (!calm || Boolean(t.node.calm));
+			}
+			front = arrange(placed, note, rest, talking());
+			for (const t of placed) if (t.behind !== t.marked) t.marked = t.behind;
+		}
+		/** hud.js shows(node, cls): `if (hidden !== false || hold || card || (calm && node.dataset.calm !== 'now') || coveredByCaption()) return false;
+		*  return leads(placed, node.id, cls, rest, talking());` */
+		function shows(id, cls = null) {
+			const t = thing(id);
+			if (hidden !== false || hold || card || calm && !t?.node.calm) return false;
+			return leads(placed, id, cls, rest, talking());
+		}
+		/** hud.js onScreen's part the column decides: `shows(node) && !node.hasAttribute('data-behind')`. */
+		function standing(id) {
+			const t = thing(id);
+			return Boolean(t) && shows(id) && !t.marked;
+		}
+		/** hud.js `const onScreen = (node) => !node.hidden && shows(node) && !node.hasAttribute('data-behind');` */
+		const onScreen = (id) => Boolean(thing(id)?.node.there()) && standing(id);
+		/** hud.js `const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || talking() || coveredByCaption();` */
+		const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || Boolean(talking());
+		/** What hud.js's CSS leaves of this thing on the screen: the column shown (`#loops-hud[hidden]`), not all of it hidden by a card
+		*  of the game's (`#loops-hud.card .loops-col>*`) nor by the calm screen, the notes alone in a hold (`#loops-hud.hold
+		*  .loops-col>:not([data-hold=keep])`), its node shown, and not waiting behind another (`.loops-col>[data-behind]`). */
+		function visible(id) {
+			const t = thing(id);
+			if (!t || hidden !== false || card || calm && !t.node.calm) return false;
+			if (hold && id !== "hud-notes") return false;
+			return Boolean(t.node.there()) && !t.marked;
+		}
+		/** The one thing the player sees now (LOOPS_FRONT): the note while `noteUp` (a note card is up) and the notes are visible, else
+		*  the card of the column that is. */
+		function frontNow(noteUp = false) {
+			if (noteUp && visible("hud-notes")) return LOOPS_FRONT[NOTES];
+			for (const t of placed) if (t.id !== "hud-notes" && visible(t.id)) return LOOPS_FRONT[t.id] ?? 0;
+			return LOOPS_FRONT.none;
+		}
+		return {
+			slot,
+			update,
+			arrange: arrangeCards,
+			shows,
+			standing,
+			onScreen,
+			notesCovered,
+			visible,
+			front: frontNow,
+			info: () => ({
+				hidden,
+				hold,
+				card,
+				calm,
+				rest,
+				front: front?.id ?? null,
+				behind: placed.filter((t) => t.marked).map((t) => t.id),
+				up: placed.filter((t) => t.up).map((t) => t.id)
+			})
+		};
+	}
+	//#endregion
+	//#region waterfront/big-tipper/rules.mjs
+	var BIG_TIP = Object.freeze({
+		chance: .05,
+		by: 30,
+		times: 2,
+		least: 2e3,
+		most: 8e3,
+		step: 500
+	});
+	/** The big tip for a fare that paid `fareCents`, in cents. */
+	function bigTipCents(fareCents) {
+		const c = Math.max(0, Number(fareCents) || 0) * BIG_TIP.times;
+		const stepped = Math.round(c / BIG_TIP.step) * BIG_TIP.step;
+		return Math.min(BIG_TIP.most, Math.max(BIG_TIP.least, stepped));
+	}
+	/** Can this fare (the game's `fare` event: { cents, mode }) have a big tipper at all? */
+	var eligible = (fare) => Boolean(fare) && fare.mode !== "ride_along" && Number(fare.cents) > 0;
+	/**
+	* Is this paid fare a big tipper? `record`: { since } (paid fares since the last big tip, before this one); `roll`: a number
+	* in [0, 1); `force`: a test switch (?bigtip=1) that makes the next one certain.
+	*/
+	function rollBigTip(record, roll, { force = false } = {}) {
+		const since = Math.max(0, Math.floor(Number(record?.since) || 0));
+		return force || since + 1 >= BIG_TIP.by || roll < BIG_TIP.chance;
+	}
+	/** The words of the two notes: the reveal first ("Big tipper!"), then what it paid. */
+	function revealWords(cents) {
+		const dollars = "$" + Math.round(cents / 100);
+		return {
+			first: {
+				title: "Big tipper!",
+				line: "Your rider is digging deep…"
+			},
+			then: {
+				title: "+" + dollars + " tip",
+				line: "A big tipper: " + dollars + " on top of the fare"
+			}
+		};
+	}
+	/** The reveal on its card (card.js): "Big tipper!" this long (s), then what it paid this long (s). Counted only while the card is
+	*  on the screen (loops/hud.js onScreen): a card that waits behind another, or for a menu, keeps its time. A drawn frame counts
+	*  at most `frameMost` s (the loops' own cap on a frame's time): a slow or stepped game shows each step for a few frames. */
+	var REVEAL = Object.freeze({
+		first: 1.6,
+		then: 4.2,
+		late: 12,
+		giveUp: 90,
+		frameMost: .1
+	});
+	/**
+	* Which words the card shows: 'first' ("Big tipper!"), 'then' (the amount), or null (done). `seen`: seconds the card has been on
+	* the screen; `late`: it came on the screen more than REVEAL.late s after the drop, so there is no suspense left to build: the
+	* amount alone.
+	*/
+	function revealStep(seen, { late = false } = {}) {
+		const s = Math.max(0, Number(seen) || 0);
+		if (late) return s < REVEAL.then ? "then" : null;
+		return s < REVEAL.first ? "first" : s < REVEAL.first + REVEAL.then ? "then" : null;
+	}
+	//#endregion
+	//#region waterfront/big-tipper/record.mjs
+	var KEY$1 = "fog-city-bigtip.v1";
+	function createBigTipRecord(storage = null) {
+		let data = {
+			since: 0,
+			paid: [],
+			total: 0,
+			count: 0
+		};
+		try {
+			const saved = JSON.parse(storage?.getItem?.("fog-city-bigtip.v1") ?? "null");
+			if (saved && Number.isSafeInteger(saved.since) && saved.since >= 0 && Array.isArray(saved.paid)) data = {
+				since: saved.since,
+				paid: saved.paid.filter((t) => typeof t === "string").slice(-64),
+				total: Math.max(0, saved.total | 0),
+				count: Math.max(0, saved.count | 0)
+			};
+		} catch {}
+		const save = () => {
+			try {
+				storage?.setItem?.(KEY$1, JSON.stringify(data));
+			} catch {}
+		};
+		return {
+			data: () => ({
+				...data,
+				paid: data.paid.slice()
+			}),
+			/** Was this trip already paid a big tip? */
+			has: (tripId) => data.paid.includes(String(tripId)),
+			/** A paid fare that was no big tipper. */
+			plain() {
+				data.since += 1;
+				save();
+			},
+			/** A big tip for `tripId` of `cents`. False when that trip already had one. */
+			tipped(tripId, cents) {
+				const id = String(tripId);
+				if (data.paid.includes(id)) return false;
+				data = {
+					since: 0,
+					paid: [...data.paid, id].slice(-64),
+					total: data.total + cents,
+					count: data.count + 1
+				};
+				save();
+				return true;
+			}
+		};
+	}
+	Object.freeze({
+		tone: TONES$1.gold,
+		paid: TONES$1.mint,
+		inMs: 260,
+		inScale: .92,
+		easing: Object.freeze([
+			.2,
+			1.4,
+			.4,
+			1
+		])
+	});
+	/**
+	* card.js createBigTipCard without its page: show(step, words) with step 'first' | 'then' | null (hidden), words = revealWords().
+	* `version` moves each time the step changes; `pops` counts the entrances (each step shown; the app plays them unless Reduce
+	* Motion is on, as card.js's `still`).
+	*/
+	function createBigTipCard() {
+		let shown = null, title = "", line = "", paid = false, version = 0, pops = 0;
+		/** card.js show(step, words). */
+		function show(step, words) {
+			if (step === shown) return;
+			shown = step;
+			version++;
+			if (!step) return;
+			const w = words?.[step] ?? {};
+			title = w.title ?? "";
+			line = w.line ?? "";
+			paid = step === "then";
+			pops++;
+		}
+		return {
+			show,
+			/** Its node is shown (card.js `node.hidden` false). */
+			there: () => Boolean(shown),
+			/** Its classes (`paid`: kept while it is hidden, as the node keeps it). */
+			has: (c) => c === "paid" && paid,
+			version: () => version,
+			/** card.js `info: () => ({ step: shown, title: title.textContent, line: line.textContent })` */
+			info: () => ({
+				step: shown,
+				title,
+				line
+			}),
+			/** What the app draws: null while hidden. `paid`: the amount (`.paid`, mint). */
+			text: () => shown ? {
+				step: shown,
+				title,
+				line,
+				paid: shown === "then",
+				pops
+			} : null
+		};
+	}
+	/**
+	* The big tipper. `host`: { storage (the drive's one store), meter ({ adjust(id, cents) }: the wallet), on(fn, types) (the
+	* drive's bus), note(n) (the HUD's notes), random() (the dice, in [0, 1)), force (index.js's `?bigtip=1`: the next paid fare
+	* is one), now() (the loops' clock, s), onScreen() (the card is on the screen now: the HUD column's onScreen) }.
+	*/
+	function createBigTipSession(host = {}) {
+		const record = createBigTipRecord(host.storage ?? null);
+		let force = Boolean(host.force), last = null;
+		const random = typeof host.random === "function" ? host.random : () => 1;
+		const now = typeof host.now === "function" ? host.now : () => 0;
+		const tipCard = createBigTipCard();
+		let show = null;
+		const said = [];
+		const note = (n) => {
+			const full = {
+				kind: "bigtip",
+				label: "Fare",
+				tone: "gold",
+				glyph: "$",
+				key: "bigtip",
+				priority: 1,
+				...n
+			};
+			said.push(full);
+			if (said.length > 24) said.shift();
+			try {
+				host.note?.(full);
+			} catch {}
+		};
+		host.on?.((e) => {
+			if (e.type !== "fare" || !eligible(e) || !e.tripId || record.has(e.tripId)) return;
+			if (!rollBigTip(record.data(), random(), { force })) {
+				record.plain();
+				return;
+			}
+			force = false;
+			const cents = bigTipCents(e.cents);
+			if (!record.tipped(e.tripId, cents)) return;
+			last = {
+				tripId: e.tripId,
+				cents,
+				fare: e.cents
+			};
+			try {
+				Promise.resolve(host.meter?.adjust?.("bigtip:" + e.tripId, cents)).catch(() => {});
+			} catch {}
+			show = {
+				words: revealWords(cents),
+				born: now(),
+				seen: 0,
+				met: false,
+				late: false
+			};
+		}, ["fare"]);
+		/** index.js frame(f). */
+		function frame(f) {
+			if (!show) return;
+			const t = now();
+			if (!show.met && t - show.born > REVEAL.giveUp) {
+				note({
+					...show.words.then,
+					tone: "mint",
+					key: "bigtip-paid"
+				});
+				tipCard.show(null);
+				show = null;
+				return;
+			}
+			tipCard.show(revealStep(show.seen, show.met ? show : { late: t - show.born > REVEAL.late }), show.words);
+			if (host.onScreen?.()) {
+				if (!show.met) {
+					show.met = true;
+					show.late = t - show.born > REVEAL.late;
+					tipCard.show(revealStep(0, show), show.words);
+				}
+				show.seen += Math.min(REVEAL.frameMost, Math.max(0, Number(f?.ticks) || 0) / 60);
+			}
+			if (!revealStep(show.seen, show)) {
+				tipCard.show(null);
+				show = null;
+			}
+		}
+		return {
+			frame,
+			/** index.js `info: () => ({ ...record.data(), last, force, rules: BIG_TIP, card: tipCard?.info?.() ?? null, showing: show && { seen: show.seen, late: show.late } })` */
+			info: () => ({
+				...record.data(),
+				last,
+				force,
+				rules: BIG_TIP,
+				card: tipCard.info(),
+				showing: show && {
+					seen: show.seen,
+					late: show.late
+				}
+			}),
+			/** The card's node for the HUD column (hud.js slot: its id, whether it is shown, its classes, data-calm="now"). */
+			node: Object.freeze({
+				id: "bigtip-card",
+				there: () => tipCard.there(),
+				has: (c) => tipCard.has(c),
+				calm: true
+			}),
+			card: () => tipCard.text(),
+			version: () => tipCard.version(),
+			said: () => said.slice()
 		};
 	}
 	Object.freeze([
@@ -178504,7 +179104,7 @@ off: 1200 });
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 97;
+	var CORE_VERSION = 98;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -178934,7 +179534,9 @@ off: 1200 });
 		"rank",
 		"careerVersion",
 		"noteVersion",
-		"requestVersion"
+		"requestVersion",
+		"bigtipVersion",
+		"loopsFront"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -181414,6 +182016,29 @@ off: 1200 });
 			shiftCard: () => run?.state() === FARE_RUN_STATES.over,
 			claimed: () => false
 		});
+		const loopsHud = harness ? null : createLoopsHud({ talking: () => Boolean(race) && (race.captionWords() || race.phase() === "offered" || race.cardLeft() !== null) });
+		if (loopsHud && requests) loopsHud.slot(requests.node);
+		let bigtipDice = (Number.isFinite(options.bigtipSeed) ? options.bigtipSeed : 1779033703) | 0;
+		const bigtipRand = typeof options.bigtipRandom === "function" ? options.bigtipRandom : () => {
+			bigtipDice = bigtipDice + 2654435769 | 0;
+			let t = bigtipDice ^ bigtipDice >>> 16;
+			t = Math.imul(t, 569420461);
+			t ^= t >>> 15;
+			t = Math.imul(t, 1935289751);
+			t ^= t >>> 15;
+			return (t >>> 0) / 4294967296;
+		};
+		const bigtip = harness || options.bigtip === false ? null : createBigTipSession({
+			storage: hintStore,
+			meter: ownMeter ? walletMeter : null,
+			on: bus.on,
+			note: (n) => notes?.note(n, loopMs()),
+			random: bigtipRand,
+			force: options.bigtipForce === true,
+			now: () => loopsT,
+			onScreen: () => Boolean(loopsHud?.onScreen("bigtip-card"))
+		});
+		if (loopsHud && bigtip) loopsHud.slot(bigtip.node);
 		let getawayDice = 2654435769;
 		const getawayRand = () => {
 			getawayDice = getawayDice + 2654435769 | 0;
@@ -182798,7 +183423,7 @@ off: 1200 });
 		* missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
 		*/
 		function stepFlow(guided) {
-			if (!flow && !career && !notes && !requests) return;
+			if (!flow && !career && !notes && !requests && !bigtip) return;
 			const g = {
 				mode: guided ? "tour" : "driver",
 				car,
@@ -182823,11 +183448,13 @@ off: 1200 });
 				calm: false
 			};
 			const notesHold = notes ? notesBusy() : false;
+			const notesCovered = Boolean(loopsHud?.notesCovered());
 			if (notes) notes.frame(loopMs(), {
 				hold: notesHold,
-				covered: false
+				covered: notesCovered
 			});
 			loopsNow = loopState(g, look);
+			loopsHud?.update(loopsNow);
 			if (loopsNow.racing && !loopsRaced) notes?.dismiss();
 			loopsRaced = loopsNow.racing;
 			loopsT += DT$1;
@@ -182841,12 +183468,16 @@ off: 1200 });
 			if (career) career.frame(f);
 			if (options.careerGame) options.careerGame(f, {
 				ms: loopMs(),
-				notesHold
+				notesHold,
+				notesCovered
 			});
 			if (flow) flow.frame(g, loopsNow);
 			if (options.flowGame) options.flowGame(g, look);
 			if (requests) requests.frame(f);
 			if (options.requestsGame) options.requestsGame(f);
+			if (bigtip) bigtip.frame(f);
+			if (options.bigtipGame) options.bigtipGame(f);
+			loopsHud?.arrange(notes ? notes.state(loopMs()) : null);
 		}
 		/**
 		* loops/index.js attachNotes `busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') ||
@@ -182858,7 +183489,7 @@ off: 1200 });
 		function notesBusy() {
 			if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;
 			const lively = run?.shown();
-			return Boolean(lively?.note) || Boolean(lively?.rating);
+			return Boolean(lively?.note) || Boolean(lively?.rating) || Boolean(loopsHud?.notesCovered());
 		}
 		/** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
 		const PAD_AT_REST = Object.freeze({
@@ -183766,7 +184397,9 @@ off: 1200 });
 				rank: career ? career.chip().rank : 0,
 				careerVersion: career ? career.version() : 0,
 				noteVersion: notes ? notes.version() : 0,
-				requestVersion: requests ? requests.version() : 0
+				requestVersion: requests ? requests.version() : 0,
+				bigtipVersion: bigtip ? bigtip.version() : 0,
+				loopsFront: loopsHud ? loopsHud.front(Boolean(notes?.card())) : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -183796,7 +184429,7 @@ off: 1200 });
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 97,
+				coreVersion: 98,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -184426,6 +185059,26 @@ off: 1200 });
 			requestNotes: () => requests ? requests.said() : null,
 			/** Test hook (fare-requests/index.js ask): the next rider who gets in asks for `kind`; the kind, or null. */
 			askRequest: (kind) => requests ? requests.ask(kind) : null,
+			/**
+			* The big tipper's card as the game's card.js shows it now (bigtip-session.mjs card: { step ('first': "Big tipper!", 'then': the
+			* amount), title, line, paid (the amount, in mint), pops (its entrances so far) }), with its version, or null without the big
+			* tipper. `card` is null while no card is up.
+			*/
+			bigTipText: () => bigtip ? {
+				version: bigtip.version(),
+				card: bigtip.card()
+			} : null,
+			/** What the big tipper knows (big-tipper/index.js info(): the record, the last big tip, the card, the reveal), or null. */
+			bigTipInfo: () => bigtip ? bigtip.info() : null,
+			/** The notes the big tipper gave (an amount never seen on its card), the oldest first, or null. */
+			bigTipNotes: () => bigtip ? bigtip.said() : null,
+			/** The HUD's left column (loops/hud.js info(): its hold and card, the card in front, who waits behind, who is up), or null. */
+			loopsColumn: () => loopsHud ? loopsHud.info() : null,
+			/** The column's part of hud.js onScreen for the card `id` (`shows(node) && !node.hasAttribute('data-behind')`): a test's game
+			*  card asks it with its own node's `hidden`. */
+			loopsStanding: (id) => Boolean(loopsHud?.standing(id)),
+			/** The loops' own seconds (loops/index.js `t`: the big tipper's clock and the requests' record's), the sum of the ticks they ran. */
+			loopsSeconds: () => loopsT,
 			/** The drive's bus's last events (game-events.mjs recent(): `{ ...detail, type, at }`, the oldest first). */
 			gameEvents: (n = 60) => bus.recent(n),
 			/** Hear the game's bus as the page's modules hear it (game-events.mjs onGameEvent: `fn(e)` for each event of `types`). */
@@ -185433,6 +186086,11 @@ off: 1200 });
 			* quiet, air, drift; not on a fare the game drives). The kind taken, or "" for none.
 			*/
 			askRequest: (kind) => core.askRequest(String(kind)) ?? "",
+			/**
+			* The big tipper's card as the game's card.js shows it now, as JSON: { version, card } with card { step ('first', 'then'), title,
+			* line, paid, pops } or null while no card is up; null without the big tipper. Read it when the frame's bigtipVersion moves.
+			*/
+			bigTipText: () => JSON.stringify(core.bigTipText()),
 			/** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
 			garageKey: (k) => core.garageKey(String(k)),
 			/** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

@@ -179,15 +179,15 @@ const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
 /**
  * A drive core with the game's own career and notes beside it: the game's attachCareer hears the core's bus
  * (`core.onGameEvent`) on the core's loops' clock (`core.loopsMs()`), and frames with the core's loops (the core's
- * `careerGame` hook, in the career's place among the loops: the frame of each tick, the time, and whether the notes are held, as
- * the core's are). The career frames before the flow, as MODULES runs them: a chain banked is the chip's on the next frame.
+ * `careerGame` hook, in the career's place among the loops: the frame of each tick, the time, and whether the notes are held and
+ * covered, as the core's are). The career frames before the flow, as MODULES runs them: a chain banked is the chip's on the next frame.
  */
 function beside(make) {
-  let hold = false, game = null;
-  const core = make({ careerGame: (f, at) => { hold = at.notesHold; game.notesFrame(at.ms); game.frame(f); } });
+  let hold = false, covered = false, game = null;
+  const core = make({ careerGame: (f, at) => { hold = at.notesHold; covered = at.notesCovered; game.notesFrame(at.ms); game.frame(f); } });
   const gameDoor = door(), gameWallet = wallet();
   game = gameCareer({ storage: store(), meter: gameWallet, on: core.onGameEvent, door: gameDoor, challenges: () => core.playgroundInfo()?.markers ?? [],
-    roads: slice.roads, busy: () => hold, now: () => core.loopsMs() });
+    roads: slice.roads, busy: () => hold, covered: () => covered, now: () => core.loopsMs() });
   const ranks = [];
   core.onGameEvent((e) => ranks.push({ ...e }), 'rank');
   return { core, game, gameWallet, gameDoor, ranks,
