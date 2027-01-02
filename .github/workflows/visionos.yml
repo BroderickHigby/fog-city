@@ -178,8 +178,9 @@ jobs:
     runs-on: ${{ matrix.mac }}
     # (macos-26-intel's kit tests alone ran past the hour from Dec 18: the whole job then stopped
     # before the visionOS type-check; on Dec 31 macos-15-intel's kit tests took 68 minutes and the
-    # job stopped at 100 in the posing step, before the type-check and the icon)
-    timeout-minutes: 130
+    # job stopped at 100 in the posing step, before the type-check and the icon; on Jan 2 macos-26-intel's
+    # kit tests took 72 minutes and the job stopped at 130 in the posing step, before the type-check)
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
