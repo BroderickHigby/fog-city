@@ -604,6 +604,10 @@ export function createBridge(sliceText, options = {}) {
     garageInfo: () => JSON.stringify(core.garageInfo()),
     /** What the garage screen shows (core/progress-session.mjs text), as JSON text; read when the frame's garageVersion moves. */
     garageText: () => JSON.stringify(core.garageText()),
+    /** The free-roam flow's card (core/flow-session.mjs card), as JSON text or "null"; read when the frame's flowVersion moves. */
+    flowText: () => JSON.stringify(core.flowText()),
+    /** The flow's record written now (flow/index.js on pagehide): the app has left sight. */
+    flowFlush: () => { core.flowFlush(); },
     /** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
     garageKey: (k) => core.garageKey(String(k)),
     /** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

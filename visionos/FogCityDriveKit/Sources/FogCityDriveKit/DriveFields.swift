@@ -62,6 +62,10 @@ public enum FrameField: Int, CaseIterable {
     // the game's garage and shop (visionos/core/progress-session.mjs, progress/index.js): 1 while it is
     // open, and a count that moves whenever what it shows moves, so DriveCore.garageText() is read only then
     case garage, garageVersion
+    // the game's free-roam flow card (visionos/core/flow-session.mjs, flow/view.js): its state (FlowCard.State in the
+    // order 0 hidden, 1 live, 2 banked, 3 lost, 4 watch out), and a count that moves whenever the card moves, so
+    // DriveCore.flowCard() is read only then
+    case flow, flowVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }

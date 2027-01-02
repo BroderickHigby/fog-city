@@ -47,6 +47,8 @@ import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_PROPS, PARK_PRO
 import { gameParkLife, coreFigureParts, PARK_LIFE_FILE } from './game-park-life.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { groveVariant, groveRule } from './near-trees.mjs';
+import { runFlowDrive } from './flow-drives.mjs';
+import { FLOW_CARD } from '../core/flow-session.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -2750,10 +2752,56 @@ export async function exportParkBodiesReference() {
   });
 }
 
+export const FLOW_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-flow.json', import.meta.url);
+
+/**
+ * The free-roam flow's card along FLOW_DRIVE (tools/flow-drives.mjs: the guided cab, then by hand in the traffic: 60 mph, flat out and
+ * a drift banked, a crash, and the guided cab again), through the bridge as the app reads it (the frame's flowVersion moving, then
+ * flowText()), for the kit's JavaScriptCore replay (FlowCardTests). The script is the bridge's calls: a 'steer' phase's stick is the
+ * guided cab's steering of that tick, so each of its ticks is a call of its own (runs of one call are joined). Each tick the wallet's
+ * answer comes before the next, as a JSContext hands it over when the call that asked returns. tests/flow.spec-node.mjs holds the
+ * core's flow to the game's own, tick by tick.
+ */
+export async function exportFlowReference() {
+  const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const drain = () => new Promise((resolve) => setImmediate(resolve));
+  const core = createDriveCore(sliceText, { traffic: true });
+  const calls = [], seen = [];
+  let last = -1;
+  await runFlowDrive(core, async (frame, events, tick, method, input) => {
+    calls.push(bridgeCall(method, input));
+    await drain();
+    if (frame.flowVersion !== last) { last = frame.flowVersion; seen.push(JSON.stringify(core.flowText())); }
+  });
+  const script = [];
+  for (const call of calls) {
+    const step = script[script.length - 1];
+    if (step && step.call.every((v, k) => v === call[k])) step.ticks++; else script.push({ ticks: 1, call });
+  }
+  const bridge = createBridge(sliceText, { traffic: true });
+  const at = FRAME_FIELDS.indexOf('flowVersion'), state = FRAME_FIELDS.indexOf('flow');
+  const cards = [];
+  let tick = 0;
+  last = -1;
+  for (const { ticks, call } of script) for (let i = 0; i < ticks; i++, tick++) {
+    const f = bridge.tick(...call);
+    bridge.events();
+    await drain();
+    if (f[at] === last) continue;
+    last = f[at];
+    cards.push({ tick, flow: f[state], version: f[at], card: JSON.parse(bridge.flowText()) });
+  }
+  if (cards.length !== seen.length || cards.some((c, k) => JSON.stringify(c.card) !== seen[k])) throw new Error('the bridge\'s flow cards along the drive are not the core\'s');
+  const states = new Set(cards.map((c) => c.card.state));
+  if (['live', 'bank', 'bust', ''].some((s) => !states.has(s)) || !cards.some((c) => c.card.move === 'Drift')) throw new Error(`the flow reference shows ${[...states].join(', ')}`);
+  return { source: 'waterfront/flow/index.js attachFlow and view.js createFlowView (core/flow-session.mjs)', states: FLOW_CARD, ticks: tick, script, cards };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors'], [FAN_BODIES_REFERENCE_FILE, text(await exportFanBodiesReference()), 'reference fan bodies'], [CROWD_BODIES_REFERENCE_FILE, text(await exportCrowdBodiesReference()), 'reference crowd bodies'], [PARK_BODIES_REFERENCE_FILE, text(await exportParkBodiesReference()), 'reference park bodies']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors'], [FAN_BODIES_REFERENCE_FILE, text(await exportFanBodiesReference()), 'reference fan bodies'], [CROWD_BODIES_REFERENCE_FILE, text(await exportCrowdBodiesReference()), 'reference crowd bodies'], [PARK_BODIES_REFERENCE_FILE, text(await exportParkBodiesReference()), 'reference park bodies'],
+    [FLOW_REFERENCE_FILE, text(await exportFlowReference()), 'reference flow']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

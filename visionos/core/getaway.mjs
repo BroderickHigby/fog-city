@@ -361,6 +361,8 @@ export function createGetaway(host) {
     holds: () => run.holds(),
     live: () => run.live(),
     phase: () => run.phase(),
+    /** Is the list after a race up (race-end's `__fogRaceEnd.up()`, which the loops read as a card on the screen)? */
+    listUp: () => choice.up(),
     /** The list's pad (race-end/view.js pad): new presses. True when the list took them. */
     pad({ left = false, right = false, up = false, down = false, a = false, b = false } = {}) {
       if (!choice.up()) return false;

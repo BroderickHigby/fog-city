@@ -903,6 +903,18 @@ public final class DriveCore {
         decoded(GarageText.self, "garageText")
     }
 
+    /// The free-roam flow's card as the game's view.js shows it now (core/flow-session.mjs); read it when the
+    /// frame's flowVersion moves. Nil from a core without the flow.
+    public func flowCard() -> FlowCard? {
+        decoded(FlowCard.self, "flowText")
+    }
+
+    /// Write what the flow's record has not written yet (flow/index.js, on pagehide and a hidden tab): the drive
+    /// has left sight. Its "store" event comes with the core's next events.
+    public func flowFlush() {
+        call("flowFlush") { _ in }
+    }
+
     /// A key in the garage (garage-view.js's keys and pad). True when the screen took it.
     @discardableResult
     public func garageKey(_ key: GarageKey) -> Bool {

@@ -1930,9 +1930,9 @@ var FogCityDriveCore = (function(exports) {
 	/** The box round the houses of a tile, null when it has none. A packed tile stays packed. */
 	function housesReach(tile) {
 		const houses = packedTiles.get(tile);
-		return houses ? houses.reach : reachOf(boxesOf(tile.buildings));
+		return houses ? houses.reach : reachOf$1(boxesOf(tile.buildings));
 	}
-	function reachOf(boxes) {
+	function reachOf$1(boxes) {
 		let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
 		for (let k = 0; k < boxes.length; k += 4) {
 			minX = Math.min(minX, boxes[k]);
@@ -4320,7 +4320,7 @@ var FogCityDriveCore = (function(exports) {
 	var isRows = (props) => !Array.isArray(props);
 	/** Props read, put in order or packed between two pauses. */
 	var STEP_PROPS = 4e3;
-	function whole$1(steps) {
+	function whole$2(steps) {
 		for (;;) {
 			const step = steps.next();
 			if (step.done) return step.value;
@@ -4501,7 +4501,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** Every prop in the world (built on first use). */
 	function propIndex(world) {
-		return indexes.get(world) ?? whole$1(propIndexSteps(world));
+		return indexes.get(world) ?? whole$2(propIndexSteps(world));
 	}
 	/** propIndex in steps, for a page that indexes the citywide props while the game runs. */
 	function* propIndexSteps(world) {
@@ -11320,7 +11320,7 @@ var FogCityDriveCore = (function(exports) {
 		return 1 / s.kg + a * cx + b * cy + c * cz;
 	}
 	/** An impulse (jx, jy, jz) at r from the center. Changes `s`. A sleeping body needs wake() too. */
-	function push$1(s, rx, ry, rz, jx, jy, jz) {
+	function push$2(s, rx, ry, rz, jx, jy, jz) {
 		s.vx += jx / s.kg;
 		s.vy += jy / s.kg;
 		s.vz += jz / s.kg;
@@ -11425,7 +11425,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < BODY$2.rounds; i++) for (const c of touching) {
 			let v = velocityAt(s, c.rx, c.ry, c.rz);
 			const n = Math.max(0, c.n + (c.aim - v[1]) / c.up);
-			push$1(s, c.rx, c.ry, c.rz, 0, n - c.n, 0);
+			push$2(s, c.rx, c.ry, c.rz, 0, n - c.n, 0);
 			c.n = n;
 			v = velocityAt(s, c.rx, c.ry, c.rz);
 			let tx = c.tx - v[0] / c.gx, tz = c.tz - v[2] / c.gz;
@@ -11434,7 +11434,7 @@ var FogCityDriveCore = (function(exports) {
 				tx *= most / l;
 				tz *= most / l;
 			}
-			push$1(s, c.rx, c.ry, c.rz, tx - c.tx, 0, tz - c.tz);
+			push$2(s, c.rx, c.ry, c.rz, tx - c.tx, 0, tz - c.tz);
 			c.tx = tx;
 			c.tz = tz;
 		}
@@ -18480,7 +18480,7 @@ var FogCityDriveCore = (function(exports) {
 	* half length and width; `bodies` are { key, x, z, heading, hl, hw, vx, vz }. `memory` maps a key to
 	* the tick it last counted. Returns { memory, keys }.
 	*/
-	function nearMisses(car, bodies, memory, tick, hl = 2.36, hw = .95) {
+	function nearMisses$1(car, bodies, memory, tick, hl = 2.36, hw = .95) {
 		const keys = [];
 		if (car.speed < NEAR_MISS.minSpeed || (car.sinceContact ?? 99) < NEAR_MISS.contactQuiet) return {
 			memory,
@@ -18492,7 +18492,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const b of bodies) {
 			if (!b?.key || (next.get?.(b.key) ?? -Infinity) > tick - NEAR_MISS.every) continue;
 			if (Math.hypot(vx - (b.vx ?? 0), vz - (b.vz ?? 0)) < NEAR_MISS.relSpeed) continue;
-			const gap = boxGap(car.x, car.z, car.heading, hl, hw, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
+			const gap = boxGap$1(car.x, car.z, car.heading, hl, hw, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
 			if (gap > 0 && gap <= NEAR_MISS.clearance) {
 				if ((b.x - car.x) * fx + (b.z - car.z) * fz > hl) continue;
 				if (next === memory) next = new Map(memory);
@@ -18506,7 +18506,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** The gap between two boxes (separating axis, approximate: the larger axis gap, 0 if they overlap). */
-	function boxGap(ax, az, ah, ahl, ahw, bx, bz, bh, bhl, bhw) {
+	function boxGap$1(ax, az, ah, ahl, ahw, bx, bz, bh, bhl, bhw) {
 		let worst = -Infinity;
 		for (const h of [
 			ah,
@@ -19682,7 +19682,7 @@ var FogCityDriveCore = (function(exports) {
 			nx /= l;
 			nz /= l;
 			j *= l;
-			push$1(s, ax, ay, az, j * nx, 0, j * nz);
+			push$2(s, ax, ay, az, j * nx, 0, j * nz);
 			if (s.kg < KNOCK.heavyKg) s.vy = Math.max(s.vy, Math.min(KNOCK.hopMost, KNOCK.hop * vn) * (1 - s.kg / KNOCK.heavyKg));
 			wake(s);
 			s.struck = clock;
@@ -19784,7 +19784,7 @@ var FogCityDriveCore = (function(exports) {
 					if (vn < 1 || d > f.r + reach$3(s, nx, nz) || span$1(s)[0] > (it.y ?? 0) + 1) continue;
 					const other = free(it), ay = clamp$28(s.y, other.floor + .1, other.floor + 2 * other.half[1]) - other.y;
 					const j = 1.1 * vn / (1 / s.kg + give(other, 0, ay, 0, nx, 0, nz));
-					push$1(other, 0, ay, 0, j * nx, 0, j * nz);
+					push$2(other, 0, ay, 0, j * nx, 0, j * nz);
 					s.vx -= j * nx / s.kg;
 					s.vz -= j * nz / s.kg;
 					shedParts(it, other);
@@ -33266,7 +33266,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 	var ELECTRIC_SETS = /* @__PURE__ */ new Set();
-	var STORE_KEY$2 = "fogcity.engine";
+	var STORE_KEY$3 = "fogcity.engine";
 	/** How much of the road roar plays under a recorded or synthesised engine. */
 	var ROAD_SHARE = .5;
 	/** The road goes on growing above 55 mph, so that speed is heard: this much more of it at 123 mph (deep, never a rush of wind). */
@@ -33279,14 +33279,14 @@ var FogCityDriveCore = (function(exports) {
 		const asked = new URLSearchParams(search).get("engine");
 		try {
 			if (asked === "default") {
-				store?.removeItem(STORE_KEY$2);
+				store?.removeItem(STORE_KEY$3);
 				return null;
 			}
 			if (asked) {
-				store?.setItem(STORE_KEY$2, asked);
+				store?.setItem(STORE_KEY$3, asked);
 				return asked;
 			}
-			return store?.getItem(STORE_KEY$2) ?? null;
+			return store?.getItem(STORE_KEY$3) ?? null;
 		} catch {
 			return asked && asked !== "default" ? asked : null;
 		}
@@ -35095,7 +35095,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/passenger-door.mjs
-	var EVENTS = {
+	var EVENTS$1 = {
 		board: BOARD.events,
 		alight: ALIGHT.events,
 		"door-in": DOOR_IN,
@@ -35131,7 +35131,7 @@ var FogCityDriveCore = (function(exports) {
 				previousMode = mode;
 				previousTime = time;
 				if (!mode) return null;
-				const events = EVENTS[mode];
+				const events = EVENTS$1[mode];
 				if (crossed(before, time, events.shut)) return "shut";
 				if (crossed(before, time, events.latch)) return "unlatch";
 				return null;
@@ -36444,7 +36444,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	/** Takes speed out of a body that has come to rest, until it lies still. */
-	function settle$1(body, k = .12) {
+	function settle$2(body, k = .12) {
 		for (let i = 0; i < 14; i++) body.was[i] = mix$2(body.was[i], body.p[i], k);
 	}
 	var poseOf = (P) => {
@@ -37175,7 +37175,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			case "lie":
 				if (f.t < .5 && f.body) {
-					settle$1(f.body);
+					settle$2(f.body);
 					stepFall(f.body, {
 						wall: (x, z) => env.wall(x, z),
 						height: (x, z) => env.height(x, z),
@@ -87930,12 +87930,12 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/fixed.mjs
 	/** x in whole units (100: hundredths), or NaN where only the text can tell. */
-	function whole(x, unit) {
+	function whole$1(x, unit) {
 		const v = x * unit, n = Math.round(v);
 		return Math.abs(v - n) < .499 && n < 0xe8d4a51000 && n > -0xe8d4a51000 ? n : NaN;
 	}
 	var millimeters = (x) => {
-		const n = whole(x, 1e3);
+		const n = whole$1(x, 1e3);
 		return n === n ? n : Math.round(+x.toFixed(3) * 1e3);
 	};
 	/** One number for a point on the ground, the same for points that agree to the millimeter (up to 50 km from the origin). */
@@ -87995,7 +87995,7 @@ var FogCityDriveCore = (function(exports) {
 		12,
 		24
 	]);
-	var count$1 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
+	var count$2 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
 	var text = (t) => JSON.stringify({
 		failed: t.failed,
 		smooth: t.smooth,
@@ -88023,8 +88023,8 @@ var FogCityDriveCore = (function(exports) {
 				t = JSON.parse(get("fogcity.quality.auto.tries") ?? "null");
 			} catch {}
 			return t && typeof t === "object" ? {
-				failed: count$1(t.failed),
-				smooth: count$1(t.smooth),
+				failed: count$2(t.failed),
+				smooth: count$2(t.smooth),
 				try: [
 					"next",
 					"open",
@@ -118827,7 +118827,7 @@ var FogCityDriveCore = (function(exports) {
 		[-2235.9, -1365.55],
 		[-2381.86, -1341.91]
 	];
-	var STREET = Object.freeze({
+	var STREET$1 = Object.freeze({
 		west: -2381.86,
 		east: -1657.92,
 		half: 5.5
@@ -138143,7 +138143,7 @@ var FogCityDriveCore = (function(exports) {
 	/** crowd.js crowdPlan, word for word: the walkers of both sidewalks, the queues at the crab stands, the sign's photographers. */
 	function crowdPlan(count = 84) {
 		const people = [];
-		const span = STREET.east - STREET.west;
+		const span = STREET$1.east - STREET$1.west;
 		for (let i = 0; i < count; i++) {
 			const [off, dir] = LANES[i % LANES.length];
 			people.push({
@@ -138151,7 +138151,7 @@ var FogCityDriveCore = (function(exports) {
 				seed: 7100 + i,
 				off: off + (rand$1(i, 3) - .5) * .5,
 				dir,
-				x0: STREET.west + 6 + rand$1(i, 1) * (span - 12),
+				x0: STREET$1.west + 6 + rand$1(i, 1) * (span - 12),
 				speed: 1.05 + rand$1(i, 2) * .45,
 				height: 1.55 + rand$1(i, 4) * .35,
 				build: rand$1(i, 5) * 1.4 - .6
@@ -138222,7 +138222,7 @@ var FogCityDriveCore = (function(exports) {
 			posedAt = plan.map(() => 0);
 			live = false;
 			drawn = 0;
-			const [ox, oz] = streetPoint$1((STREET.west + STREET.east) / 2, 0);
+			const [ox, oz] = streetPoint$1((STREET$1.west + STREET$1.east) / 2, 0);
 			layout = {
 				origin: [
 					ox,
@@ -138242,14 +138242,14 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function step(seconds, eye) {
 			frame++;
-			const span = STREET.east - STREET.west;
+			const span = STREET$1.east - STREET$1.west;
 			const here = [], shown = new Array(plan.length).fill(false), parts = new Array(plan.length).fill(null);
 			for (let i = 0; i < plan.length; i++) {
 				const p = plan[i];
 				let x, off, heading, pose;
 				if (p.kind === "walk") {
-					const run = ((p.x0 - STREET.west + p.dir * p.speed * seconds) % span + span) % span;
-					x = STREET.west + run;
+					const run = ((p.x0 - STREET$1.west + p.dir * p.speed * seconds) % span + span) % span;
+					x = STREET$1.west + run;
 					off = p.off;
 				} else {
 					x = p.x;
@@ -146099,9 +146099,9 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/sticky/store.mjs
-	var STORE_KEY$1 = "fog-city-sticky.v1";
+	var STORE_KEY$2 = "fog-city-sticky.v1";
 	var key = OPENING_RECORD.id;
-	var fresh = () => ({
+	var fresh$1 = () => ({
 		bestShift: 0,
 		shifts: [],
 		[key]: {
@@ -146113,7 +146113,7 @@ var FogCityDriveCore = (function(exports) {
 		rides: 0
 	});
 	function createStore(storage = null) {
-		let data = fresh();
+		let data = fresh$1();
 		try {
 			const saved = JSON.parse(storage?.getItem("fog-city-sticky.v1") ?? "null");
 			if (saved && typeof saved === "object") data = {
@@ -146125,11 +146125,11 @@ var FogCityDriveCore = (function(exports) {
 				}
 			};
 		} catch {
-			data = fresh();
+			data = fresh$1();
 		}
 		const save = () => {
 			try {
-				storage?.setItem(STORE_KEY$1, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$2, JSON.stringify(data));
 			} catch {}
 		};
 		return {
@@ -146193,7 +146193,7 @@ var FogCityDriveCore = (function(exports) {
 	/** True when this browser has paid the opening race's $1,000 before. */
 	function openingPrizePaid(storage = null) {
 		if (read$1(storage, "fog-city-opening-prize.v1")?.paid === true) return true;
-		const runs = read$1(storage, STORE_KEY$1)?.[OPENING_RECORD.id]?.runs;
+		const runs = read$1(storage, STORE_KEY$2)?.[OPENING_RECORD.id]?.runs;
 		return Number.isInteger(runs) && runs > 0;
 	}
 	/** The prize of one page: paid() before the finish, pay() once the $1,000 is booked. */
@@ -146301,20 +146301,20 @@ var FogCityDriveCore = (function(exports) {
 	var FOOT = .3048;
 	var MILE = 1609.344;
 	var num = (v) => Number.isFinite(v) ? v : 0;
-	var groups = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	var groups$1 = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 	/** Whole feet: "82", "1,250". */
-	var feet = (m) => groups(Math.round(Math.max(0, num(m)) / FOOT));
+	var feet = (m) => groups$1(Math.round(Math.max(0, num(m)) / FOOT));
 	/** Miles to a tenth (whole from 100 on): "0.4", "48.4", "1,962". */
 	function miles(m) {
 		const mi = Math.max(0, num(m)) / MILE;
-		return mi < 99.95 ? mi.toFixed(1) : groups(Math.round(mi));
+		return mi < 99.95 ? mi.toFixed(1) : groups$1(Math.round(mi));
 	}
 	/** A distance to a place, rounded so it does not pretend to aim: "15 ft", "60 ft", "450 ft", "0.3 mi", "12 mi". */
 	function distanceText(m) {
 		const ft = Math.max(0, num(m)) / FOOT;
 		if (ft < 475) return (ft < 30 ? Math.round(ft / 5) * 5 : ft < 100 ? Math.round(ft / 10) * 10 : Math.round(ft / 50) * 50) + " ft";
 		const mi = ft * FOOT / MILE;
-		return (mi < 9.95 ? mi.toFixed(1) : groups(Math.round(mi))) + " mi";
+		return (mi < 9.95 ? mi.toFixed(1) : groups$1(Math.round(mi))) + " mi";
 	}
 	/** A distance that counts down while you drive ("camera in 340 ft"): whole feet to 10 under 1,000 ft, else miles. */
 	function countdownText(m) {
@@ -148910,7 +148910,7 @@ var FogCityDriveCore = (function(exports) {
 		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
 		return (loose ? Math.max(.6, ramp$2(S.slip[0], S.slip[1], slip)) : ramp$2(S.slip[0], S.slip[1], slip)) * ramp$2(S.speed[0], S.speed[1], v);
 	}
-	function count(sim, key, rate, dt) {
+	function count$1(sim, key, rate, dt) {
 		const d = (sim.debt.get(key) ?? 0) + rate * dt, n = Math.floor(d);
 		sim.debt.set(key, d - n);
 		return n;
@@ -148925,7 +148925,7 @@ var FogCityDriveCore = (function(exports) {
 		return owner === "player" ? C.player : owner === "dax" ? C.dax : C.other;
 	}
 	/** Put a particle in the sim (its owner's cap holds). Also for the dust off soft ground: car-finish/dust.mjs. */
-	function push(sim, p) {
+	function push$1(sim, p) {
 		if (alive(sim, p.owner) >= capOf(p.owner)) {
 			const i = sim.list.findIndex((q) => q.owner === p.owner);
 			if (i >= 0) sim.list.splice(i, 1);
@@ -148976,13 +148976,13 @@ var FogCityDriveCore = (function(exports) {
 		tyres.forEach(([along, side, share], k) => {
 			const cx = car.x + fx * along - fz * side, cz = car.z + fz * along + fx * side;
 			const perSecond = (wet > .2 ? S.rate : Math.max(S.rate, v / S.spacing)) * dens;
-			const n = dens > 0 ? count(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
+			const n = dens > 0 ? count$1(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
 			for (let i = 0; i < n; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, n) : 0;
 				const ox = last ? (last.x - car.x) * back : 0, oz = last ? (last.z - car.z) * back : 0;
 				const x = cx + ox + dirx * S.behind + (rand(sim) - .5) * .15, z = cz + oz + dirz * S.behind + (rand(sim) - .5) * .15;
 				const throwBack = between(S.back, rand(sim)) * (.5 + .5 * dens), sideways = (rand(sim) - .5) * 2 * S.spread;
-				push(sim, {
+				push$1(sim, {
 					kind: "smoke",
 					owner: key,
 					x,
@@ -149012,12 +149012,12 @@ var FogCityDriveCore = (function(exports) {
 			if (wet < W.wet || v < W.speed || share < 1 && !smoking) return;
 			const pool = puddleAt ? puddleAt(cx, cz, car.y) : 1;
 			if (pool <= 0) return;
-			const m = count(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
+			const m = count$1(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
 			for (let i = 0; i < m; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, m) : 0;
 				const x = cx + (last ? (last.x - car.x) * back : 0) + dirx * .25, z = cz + (last ? (last.z - car.z) * back : 0) + dirz * .25;
 				const out = between(smoking ? W.outDrift : W.out, rand(sim)) * Math.sign(side);
-				push(sim, {
+				push$1(sim, {
 					kind: "spray",
 					owner: key,
 					x,
@@ -150834,7 +150834,7 @@ var FogCityDriveCore = (function(exports) {
 							hw: b.box?.hw ?? c.r
 						});
 					}
-					const nm = nearMisses(car, bodies, nearMemory, state.tick);
+					const nm = nearMisses$1(car, bodies, nearMemory, state.tick);
 					nearMemory = nm.memory;
 					for (const key of nm.keys) {
 						nearCount++;
@@ -151919,7 +151919,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** How it ended: 'free' (all are out), 'range' (the time is up and you still drive), 'empty' (nothing left; `by`: the last of it went
 	*  with a 'ram' or a 'grab'). */
-	function settle({ how, by = "ram", bag, seconds, out }) {
+	function settle$1({ how, by = "ram", bag, seconds, out }) {
 		if (how === "empty") return by === "grab" ? {
 			won: false,
 			title: "Caught!",
@@ -152203,7 +152203,7 @@ var FogCityDriveCore = (function(exports) {
 				m.signs(chase.pack.cars());
 				if (end) {
 					over = true;
-					const result = settle({
+					const result = settle$1({
 						how: end,
 						by,
 						bag,
@@ -155843,6 +155843,8 @@ var FogCityDriveCore = (function(exports) {
 			holds: () => run.holds(),
 			live: () => run.live(),
 			phase: () => run.phase(),
+			/** Is the list after a race up (race-end's `__fogRaceEnd.up()`, which the loops read as a card on the screen)? */
+			listUp: () => choice.up(),
 			/** The list's pad (race-end/view.js pad): new presses. True when the list took them. */
 			pad({ left = false, right = false, up = false, down = false, a = false, b = false } = {}) {
 				if (!choice.up()) return false;
@@ -156970,7 +156972,7 @@ var FogCityDriveCore = (function(exports) {
 		[5, 3],
 		[2, 2]
 	]);
-	var multiplier = (chain) => STEPS.find(([n]) => chain >= n)?.[1] ?? 1;
+	var multiplier$1 = (chain) => STEPS.find(([n]) => chain >= n)?.[1] ?? 1;
 	var LABELS = Object.freeze({
 		drift: "Drift",
 		near: "Near miss",
@@ -157048,7 +157050,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const b of bodies) {
 				if ((s.near.get(b.key) ?? -Infinity) > s.t - STYLE.every) continue;
 				if (Math.hypot(vx - (b.vx ?? 0), vz - (b.vz ?? 0)) < STYLE.nearRel) continue;
-				const gap = boxGap(car.x, car.z, car.heading, 2.36, .95, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
+				const gap = boxGap$1(car.x, car.z, car.heading, 2.36, .95, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
 				if (gap <= 0 || gap > STYLE.clearance) continue;
 				if ((b.x - car.x) * fx + (b.z - car.z) * fz > 2.36) continue;
 				if (s.near === style.near) s.near = new Map(style.near);
@@ -157420,7 +157422,7 @@ var FogCityDriveCore = (function(exports) {
 		const metered = Number.isFinite(current.bumps);
 		const calm = !metered && !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
 		const tip = late && !metered ? 0 : Math.max(0, Math.round(current.tip ?? 0));
-		const m = late ? 1 : multiplier(chain), inRow = late ? 1 : rowPay(row);
+		const m = late ? 1 : multiplier$1(chain), inRow = late ? 1 : rowPay(row);
 		const total = Math.round((fareCents + speedTip + styleTip + calm) * m * inRow) + tip;
 		const poor = metered ? !isPleased(isWild(mood.id), current.bumps) : late || current.crashes > 0;
 		return {
@@ -158041,7 +158043,7 @@ var FogCityDriveCore = (function(exports) {
 				shift = styleEvents(shift, st.events);
 				const e = st.events.at(-1);
 				moveNote = {
-					text: LABELS[e.type] + (e.type === "crash" || e.type === "scare" ? FARE_RUN_WORDS.lost : FARE_RUN_WORDS.times + multiplier(shift.chain)),
+					text: LABELS[e.type] + (e.type === "crash" || e.type === "scare" ? FARE_RUN_WORDS.lost : FARE_RUN_WORDS.times + multiplier$1(shift.chain)),
 					until: ms + FARE_RUN.moveNote
 				};
 				for (const m of st.events) events.push({
@@ -158063,7 +158065,7 @@ var FogCityDriveCore = (function(exports) {
 			const on = shift.on && !card;
 			panelOn = on;
 			if (!on) return;
-			const cur = shift.current, m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
+			const cur = shift.current, m = multiplier$1(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
 			if (cur?.tripId !== moodTrip) {
 				moodTrip = cur?.tripId;
 				moodUntil = ms + FARE_RUN.moodMs;
@@ -158271,7 +158273,7 @@ var FogCityDriveCore = (function(exports) {
 				cents: shift.cents,
 				chain: shift.chain,
 				row: shift.row,
-				multiplier: multiplier(shift.chain),
+				multiplier: multiplier$1(shift.chain),
 				current: shift.current && { ...shift.current },
 				pays: shift.fares,
 				gaveUp: shift.gaveUp ?? 0
@@ -158708,7 +158710,7 @@ var FogCityDriveCore = (function(exports) {
 		"silver",
 		"gold"
 	]);
-	var MPH = 2.23694;
+	var MPH$1 = 2.23694;
 	var DEG = 180 / Math.PI;
 	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** A point of the challenge data in local metres: `{ lat, lon }` or `{ x, z }`. */
@@ -159244,7 +159246,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 		},
 		notify: (e) => e.type === "takeoff" ? {
-			toast: `Airborne at ${Math.round(e.speed * MPH)} mph!`,
+			toast: `Airborne at ${Math.round(e.speed * MPH$1)} mph!`,
 			seconds: 1.2
 		} : null
 	});
@@ -159948,7 +159950,7 @@ var FogCityDriveCore = (function(exports) {
 	var GOLD = 110;
 	var GOAL = `Gold: ${GOLD} mph`;
 	function trapScore(speed) {
-		const mph = speed * MPH;
+		const mph = speed * MPH$1;
 		return {
 			score: Math.round(mph * 10),
 			medal: medalFor(mph, [
@@ -163558,7 +163560,7 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	//#endregion
 	//#region waterfront/playground/bests.mjs
-	var STORE_KEY = "fog-city-playground.v1";
+	var STORE_KEY$1 = "fog-city-playground.v1";
 	var rank = (m) => m ? MEDALS.indexOf(m) + 1 : 0;
 	function createBests(storage = null) {
 		let data = {
@@ -163566,7 +163568,7 @@ var FogCityDriveCore = (function(exports) {
 			runs: 0
 		};
 		try {
-			const raw = storage?.getItem(STORE_KEY);
+			const raw = storage?.getItem(STORE_KEY$1);
 			if (raw) data = {
 				bests: {},
 				runs: 0,
@@ -163575,7 +163577,7 @@ var FogCityDriveCore = (function(exports) {
 		} catch {}
 		const save = () => {
 			try {
-				storage?.setItem(STORE_KEY, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$1, JSON.stringify(data));
 			} catch {}
 		};
 		return {
@@ -163874,7 +163876,7 @@ var FogCityDriveCore = (function(exports) {
 			m: 12
 		}),
 		holdMax: .5,
-		store: STORE_KEY
+		store: STORE_KEY$1
 	});
 	/**
 	* The words of index.js's offer, cards, run box and count (a drift guard holds them), and the keys
@@ -164570,6 +164572,15 @@ var FogCityDriveCore = (function(exports) {
 				padX = Boolean(down);
 			},
 			phase: () => PLAYGROUND_PHASES[phase],
+			/**
+			* What the loops read of it (loops/index.js runNow and `card: pg.phase === 'result'`): the challenge counting or
+			* running ({ id, kind }) or null, and whether its result card is up.
+			*/
+			loopRun: () => (phase === "count" || phase === "run") && current ? {
+				id: current.id,
+				kind: current.kind
+			} : null,
+			resultUp: () => phase === "result",
 			version: () => version,
 			takeEvents: () => {
 				const out = events;
@@ -166723,6 +166734,1290 @@ var FogCityDriveCore = (function(exports) {
 				events = [];
 				return out;
 			}
+		};
+	}
+	//#endregion
+	//#region waterfront/flow/moves.mjs
+	var MPH = .44704;
+	var MOVE = Object.freeze({
+		halfLength: 2.2,
+		halfWidth: .95,
+		clearance: 1,
+		shave: .35,
+		nearSpeed: 9,
+		nearRel: 5,
+		nearEvery: 240,
+		quiet: 60,
+		nearClear: 2.5,
+		nearOpen: 180,
+		thread: 45,
+		slip: 2.5,
+		slipEnd: 1.2,
+		slipSpeed: 7,
+		drift: Object.freeze([
+			30,
+			78,
+			144
+		]),
+		air: Object.freeze([
+			20,
+			50,
+			100
+		]),
+		landing: 4.5,
+		landingSlip: .2,
+		landingQuiet: 18,
+		speed: Object.freeze([
+			60 * MPH,
+			80 * MPH,
+			100 * MPH
+		]),
+		speedHold: Object.freeze([
+			90,
+			60,
+			6
+		]),
+		speedRearm: 50 * MPH,
+		hold: 60 * MPH,
+		crash: 6,
+		hardStop: 6,
+		brake: .3,
+		stopSpeed: 2,
+		stopTicks: 30,
+		jumpSlack: 25,
+		jumpFactor: 2,
+		resetFrom: 8
+	});
+	var EVENTS = 12;
+	/** Vehicles remembered as passed before the old ones are forgotten. */
+	var NEAR_MEMORY = 48;
+	function createDetector() {
+		return {
+			fresh: true,
+			tick: 0,
+			x: 0,
+			z: 0,
+			v: 0,
+			hits: 0,
+			people: 0,
+			quiet: 9999,
+			slide: 0,
+			slideTier: 0,
+			slideDead: false,
+			air: 0,
+			airTier: 0,
+			airDead: false,
+			landing: -1,
+			fast: [
+				0,
+				0,
+				0
+			],
+			speedTier: 0,
+			still: 0,
+			held: false,
+			street: true,
+			near: /* @__PURE__ */ new Map(),
+			passes: [],
+			lastSide: 0,
+			lastNear: -9999,
+			events: [],
+			pool: Array.from({ length: EVENTS }, () => ({
+				type: "",
+				tier: 0,
+				value: 0
+			})),
+			used: 0
+		};
+	}
+	function push(d, type, tier = 0, value = 0) {
+		if (d.used >= EVENTS) return;
+		const e = d.pool[d.used++];
+		e.type = type;
+		e.tier = tier;
+		e.value = value;
+		d.events.push(e);
+	}
+	/** Forget what was in progress (after a crash, a reset, or when free roam begins again). */
+	function resetDetector(d) {
+		d.fresh = true;
+		d.slide = 0;
+		d.slideTier = 0;
+		d.slideDead = false;
+		d.air = 0;
+		d.airTier = 0;
+		d.airDead = false;
+		d.landing = -1;
+		d.fast[0] = d.fast[1] = d.fast[2] = 0;
+		d.speedTier = 0;
+		d.still = 0;
+		d.held = false;
+		d.quiet = 9999;
+		d.street = true;
+		d.passes.length = 0;
+		d.lastSide = 0;
+		d.lastNear = -9999;
+	}
+	function baseline(d, car, v) {
+		d.fresh = false;
+		d.x = car.x;
+		d.z = car.z;
+		d.v = v;
+		d.hits = car.hits ?? 0;
+		d.people = car.personBumps ?? 0;
+	}
+	/**
+	* The gap between two boxes (m): the largest gap along the four axes of the two bodies, 0 when they overlap.
+	* Each box: centre, heading (compass, rad), half length and half width.
+	*/
+	function boxGap(ax, az, ah, al, aw, bx, bz, bh, bl, bw) {
+		const dx = bx - ax, dz = bz - az;
+		const sa = Math.sin(ah), ca = Math.cos(ah), sb = Math.sin(bh), cb = Math.cos(bh);
+		const c = Math.abs(sa * sb + ca * cb), s = Math.abs(sa * cb - ca * sb);
+		let gap = Math.abs(dx * sa - dz * ca) - (al + bl * c + bw * s);
+		let g = Math.abs(dx * ca + dz * sa) - (aw + bl * s + bw * c);
+		if (g > gap) gap = g;
+		g = Math.abs(dx * sb - dz * cb) - (bl + al * c + aw * s);
+		if (g > gap) gap = g;
+		g = Math.abs(dx * cb + dz * sb) - (bw + al * s + aw * c);
+		if (g > gap) gap = g;
+		return gap > 0 ? gap : 0;
+	}
+	/**
+	* One frame: `ticks` sim ticks since the last call (0: nothing moved, nothing is read).
+	* car: the sim's car { x, z, heading, speed, lateral, grounded, airTicks, landingSpeed, sinceContact, hits, impactSpeed, personBumps };
+	* bodies[0 .. count): the traffic near it, { key, x, z, heading, speed, hl, hw }; street: the car is on the street.
+	* Returns the events of this frame, { type, tier, value }: the same array and objects every call, so read them now.
+	*/
+	function detect(d, car, bodies = [], count = bodies.length, ticks = 1, street = true) {
+		d.events.length = 0;
+		d.used = 0;
+		if (!(ticks > 0)) return d.events;
+		d.tick += ticks;
+		const speed = car.speed ?? 0, lateral = car.lateral ?? 0;
+		const v = Math.hypot(speed, lateral);
+		if (d.fresh) {
+			baseline(d, car, v);
+			return d.events;
+		}
+		const hits = car.hits ?? 0, people = car.personBumps ?? 0;
+		const since = car.sinceContact ?? 9999;
+		const touched = since < ticks;
+		if (Math.hypot(car.x - d.x, car.z - d.z) > MOVE.jumpSlack + MOVE.jumpFactor * Math.max(v, d.v) * ticks / 60 || hits < d.hits || people < d.people || v < .5 && !touched && d.v - v > MOVE.resetFrom + MOVE.brake * ticks) {
+			resetDetector(d);
+			baseline(d, car, v);
+			push(d, "reset");
+			return d.events;
+		}
+		let ended = false;
+		if (people > d.people) {
+			push(d, "bump");
+			ended = true;
+		} else if (hits > d.hits && (car.impactSpeed ?? 0) >= MOVE.crash) {
+			push(d, "crash", 0, car.impactSpeed);
+			ended = true;
+		} else if (touched && d.v - v > MOVE.hardStop + MOVE.brake * ticks) {
+			push(d, "crash", 0, d.v - v);
+			ended = true;
+		} else if (hits > d.hits) push(d, "scrape", 0, car.impactSpeed ?? 0);
+		if (ended) {
+			resetDetector(d);
+			baseline(d, car, v);
+			d.quiet = 0;
+			return d.events;
+		}
+		d.quiet = touched ? since : Math.min(9999, d.quiet + ticks);
+		baseline(d, car, v);
+		if (touched) {
+			d.passes.length = 0;
+			if (d.slide > 0) d.slideDead = true;
+			if (d.air > 0) d.airDead = true;
+			d.landing = -1;
+		}
+		if (!street) {
+			if (d.street && (d.slideTier > 0 && !d.slideDead || d.airTier > 0 && !d.airDead || d.passes.length)) push(d, "offstreet");
+			d.passes.length = 0;
+			if (d.slide > 0) d.slideDead = true;
+			if (d.air > 0) d.airDead = true;
+			d.landing = -1;
+			d.fast[0] = d.fast[1] = d.fast[2] = 0;
+		}
+		d.street = street;
+		if (v < MOVE.stopSpeed) {
+			const was = d.still;
+			d.still = Math.min(9999, was + ticks);
+			if (was < MOVE.stopTicks && d.still >= MOVE.stopTicks) push(d, "stop");
+		} else d.still = 0;
+		const grounded = car.grounded !== false;
+		if (!grounded) {
+			const air = car.airTicks ?? d.air + ticks;
+			if (air < d.air) {
+				d.airTier = 0;
+				d.airDead = false;
+			}
+			if (!street) d.airDead = true;
+			d.air = air > 0 ? air : 1;
+			while (!d.airDead && d.airTier < MOVE.air.length && d.air >= MOVE.air[d.airTier]) push(d, "air", ++d.airTier, d.air);
+		} else if (d.air > 0) {
+			const straight = Math.abs(lateral) <= MOVE.landingSlip * Math.max(v, 1);
+			d.landing = d.airTier > 0 && !d.airDead && !touched && (car.landingSpeed ?? 99) <= MOVE.landing && straight ? 0 : -1;
+			d.air = 0;
+			d.airTier = 0;
+			d.airDead = false;
+		} else if (d.landing >= 0) {
+			d.landing += ticks;
+			if (d.landing >= MOVE.landingQuiet) {
+				d.landing = -1;
+				push(d, "landing", 1, car.landingSpeed ?? 0);
+			}
+		}
+		const slip = Math.abs(lateral);
+		if (slip >= MOVE.slip && v >= MOVE.slipSpeed) {
+			if (d.slide === 0 && (d.quiet < MOVE.drift[0] || !street)) d.slideDead = true;
+			if (grounded) d.slide += ticks;
+			while (!d.slideDead && d.slideTier < MOVE.drift.length && d.slide >= MOVE.drift[d.slideTier]) push(d, "drift", ++d.slideTier, d.slide);
+		} else if (slip < MOVE.slipEnd || v < MOVE.slipSpeed) {
+			d.slide = 0;
+			d.slideTier = 0;
+			d.slideDead = false;
+		}
+		for (let k = 0; k < 3; k++) d.fast[k] = street && speed >= MOVE.speed[k] ? d.fast[k] + ticks : 0;
+		if (speed < MOVE.speedRearm) d.speedTier = 0;
+		while (d.speedTier < 3 && d.fast[d.speedTier] >= MOVE.speedHold[d.speedTier]) push(d, "speed", ++d.speedTier, speed);
+		d.held = street && (!grounded || d.slideTier > 0 && !d.slideDead || speed >= MOVE.hold);
+		nearMisses(d, car, v, bodies, count);
+		return d.events;
+	}
+	function nearMisses(d, car, v, bodies, count) {
+		const passes = d.passes;
+		if (!d.street || d.quiet < MOVE.quiet || v < MOVE.nearSpeed && !passes.length) {
+			passes.length = 0;
+			return;
+		}
+		const h = car.heading, fx = Math.sin(h), fz = -Math.cos(h);
+		const vx = fx * car.speed - fz * (car.lateral ?? 0), vz = fz * car.speed + fx * (car.lateral ?? 0);
+		for (let i = 0; i < passes.length; i++) passes[i].seen = false;
+		for (let i = 0; i < count; i++) {
+			const b = bodies[i];
+			let pass = null;
+			for (let k = 0; k < passes.length; k++) if (passes[k].key === b.key) {
+				pass = passes[k];
+				break;
+			}
+			if (!pass && d.tick - (d.near.get(b.key) ?? -9999) < MOVE.nearEvery) continue;
+			const dx = b.x - car.x, dz = b.z - car.z;
+			const along = dx * fx + dz * fz;
+			const hl = b.hl ?? 2.3, hw = b.hw ?? .95;
+			const reach = MOVE.halfLength + hl;
+			if (!pass) {
+				if (along > MOVE.halfLength || along < -reach || v < MOVE.nearSpeed) continue;
+				const bs = b.speed ?? 0, bh = b.heading ?? 0;
+				if (Math.hypot(vx - Math.sin(bh) * bs, vz + Math.cos(bh) * bs) < MOVE.nearRel) continue;
+				const gap = boxGap(car.x, car.z, h, MOVE.halfLength, MOVE.halfWidth, b.x, b.z, bh, hl, hw);
+				if (gap <= 0 || gap > MOVE.clearance) continue;
+				passes.push({
+					key: b.key,
+					side: dx * -fz + dz * fx < 0 ? -1 : 1,
+					gap,
+					since: d.tick,
+					seen: true,
+					done: false
+				});
+				continue;
+			}
+			pass.seen = true;
+			const gap = boxGap(car.x, car.z, h, MOVE.halfLength, MOVE.halfWidth, b.x, b.z, b.heading ?? 0, hl, hw);
+			if (gap > 0 && gap < pass.gap) pass.gap = gap;
+			if (along < -reach || gap > MOVE.nearClear) pass.done = true;
+		}
+		for (let k = passes.length - 1; k >= 0; k--) {
+			const pass = passes[k];
+			if (pass.done) {
+				if (d.near.size >= NEAR_MEMORY) {
+					for (const [key, at] of d.near) if (d.tick - at >= MOVE.nearEvery) d.near.delete(key);
+				}
+				d.near.set(pass.key, d.tick);
+				const flying = d.air > 0 && d.airTier > 0 && !d.airDead, drifting = d.slideTier > 0 && !d.slideDead;
+				push(d, flying ? "nearAir" : drifting ? "nearDrift" : "near", pass.gap <= MOVE.shave ? 2 : 1, pass.gap);
+				if (d.lastSide === -pass.side && d.tick - d.lastNear <= MOVE.thread) push(d, "thread", 1);
+				d.lastSide = pass.side;
+				d.lastNear = d.tick;
+				passes.splice(k, 1);
+			} else if (!pass.seen || d.tick - pass.since > MOVE.nearOpen) passes.splice(k, 1);
+		}
+	}
+	//#endregion
+	//#region waterfront/flow/chain.mjs
+	var CHAIN = Object.freeze({
+		/** [moves, multiplier], highest first. */
+		steps: Object.freeze([
+			[14, 5],
+			[9, 4],
+			[5, 3],
+			[2, 2]
+		]),
+		/** Ticks on the clock after a move, by multiplier (index 1 to 5): a longer chain leaves less time. */
+		window: Object.freeze([
+			0,
+			480,
+			480,
+			420,
+			360,
+			300
+		]),
+		/** The share of its points a move is worth the 1st, 2nd, 3rd, 4th and every later time in one chain. */
+		repeat: Object.freeze([
+			1,
+			.8,
+			.65,
+			.5,
+			.4
+		]),
+		/** Tips: cents for a point, and the most one chain pays (the pay scale: a great chain is under $100). */
+		cents: 1,
+		cap: 9900
+	});
+	/** The moves: their tiers (label and points; a tier's points include the tiers under it) and how to do one. */
+	var MOVES = Object.freeze({
+		near: Object.freeze({
+			name: "Near miss",
+			how: "Pass a moving car within three feet without touching it.",
+			tiers: Object.freeze([{
+				label: "Near miss",
+				points: 150
+			}, {
+				label: "Close shave",
+				points: 250
+			}])
+		}),
+		thread: Object.freeze({
+			name: "Threading",
+			how: "A near miss on each side at the same moment.",
+			tiers: Object.freeze([{
+				label: "Threaded the gap",
+				points: 250
+			}])
+		}),
+		nearDrift: Object.freeze({
+			name: "Drift-by",
+			how: "A near miss while you are drifting.",
+			tiers: Object.freeze([{
+				label: "Drift-by",
+				points: 400
+			}, {
+				label: "Drift-by shave",
+				points: 600
+			}])
+		}),
+		nearAir: Object.freeze({
+			name: "Fly-by",
+			how: "A near miss while you are in the air off a crest.",
+			tiers: Object.freeze([{
+				label: "Fly-by",
+				points: 500
+			}, {
+				label: "Fly-by shave",
+				points: 750
+			}])
+		}),
+		drift: Object.freeze({
+			name: "Drift",
+			how: "Slide round a corner on the handbrake (Drift on a phone) and hold it. Longer pays more.",
+			grows: true,
+			tiers: Object.freeze([
+				{
+					label: "Drift",
+					points: 100
+				},
+				{
+					label: "Long drift",
+					points: 200
+				},
+				{
+					label: "Monster drift",
+					points: 400
+				}
+			])
+		}),
+		air: Object.freeze({
+			name: "Air",
+			how: "Take a hill crest at speed. Longer in the air pays more.",
+			grows: true,
+			tiers: Object.freeze([
+				{
+					label: "Air",
+					points: 100
+				},
+				{
+					label: "Big air",
+					points: 250
+				},
+				{
+					label: "Huge air",
+					points: 500
+				}
+			])
+		}),
+		landing: Object.freeze({
+			name: "Clean landing",
+			how: "Come down soft and straight after air.",
+			tiers: Object.freeze([{
+				label: "Clean landing",
+				points: 75
+			}])
+		}),
+		speed: Object.freeze({
+			name: "Speed",
+			how: "Hold 60 mph, then 80, then 100.",
+			grows: true,
+			tiers: Object.freeze([
+				{
+					label: "60 mph",
+					points: 50
+				},
+				{
+					label: "80 mph",
+					points: 150
+				},
+				{
+					label: "Flat out",
+					points: 300
+				}
+			])
+		})
+	});
+	/** The order the moves are listed in (the panel page, the record). */
+	var MOVE_TYPES = Object.freeze(Object.keys(MOVES));
+	/** The multiplier for a chain of `moves` moves. */
+	function multiplier(moves) {
+		for (const [n, m] of CHAIN.steps) if (moves >= n) return m;
+		return 1;
+	}
+	/** Tips for a pot of points, in cents. */
+	var tipsFor = (points) => Math.min(CHAIN.cap, Math.max(0, Math.round(points * CHAIN.cents)));
+	var zeros = () => {
+		const o = {};
+		for (const t of MOVE_TYPES) o[t] = 0;
+		return o;
+	};
+	function createChain() {
+		return {
+			live: false,
+			points: 0,
+			moves: 0,
+			multiplier: 1,
+			left: 0,
+			window: 0,
+			age: 0,
+			counts: zeros(),
+			tier: zeros(),
+			share: zeros(),
+			lastType: "",
+			lastTier: 0,
+			last: "",
+			gain: 0,
+			stepped: false,
+			top: "",
+			topPoints: 0
+		};
+	}
+	/** Empty the chain in place (after a bank or a bust). */
+	function resetChain(c) {
+		c.live = false;
+		c.points = 0;
+		c.moves = 0;
+		c.multiplier = 1;
+		c.left = 0;
+		c.window = 0;
+		c.age = 0;
+		for (const t of MOVE_TYPES) {
+			c.counts[t] = 0;
+			c.tier[t] = 0;
+			c.share[t] = 0;
+		}
+		c.lastType = "";
+		c.lastTier = 0;
+		c.last = "";
+		c.gain = 0;
+		c.stepped = false;
+		c.top = "";
+		c.topPoints = 0;
+		return c;
+	}
+	/**
+	* A move happened: `type` (a key of MOVES) at `tier` (1 or more). Starts the chain if none is alive.
+	* Returns the points it added to the pot (0: no such move).
+	*/
+	function addMove(c, type, tier = 1) {
+		const move = MOVES[type];
+		if (!move) return 0;
+		const t = Math.max(1, Math.min(move.tiers.length, Math.round(tier)));
+		const grown = Boolean(move.grows) && c.live && t > 1 && c.tier[type] === t - 1;
+		let base = move.tiers[t - 1].points;
+		if (grown) base -= move.tiers[t - 2].points;
+		else {
+			c.share[type] = CHAIN.repeat[Math.min(c.counts[type], CHAIN.repeat.length - 1)];
+			c.counts[type] += 1;
+			c.moves += 1;
+			if (!c.live) {
+				c.live = true;
+				c.age = 0;
+			}
+		}
+		const before = c.multiplier;
+		c.multiplier = multiplier(c.moves);
+		const gain = Math.round(base * c.share[type]) * c.multiplier;
+		c.points += gain;
+		c.tier[type] = t;
+		c.window = CHAIN.window[c.multiplier];
+		c.left = c.window;
+		c.lastType = type;
+		c.lastTier = t;
+		c.last = move.tiers[t - 1].label;
+		c.gain = gain;
+		c.stepped = c.multiplier > before;
+		if (move.tiers[t - 1].points > c.topPoints) {
+			c.topPoints = move.tiers[t - 1].points;
+			c.top = move.tiers[t - 1].label;
+		}
+		return gain;
+	}
+	/** Run the clock by `ticks`; `held` (a move in progress) stops it. True when the time is up. */
+	function tickChain(c, ticks, held = false) {
+		if (!c.live) return false;
+		c.age += ticks;
+		if (held) return false;
+		c.left -= ticks;
+		if (c.left > 0) return false;
+		c.left = 0;
+		return true;
+	}
+	/** What the chain is worth now, as the `flow` event tells it: { points, cents, moves, chain, top, counts }. */
+	function settle(c) {
+		const counts = {};
+		for (const t of MOVE_TYPES) if (c.counts[t] > 0) counts[t] = c.counts[t];
+		return {
+			points: c.points,
+			cents: tipsFor(c.points),
+			moves: c.moves,
+			chain: c.multiplier,
+			top: c.top,
+			counts
+		};
+	}
+	//#endregion
+	//#region waterfront/flow/flow.mjs
+	var FLOW = Object.freeze({ 
+	/** A person was touched: no flow for this many ticks (20 s). */
+off: 1200 });
+	var HAPPENINGS = 16;
+	function createFlow() {
+		return {
+			detector: createDetector(),
+			chain: createChain(),
+			roam: false,
+			paused: false,
+			off: 0,
+			out: [],
+			used: 0,
+			pool: Array.from({ length: HAPPENINGS }, () => ({
+				kind: "",
+				why: "",
+				type: "",
+				tier: 0,
+				label: "",
+				gain: 0,
+				stepped: false,
+				started: false,
+				points: 0,
+				moves: 0,
+				multiplier: 1,
+				result: null
+			}))
+		};
+	}
+	function take(flow, kind, why = "") {
+		const h = flow.pool[Math.min(flow.used++, 15)];
+		h.kind = kind;
+		h.why = why;
+		h.result = null;
+		flow.out.push(h);
+		return h;
+	}
+	function end(flow, kind, why) {
+		const c = flow.chain;
+		const h = take(flow, kind, why);
+		h.points = c.points;
+		h.moves = c.moves;
+		h.multiplier = c.multiplier;
+		if (kind === "bank") h.result = settle(c);
+		resetChain(c);
+	}
+	/**
+	* One frame. car: the sim's car; bodies[0 .. count): the traffic near it (moves.mjs detect); ticks: sim ticks
+	* since the last call; roam: state.roam; paused: a menu holds the game; street: the car is on the street.
+	* Returns this frame's happenings (the same array and objects every call, so read them now):
+	*   { kind: 'move', type, tier, label, gain, stepped (the multiplier rose), started (the chain began) }
+	*   { kind: 'bank', why: 'clock' | 'stop' | 'roam' | 'travel', result: { points, cents, moves, chain, top, counts } }
+	*   { kind: 'bust', why: 'crash' | 'bump' | 'reset', points, moves, multiplier }   (what was lost)
+	*   { kind: 'off' }                                                               (a person was touched: flow is off)
+	*   { kind: 'street' }            (a move in progress left the street and counts no further; the chain lives on)
+	*/
+	function stepFlow(flow, car, bodies, count, ticks, roam, paused = false, street = true) {
+		const out = flow.out;
+		out.length = 0;
+		flow.used = 0;
+		if (paused) {
+			flow.paused = true;
+			return out;
+		}
+		const chain = flow.chain, detector = flow.detector;
+		if (!roam || !car) {
+			if (chain.live) end(flow, "bank", "roam");
+			flow.roam = false;
+			flow.paused = false;
+			if (flow.off > 0) flow.off = Math.max(0, flow.off - ticks);
+			return out;
+		}
+		if (!flow.roam) {
+			flow.roam = true;
+			resetDetector(detector);
+		}
+		if (flow.off > 0) {
+			flow.off = Math.max(0, flow.off - ticks);
+			if (flow.off === 0) resetDetector(detector);
+		}
+		const events = detect(detector, car, bodies, count, ticks, street);
+		let moved = false;
+		for (let i = 0; i < events.length; i++) {
+			const e = events[i];
+			if (e.type === "reset") {
+				if (chain.live) {
+					if (flow.paused) end(flow, "bank", "travel");
+					else end(flow, "bust", "reset");
+				}
+			} else if (e.type === "crash") {
+				if (chain.live) end(flow, "bust", "crash");
+			} else if (e.type === "bump") {
+				if (chain.live) end(flow, "bust", "bump");
+				if (flow.off <= 0) take(flow, "off");
+				flow.off = FLOW.off;
+			} else if (e.type === "stop") {
+				if (chain.live) end(flow, "bank", "stop");
+			} else if (e.type === "offstreet") {
+				if (chain.live && flow.off <= 0) take(flow, "street");
+			} else if (e.type !== "scrape" && flow.off <= 0) {
+				const started = !chain.live;
+				const gain = addMove(chain, e.type, e.tier);
+				if (gain > 0) {
+					moved = true;
+					const h = take(flow, "move");
+					h.type = chain.lastType;
+					h.tier = chain.lastTier;
+					h.label = chain.last;
+					h.gain = gain;
+					h.stepped = chain.stepped;
+					h.started = started;
+					h.points = chain.points;
+					h.moves = chain.moves;
+					h.multiplier = chain.multiplier;
+				}
+			}
+		}
+		if (chain.live && !moved && tickChain(chain, ticks, detector.held)) end(flow, "bank", "clock");
+		flow.paused = false;
+		return out;
+	}
+	//#endregion
+	//#region waterfront/flow/record.mjs
+	var STORE_KEY = "fog-city-flow.v1";
+	var RECORD = Object.freeze({
+		/** Tips under this many cents are carried to the next bank, not booked. */
+		carry: 100,
+		/** At most one wallet line in this many sim ticks (10 s). */
+		every: 600
+	});
+	var whole = (x) => Number.isFinite(x) && x > 0 ? Math.floor(x) : 0;
+	var fresh = () => ({
+		best: 0,
+		bestMoves: 0,
+		bestMultiplier: 1,
+		tips: 0,
+		chains: 0,
+		lost: 0,
+		counts: Object.fromEntries(MOVE_TYPES.map((t) => [t, 0])),
+		hints: {},
+		owed: 0,
+		serial: 0,
+		pending: null
+	});
+	/** A saved record made safe: every number whole and not negative, nothing unknown kept. */
+	function mend(saved) {
+		const d = fresh();
+		if (!saved || typeof saved !== "object") return d;
+		d.best = whole(saved.best);
+		d.bestMoves = whole(saved.bestMoves);
+		d.bestMultiplier = Math.max(1, whole(saved.bestMultiplier));
+		d.tips = whole(saved.tips);
+		d.chains = whole(saved.chains);
+		d.lost = whole(saved.lost);
+		for (const t of MOVE_TYPES) d.counts[t] = whole(saved.counts?.[t]);
+		if (saved.hints && typeof saved.hints === "object") {
+			for (const k of Object.keys(saved.hints).slice(0, 40)) if (saved.hints[k] === true) d.hints[k] = true;
+		}
+		d.owed = whole(saved.owed);
+		d.serial = whole(saved.serial);
+		const p = saved.pending;
+		if (p && typeof p.id === "string" && p.id.startsWith("flow:") && Number.isSafeInteger(p.cents) && p.cents > 0) d.pending = {
+			id: p.id,
+			cents: p.cents
+		};
+		return d;
+	}
+	/** `storage`: localStorage or null. `now`: the clock in ms (for the serial of a wallet line only). */
+	function createRecord(storage = null, now = () => Date.now()) {
+		let data = fresh();
+		try {
+			const raw = storage?.getItem(STORE_KEY);
+			if (raw) data = mend(JSON.parse(raw));
+		} catch {}
+		let dirty = false, lastLine = null;
+		function save() {
+			dirty = false;
+			try {
+				storage?.setItem(STORE_KEY, JSON.stringify(data));
+			} catch {}
+		}
+		return {
+			/** The record as it is: { best, bestMoves, bestMultiplier, tips, chains, lost, counts, hints, owed }. Read it, do not change it. */
+			data: () => data,
+			/** Was this hint shown before? */
+			seen: (id) => data.hints[id] === true,
+			/** Mark a hint as shown. True when it was new. */
+			show(id) {
+				if (data.hints[id] === true) return false;
+				data.hints[id] = true;
+				save();
+				return true;
+			},
+			/**
+			* A chain was banked (`result` as chain.mjs settle gives it). Returns { best: this is the best chain so
+			* far, previous: the best before it (points) }.
+			*/
+			bank(result) {
+				const previous = data.best;
+				const best = result.points > previous;
+				if (best) data.best = whole(result.points);
+				if (result.moves > data.bestMoves) data.bestMoves = whole(result.moves);
+				if (result.chain > data.bestMultiplier) data.bestMultiplier = whole(result.chain);
+				data.tips += whole(result.cents);
+				data.owed += whole(result.cents);
+				data.chains += 1;
+				for (const t of MOVE_TYPES) data.counts[t] += whole(result.counts?.[t]);
+				save();
+				return {
+					best,
+					previous
+				};
+			},
+			/** A chain was lost (kept with the next save: it is only a count). */
+			bust() {
+				data.lost += 1;
+				dirty = true;
+			},
+			/**
+			* The wallet line to book now, { id, cents }, or null: what is owed has reached RECORD.carry, no line is
+			* on its way, and the last one is RECORD.every ticks old. `tick` is the sim tick. The line is pending
+			* until booked(id).
+			*/
+			line(tick) {
+				if (data.pending || data.owed < RECORD.carry) return null;
+				if (lastLine !== null && tick - lastLine < RECORD.every && tick >= lastLine) return null;
+				lastLine = tick;
+				data.serial = Math.max(data.serial + 1, Math.floor(now() / 1e3));
+				data.pending = {
+					id: "flow:" + data.serial,
+					cents: data.owed
+				};
+				data.owed = 0;
+				save();
+				return data.pending;
+			},
+			/** The line the wallet has not confirmed yet (send it again at the start), or null. */
+			pending: () => data.pending,
+			/** The wallet took the line. */
+			booked(id) {
+				if (data.pending?.id !== id) return;
+				data.pending = null;
+				save();
+			},
+			/** Write what is not written yet (on pagehide). */
+			flush() {
+				if (dirty) save();
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/flow/street.mjs
+	var STREET = Object.freeze({
+		/** Grid cell, m. */
+		cell: 32,
+		/**
+		* How far past the kerb the car's centre may be and still count (m). roads.json's widthM runs kerb to kerb, parking
+		* lanes included, so this is only a wheel over the kerb. (The real game, session 2: clean driving in the lanes kept
+		* the centre 1.5 m or more inside the kerb; a car on the sidewalk was 1.2 to 3.3 m past it, where people walk.)
+		*/
+		slack: .5,
+		/** A street with no width in the data is this wide (m). */
+		width: 10
+	});
+	/** Walk-only ways: the city's stairways and pedestrian streets (`pedestrian: true` in roads.json), paths. */
+	var walkOnly = (e) => e.pedestrian === true || e.kind === "path" || e.kind === "stairs";
+	var reachOf = (e) => (e.widthM > 0 ? e.widthM : STREET.width) / 2 + STREET.slack;
+	/**
+	* `roads`: { edges: [{ kind, widthM, pedestrian?, points: [[x, z], ...] }] } (ctx.roads). Walk-only ways are left out.
+	* The build is three passes, each in slices of about `n` segments: the bounds of the city, how many segments each
+	* cell holds, then the segments into their cells. Typed arrays of a size known in advance: nothing grows while it
+	* is built, so no slice stalls (a Map of growing lists did: up to 50 ms in one slice when it rehashed).
+	*/
+	function createStreetIndex(roads) {
+		const edges = (roads?.edges ?? []).filter((e) => e?.points?.length > 1 && !walkOnly(e));
+		const S = STREET.cell;
+		let pass = 0, next = 0, used = 0, total = 0;
+		let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+		let gx = 0, gz = 0, nx = 0, nz = 0;
+		let seg = null, start = null, items = null, fill = null;
+		/** Count (pass 1) or file (pass 2) segment k in every cell of its corridor's box. */
+		function file(k, write) {
+			const o = k * 5, ax = seg[o], az = seg[o + 1], bx = seg[o + 2], bz = seg[o + 3], r = seg[o + 4];
+			const x0 = Math.max(0, Math.floor(((ax < bx ? ax : bx) - r) / S) - gx), x1 = Math.min(nx - 1, Math.floor(((ax > bx ? ax : bx) + r) / S) - gx);
+			const z0 = Math.max(0, Math.floor(((az < bz ? az : bz) - r) / S) - gz), z1 = Math.min(nz - 1, Math.floor(((az > bz ? az : bz) + r) / S) - gz);
+			for (let cx = x0; cx <= x1; cx++) for (let cz = z0, c = cx * nz + z0; cz <= z1; cz++, c++) if (write) items[fill[c]++] = k;
+			else start[c + 1]++;
+		}
+		const index = {
+			done: edges.length === 0,
+			/** About `n` more segments of work. Returns true when the index is whole. */
+			add(n = 600) {
+				let budget = n;
+				while (!index.done && budget > 0) if (pass === 0) {
+					for (; next < edges.length && budget > 0; next++) {
+						const e = edges[next], pts = e.points, r = reachOf(e);
+						for (let i = 0; i < pts.length; i++) {
+							const x = pts[i][0], z = pts[i][1];
+							if (x - r < minX) minX = x - r;
+							if (x + r > maxX) maxX = x + r;
+							if (z - r < minZ) minZ = z - r;
+							if (z + r > maxZ) maxZ = z + r;
+						}
+						total += pts.length - 1;
+						budget -= pts.length;
+					}
+					if (next < edges.length) break;
+					gx = Math.floor(minX / S);
+					gz = Math.floor(minZ / S);
+					nx = Math.floor(maxX / S) - gx + 1;
+					nz = Math.floor(maxZ / S) - gz + 1;
+					seg = new Float32Array(total * 5);
+					start = new Int32Array(nx * nz + 1);
+					pass = 1;
+					next = 0;
+				} else if (pass === 1) {
+					for (; next < edges.length && budget > 0; next++) {
+						const e = edges[next], pts = e.points, r = reachOf(e);
+						for (let i = 1; i < pts.length; i++) {
+							const k = used++, o = k * 5;
+							seg[o] = pts[i - 1][0];
+							seg[o + 1] = pts[i - 1][1];
+							seg[o + 2] = pts[i][0];
+							seg[o + 3] = pts[i][1];
+							seg[o + 4] = r;
+							file(k, false);
+						}
+						budget -= pts.length - 1;
+					}
+					if (next < edges.length) break;
+					for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
+					items = new Int32Array(start[start.length - 1]);
+					fill = start.slice(0, nx * nz);
+					pass = 2;
+					next = 0;
+				} else {
+					const end = Math.min(used, next + budget);
+					budget -= end - next;
+					for (; next < end; next++) file(next, true);
+					if (next < used) break;
+					fill = null;
+					index.done = true;
+				}
+				return index.done;
+			},
+			/** Is (x, z) on the street? True while the index is not whole, and everywhere when there are no streets at all. */
+			on(x, z) {
+				if (!index.done || !edges.length) return true;
+				const cx = Math.floor(x / S) - gx, cz = Math.floor(z / S) - gz;
+				if (!(cx >= 0 && cx < nx && cz >= 0 && cz < nz)) return false;
+				const c = cx * nz + cz;
+				for (let i = start[c], end = start[c + 1]; i < end; i++) {
+					const o = items[i] * 5, ax = seg[o], az = seg[o + 1], dx = seg[o + 2] - ax, dz = seg[o + 3] - az, r = seg[o + 4];
+					const len2 = dx * dx + dz * dz;
+					let t = len2 > 0 ? ((x - ax) * dx + (z - az) * dz) / len2 : 0;
+					t = t < 0 ? 0 : t > 1 ? 1 : t;
+					const px = ax + t * dx - x, pz = az + t * dz - z;
+					if (px * px + pz * pz <= r * r) return true;
+				}
+				return false;
+			},
+			info: () => ({
+				edges: edges.length,
+				segments: total,
+				pass,
+				cells: nx * nz,
+				entries: items?.length ?? 0,
+				done: index.done
+			})
+		};
+		return index;
+	}
+	Object.freeze({
+		gold: "#f7c774",
+		mint: "#96f3d1",
+		violet: "#b99bff",
+		blue: "#62b8ff",
+		coral: "#ff8a6b",
+		pink: "#ff5fb4"
+	});
+	var groups = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	/** Cents as money: whole dollars have no cents ("$1,250"), others have two digits ("$12.50"). */
+	function money(cents) {
+		const c = Math.round(cents ?? 0), sign = c < 0 ? "-" : "", a = Math.abs(c);
+		return sign + "$" + groups(Math.floor(a / 100)) + (a % 100 ? "." + String(a % 100).padStart(2, "0") : "");
+	}
+	/** A count with thousands separators ("2,438"). */
+	var count = (n) => groups(Math.round(n ?? 0));
+	//#endregion
+	//#region waterfront/flow/view.js
+	/** How long things stay, in sim ticks: an end message, a move's name on a phone the first time, "Watch out for people". */
+	var VIEW = Object.freeze({
+		result: 150,
+		first: 330,
+		off: 210
+	});
+	var BAR_STEPS = 40;
+	Array.from({ length: 41 }, (_, k) => "scaleX(" + (k / BAR_STEPS).toFixed(3) + ")");
+	//#endregion
+	//#region waterfront/loops/state.mjs
+	/**
+	* `g` is main.js's ctx.get(); `racing` the race owns the car; `run` the Playground run in progress ({ id, kind }) or null;
+	* `shift` a fare shift or the daily shift is on, `daily` the daily one; `card` the Playground shows a challenge's result card, or
+	* the list after a race is up;
+	* `mission` a mission has the screen (missions/), `paid` its result card is up;
+	* `map` the city map is open (it covers the whole HUD, the notes too); `quiet` the ten-minute loop has the screen
+	* (quiet.mjs): nothing of the loops shows and nothing new starts; `calm` an ordinary fare or shift keeps a calm screen
+	* (quiet.mjs isCalm): the loops go on, only the HUD and the notes hold back. (Not on the cable car, where the grip's
+	* card is the game: a shift can still run there.)
+	*/
+	function loopState(g, { racing = false, run = null, mission = false, paid = false, shift = false, daily = false, card = false, map = false, quiet = false, calm = false } = {}) {
+		const intro = g.mode === "intro";
+		const menu = Boolean(g.menuOpen);
+		const onFoot = Boolean(g.walking);
+		const atWheel = g.mode === "driver" && Boolean(g.car) && !onFoot && g.riding !== "tram";
+		const fare = g.fare && (g.fare.phase === "pickup" || g.fare.phase === "drop") ? g.fare.phase : null;
+		return {
+			intro,
+			menu,
+			onFoot,
+			racing: Boolean(racing),
+			run,
+			mission: Boolean(mission),
+			paid: Boolean(paid),
+			fare,
+			shift: Boolean(shift),
+			card: Boolean(card),
+			map: Boolean(map),
+			quiet: Boolean(quiet),
+			calm: Boolean(calm) && !quiet && g.riding !== "tram",
+			driving: atWheel && !intro,
+			free: atWheel && !intro && !menu && !racing && !run && !mission && !fare && !shift && !g.autopilot && !quiet,
+			roam: atWheel && !intro && !menu && !racing && !run && !mission && fare !== "drop" && !shift && !g.autopilot && !quiet,
+			loose: atWheel && !intro && !menu && !racing && !run && !mission && fare !== "drop" && !daily && !g.autopilot && !quiet,
+			hold: intro || menu || Boolean(racing) || Boolean(run) || Boolean(mission) || Boolean(card) || Boolean(map) || Boolean(quiet),
+			rest: false,
+			rolling: false
+		};
+	}
+	//#endregion
+	//#region visionos/core/flow-session.mjs
+	/**
+	* flow/index.js `const REACH = 30, BODIES = 24;` and `const NOTE = Object.freeze({ best: 500, big: 2500 });`,
+	* view.js `const BAR_STEPS = 40;`.
+	*/
+	var FLOW_SESSION = Object.freeze({
+		reach: 30,
+		bodies: 24,
+		note: Object.freeze({
+			best: 500,
+			big: 2500
+		}),
+		barSteps: 40
+	});
+	/** The card's states (view.js `node.dataset.state`, '' while it is hidden), by number for the app. */
+	var FLOW_CARD = Object.freeze([
+		"",
+		"live",
+		"bank",
+		"bust",
+		"off"
+	]);
+	/** index.js `const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');` */
+	var movesText = (n) => n === 1 ? "1 move" : count(n) + " moves";
+	/**
+	* view.js createFlowView without its page: the card's state, its words and its timers, in sim ticks.
+	* `pops` and `moves` count the multiplier's pop and a move's slide-in (its `pa`/`pb`, `ma`/`mb` classes).
+	*/
+	function createFlowCard() {
+		const text = {
+			mult: "",
+			pts: "",
+			moveName: "",
+			moveGain: "",
+			msgTitle: "",
+			msgSub: ""
+		};
+		let state = "", shownMult = 0, shownPts = -1, shownBar = -1, shownHeld = false, x1 = false;
+		let msgLeft = 0, firstLeft = 0, isFirst = false, pops = 0, moves = 0, version = 0;
+		function set(next) {
+			if (next === state) return;
+			state = next;
+			version++;
+		}
+		function mark(on) {
+			if (on === isFirst) return;
+			isFirst = on;
+		}
+		return {
+			frame(chain, held, ticks) {
+				if (chain.live) {
+					set("live");
+					if (chain.multiplier !== shownMult) {
+						shownMult = chain.multiplier;
+						text.mult = "×" + shownMult;
+						x1 = shownMult === 1;
+						version++;
+					}
+					if (chain.points !== shownPts) {
+						shownPts = chain.points;
+						text.pts = count(shownPts);
+						version++;
+					}
+					const k = chain.window > 0 ? Math.max(0, Math.min(FLOW_SESSION.barSteps, Math.ceil(chain.left / chain.window * FLOW_SESSION.barSteps))) : 0;
+					if (k !== shownBar) {
+						shownBar = k;
+						version++;
+					}
+					if (held !== shownHeld) {
+						shownHeld = held;
+						version++;
+					}
+					if (firstLeft > 0 && (firstLeft -= ticks) <= 0) mark(false);
+					return;
+				}
+				if (state === "live") set("");
+				else if (state && (msgLeft -= ticks) <= 0) set("");
+			},
+			move(label, gain, stepped, first = false) {
+				text.moveName = label;
+				text.moveGain = "+" + count(gain);
+				moves++;
+				if (stepped) pops++;
+				mark(first);
+				firstLeft = first ? VIEW.first : 0;
+				version++;
+			},
+			message(kind, title, sub = "", ticks = VIEW.result) {
+				text.msgTitle = title;
+				text.msgSub = sub;
+				msgLeft = ticks;
+				mark(false);
+				firstLeft = 0;
+				set(kind);
+				version++;
+			},
+			clear() {
+				set("");
+				msgLeft = 0;
+				mark(false);
+				firstLeft = 0;
+			},
+			version: () => version,
+			/** As view.js info() reads its page: { shown, state, multiplier, points, move, gain, bar, held, first, title, sub }, and the pops. */
+			info: () => ({
+				shown: Boolean(state),
+				state,
+				multiplier: text.mult,
+				points: text.pts,
+				move: text.moveName,
+				gain: text.moveGain,
+				bar: shownBar / FLOW_SESSION.barSteps,
+				held: shownHeld,
+				first: isFirst,
+				title: text.msgTitle,
+				sub: text.msgSub,
+				x1,
+				pops,
+				moves
+			})
+		};
+	}
+	/**
+	* The flow. `host`: { roads (the slice's street graph), storage (the drive's one store: getItem, setItem),
+	* meter (the taxi's wallet: adjust(id, cents), taximeter.mjs; with none a line is dropped as the page drops it), now() (the app's clock, ms since 1970) }.
+	*/
+	function createFlowSession(host) {
+		const record = createRecord(host.storage ?? null, () => host.now ? host.now() : 0);
+		const flow = createFlow();
+		const streets = createStreetIndex(host.roads);
+		while (!streets.done) streets.add(8e3);
+		const view = createFlowCard();
+		const bodies = Array.from({ length: FLOW_SESSION.bodies }, () => ({
+			key: null,
+			x: 0,
+			z: 0,
+			heading: 0,
+			speed: 0,
+			hl: 2.3,
+			hw: .95
+		}));
+		let lastTick = null, simTick = 0, near = 0, lastMove = "", ended = null, lostToBump = false, onStreet = true;
+		function send(line) {
+			try {
+				Promise.resolve(host.meter?.adjust?.(line.id, line.cents)).then(() => record.booked(line.id), () => {});
+			} catch {}
+		}
+		function pay() {
+			const line = record.line(simTick);
+			if (line) send(line);
+		}
+		if (record.pending()) send(record.pending());
+		function happen(h) {
+			if (h.kind === "move") {
+				lastMove = h.label;
+				view.move(h.label, h.gain, h.stepped, record.show(h.type + h.tier));
+			} else if (h.kind === "bank") {
+				const r = h.result, was = record.bank(r);
+				ended = {
+					kind: "bank",
+					why: h.why,
+					points: r.points,
+					cents: r.cents,
+					moves: r.moves,
+					chain: r.chain,
+					best: was.best
+				};
+				const best = was.best && r.cents >= FLOW_SESSION.note.best;
+				view.message("bank", (best ? "Best chain: " : "Banked ") + money(r.cents), movesText(r.moves) + " · ×" + r.chain);
+				pay();
+			} else if (h.kind === "bust") {
+				record.bust();
+				ended = {
+					kind: "bust",
+					why: h.why,
+					points: h.points,
+					cents: 0,
+					moves: h.moves,
+					chain: h.multiplier,
+					best: false
+				};
+				lostToBump = h.why === "bump";
+				if (!lostToBump) view.message("bust", "Chain lost", count(h.points) + " pts gone");
+			} else if (h.kind === "off") {
+				view.message("off", "Watch out for people", lostToBump ? "Chain lost" : "", VIEW.off);
+				lostToBump = false;
+			}
+		}
+		function gather(g, reach = FLOW_SESSION.reach) {
+			const list = g.vehicles, car = g.car;
+			if (!list || !car) return 0;
+			let n = 0;
+			for (let i = 0; i < list.length && n < FLOW_SESSION.bodies; i++) {
+				const v = list[i], s = v?.state;
+				if (!s || !v.active || v.taken || Math.abs(s.x - car.x) > reach || Math.abs(s.z - car.z) > reach) continue;
+				const b = bodies[n++], dim = v.model?.dimensions;
+				b.key = v.id;
+				b.x = s.x;
+				b.z = s.z;
+				b.heading = s.heading ?? 0;
+				b.speed = s.speed ?? 0;
+				b.hl = dim?.halfLength ?? 2.3;
+				b.hw = dim?.halfWidth ?? .95;
+			}
+			return n;
+		}
+		function run(g, state) {
+			const tick = g.simTick ?? simTick;
+			const ticks = lastTick === null ? 0 : Math.max(0, Math.min(600, tick - lastTick));
+			lastTick = tick;
+			simTick = tick;
+			near = state.loose && !state.menu ? gather(g) : 0;
+			if (state.loose && g.car) onStreet = streets.on(g.car.x, g.car.z);
+			const out = stepFlow(flow, g.car, bodies, near, ticks, state.loose, state.menu, onStreet);
+			for (let i = 0; i < out.length; i++) happen(out[i]);
+			if (state.shift) view.clear();
+			view.frame(flow.chain, flow.detector.held, ticks);
+			if (record.data().owed >= RECORD.carry) pay();
+		}
+		return {
+			/**
+			* Once a tick after the drive's step. `g`: main.js ctx.get() as the drive has it ({ mode, car, walking,
+			* riding, fare, menuOpen, autopilot, vehicles, simTick }); `game`: loopState's second argument ({ racing,
+			* run, shift, daily, card, mission, quiet, calm }).
+			*/
+			step(g, game) {
+				run(g, loopState(g, game));
+			},
+			/** The card as the page would show it now (createFlowCard info) and its version, which moves when it changes. */
+			card: () => ({
+				version: view.version(),
+				...view.info()
+			}),
+			/** The card's state by number (FLOW_CARD). */
+			cardState: () => FLOW_CARD.indexOf(view.info().state),
+			version: () => view.version(),
+			/** index.js info(), less the page's view. */
+			info() {
+				const c = flow.chain, d = record.data();
+				return {
+					live: c.live,
+					points: c.points,
+					multiplier: c.multiplier,
+					moves: c.moves,
+					left: c.left,
+					best: d.best,
+					tips: d.tips,
+					last: lastMove,
+					window: c.window,
+					held: flow.detector.held,
+					off: flow.off,
+					ended,
+					street: onStreet,
+					streets: streets.done,
+					near,
+					record: {
+						bestMoves: d.bestMoves,
+						bestMultiplier: d.bestMultiplier,
+						chains: d.chains,
+						lost: d.lost,
+						counts: { ...d.counts },
+						owed: d.owed,
+						pending: d.pending?.id ?? null,
+						hints: Object.keys(d.hints)
+					}
+				};
+			},
+			/** The live chain (read only). */
+			chain: () => flow.chain,
+			/** Write what the record has not written (index.js: on pagehide). */
+			flush: () => record.flush()
 		};
 	}
 	//#endregion
@@ -173296,7 +174591,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 93;
+	var CORE_VERSION = 94;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173720,7 +175015,9 @@ var FogCityDriveCore = (function(exports) {
 		"playgroundVersion",
 		"soil",
 		"garage",
-		"garageVersion"
+		"garageVersion",
+		"flow",
+		"flowVersion"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -176155,6 +177452,12 @@ var FogCityDriveCore = (function(exports) {
 			storage: hintStore,
 			meter: walletMeter
 		}) : null;
+		const flow = harness || options.flow === false ? null : createFlowSession({
+			roads,
+			storage: hintStore,
+			meter: ownMeter ? walletMeter : null,
+			now: () => playgroundWall
+		});
 		let getawayDice = 2654435769;
 		const getawayRand = () => {
 			getawayDice = getawayDice + 2654435769 | 0;
@@ -177180,6 +178483,7 @@ var FogCityDriveCore = (function(exports) {
 				tick++;
 				stepRun();
 				stepPlayground(guided);
+				stepFlow(guided);
 				return frame();
 			}
 			moving();
@@ -177497,6 +178801,7 @@ var FogCityDriveCore = (function(exports) {
 			stepRun();
 			stepPlayground(guided);
 			stepGarage();
+			stepFlow(guided);
 			parkedView();
 			kerbWholeView();
 			return frame();
@@ -177510,6 +178815,39 @@ var FogCityDriveCore = (function(exports) {
 			if (!garage) return;
 			garage.frame(car, Boolean(race?.active()));
 			for (const e of garage.takeEvents()) events.push(e);
+		}
+		/**
+		* The flow's frame after the tick (loops/index.js frame, once a drawn frame after main.js's: `state = look(g, dt)`, then
+		* flow/index.js `frame(f) { run(f.g, f.state); }`): what main.js's `get()` hands the loops, and what their `look` reads of the
+		* missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
+		*/
+		function stepFlow(guided) {
+			if (!flow) return;
+			const g = {
+				mode: guided ? "tour" : "driver",
+				car,
+				walking: null,
+				riding: null,
+				fare: shift?.fare ?? null,
+				menuOpen: false,
+				autopilot: null,
+				vehicles: traffic?.vehicles ?? null,
+				simTick: tick
+			};
+			const look = {
+				mission: Boolean(getaway?.live()),
+				paid: getaway?.phase() === "result",
+				racing: Boolean(race?.keyMap()),
+				run: playground?.loopRun() ?? null,
+				shift: Boolean(shift),
+				daily: false,
+				card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()),
+				map: false,
+				quiet: false,
+				calm: false
+			};
+			flow.step(g, look);
+			if (options.flowGame) options.flowGame(g, look);
 		}
 		/** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
 		const padOf = (pad) => ({
@@ -178402,7 +179740,9 @@ var FogCityDriveCore = (function(exports) {
 				playgroundVersion: playground ? playground.version() : 0,
 				garage: garage?.isOpen() ? 1 : 0,
 				garageVersion: garage ? garage.version() : 0,
-				soil: trails ? trails.soilVersion() : 0
+				soil: trails ? trails.soilVersion() : 0,
+				flow: flow ? flow.cardState() : 0,
+				flowVersion: flow ? flow.version() : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -178432,7 +179772,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 93,
+				coreVersion: 94,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -178982,6 +180322,17 @@ var FogCityDriveCore = (function(exports) {
 			} : null,
 			/** What the garage screen shows now (progress-session.mjs text: its tabs, tiles, detail, rivals, toast and the marker's state). */
 			garageText: () => garage ? garage.text() : null,
+			/**
+			* The flow's card as the game's view.js shows it now (flow-session.mjs card: { version, shown, state, multiplier, points, move,
+			* gain, bar, held, first, title, sub, x1, pops, moves }), or null without the flow.
+			*/
+			flowText: () => flow ? flow.card() : null,
+			/** What the flow knows (flow/index.js info(), less the page's view), or null. */
+			flowInfo: () => flow ? flow.info() : null,
+			/** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
+			flowFlush: () => {
+				if (flow) flow.flush();
+			},
 			/** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
 			garageKey: (k) => Boolean(garage?.key(String(k))),
 			/** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */
@@ -179927,6 +181278,12 @@ var FogCityDriveCore = (function(exports) {
 			garageInfo: () => JSON.stringify(core.garageInfo()),
 			/** What the garage screen shows (core/progress-session.mjs text), as JSON text; read when the frame's garageVersion moves. */
 			garageText: () => JSON.stringify(core.garageText()),
+			/** The free-roam flow's card (core/flow-session.mjs card), as JSON text or "null"; read when the frame's flowVersion moves. */
+			flowText: () => JSON.stringify(core.flowText()),
+			/** The flow's record written now (flow/index.js on pagehide): the app has left sight. */
+			flowFlush: () => {
+				core.flowFlush();
+			},
 			/** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
 			garageKey: (k) => core.garageKey(String(k)),
 			/** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

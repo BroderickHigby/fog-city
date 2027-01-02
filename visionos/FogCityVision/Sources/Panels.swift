@@ -274,6 +274,125 @@ struct RaceStatus: View {
 /// The calm ride's card (sticky/index.js calmCardFrame, `#sticky-pickup`): the green kicker, the
 /// passenger or the place in large type, how far and where to, and the stop control, over a dark
 /// card with the pickup's green along its foot.
+/// The game's free-roam flow card (flow/view.js #flow-chain), in its colours and words: with a chain alive the
+/// multiplier (gold, grey at ×1) over the pot and "pts", the clock as a bar (gold, mint while a move holds it) and
+/// the last move by name in mint with its points; when the chain ends, "Banked $8.40" in mint or "Chain lost" in
+/// coral with its quiet line. It comes in from 6 pt above, the multiplier pops from 1.32 times its size as it rises
+/// and a move slides in from the right, as the game's card animates, none of it with Reduce Motion (its
+/// prefers-reduced-motion rule). Like the game's card it is not read out (aria-hidden: it changes too often).
+struct FlowCardView: View {
+    let card: FlowCard
+    let still: Bool
+    @State private var pop: CGFloat = 1
+    @State private var slide: CGFloat = 0
+    @State private var came = false
+
+    var body: some View {
+        let quiet = Color(hex: FlowCard.Colors.quiet)
+        FlowColumn(minWidth: 210) {
+            if card.state == .live {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(card.multiplier)
+                        .font(.system(size: 38, weight: .heavy))
+                        .foregroundStyle(Color(hex: card.x1 ? FlowCard.Colors.grey : FlowCard.Colors.gold))
+                        .scaleEffect(pop, anchor: .leading)
+                    Spacer(minLength: 22)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(card.points).font(.system(size: 32, weight: .bold)).monospacedDigit().lineLimit(1)
+                        Text("PTS").font(.system(size: 15, weight: .semibold)).tracking(1.6).foregroundStyle(quiet)
+                    }
+                }
+                GeometryReader { box in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(FlowCard.Colors.trackOpacity))
+                        Capsule().fill(Color(hex: card.held ? FlowCard.Colors.mint : FlowCard.Colors.gold))
+                            .frame(width: box.size.width * card.bar)
+                            .animation(still ? nil : .linear(duration: 0.25), value: card.bar)
+                            .animation(still ? nil : .linear(duration: 0.2), value: card.held)
+                    }
+                }
+                .frame(height: 6)
+                .padding(.top, 11)
+                if !card.move.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(card.move).font(.system(size: 19, weight: .semibold)).foregroundStyle(Color(hex: FlowCard.Colors.mint))
+                        Text(card.gain).font(.system(size: 19, weight: .medium)).monospacedDigit().foregroundStyle(Color(hex: FlowCard.Colors.moveGain))
+                    }
+                    .lineLimit(1)
+                    .padding(.top, 10)
+                    .offset(x: slide)
+                    .opacity(slide > 0 ? 0 : 1)
+                }
+            } else {
+                Text(card.title)
+                    .font(.system(size: card.state == .off ? 23 : 29, weight: .heavy))
+                    .foregroundStyle(Color(hex: card.titleColor))
+                    .lineLimit(1)
+                if !card.sub.isEmpty {
+                    Text(card.sub).font(.system(size: 17)).foregroundStyle(quiet).padding(.top, 4)
+                }
+            }
+        }
+        .foregroundStyle(Color(hex: FlowCard.Colors.text))
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 16)
+        .background(Color(hex: FlowCard.Colors.ground).opacity(FlowCard.Colors.groundOpacity), in: RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+        .opacity(came || still ? 1 : 0)
+        .offset(y: came || still ? 0 : -9)
+        .onAppear {
+            guard !still else { return }
+            withAnimation(.easeOut(duration: 0.2)) { came = true }
+            // (a chain's first move comes with the card, sliding in as it does)
+            if card.state == .live { slide = 12; withAnimation(.easeOut(duration: 0.24)) { slide = 0 } }
+        }
+        .onChange(of: card.pops) { _, _ in
+            guard !still else { return }
+            pop = 1.32
+            withAnimation(.easeOut(duration: 0.34)) { pop = 1 }
+        }
+        .onChange(of: card.moves) { _, _ in
+            guard !still else { return }
+            slide = 12
+            withAnimation(.easeOut(duration: 0.24)) { slide = 0 }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The flow card's rows: a column as wide as its widest row's own width and at least `minWidth`, whatever it is
+/// offered, each row offered that width (the game's card is as wide as its words, min-width 172px, and its rows
+/// span it: the multiplier at the left and the pot at the right, the bar across).
+struct FlowColumn: Layout {
+    var minWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = columnWidth(subviews)
+        let offer = ProposedViewSize(width: width, height: nil)
+        var height: CGFloat = 0
+        for row in subviews { height += row.sizeThatFits(offer).height }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = columnWidth(subviews)
+        let offer = ProposedViewSize(width: width, height: nil)
+        var y = bounds.minY
+        for row in subviews {
+            let size = row.sizeThatFits(offer)
+            row.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: offer)
+            y += size.height
+        }
+    }
+
+    private func columnWidth(_ subviews: Subviews) -> CGFloat {
+        var width = minWidth
+        for row in subviews { width = max(width, row.sizeThatFits(.unspecified).width) }
+        return width
+    }
+}
+
 struct CalmRideCard: View {
     let card: FareText.PickupCard
     private static let green = Color(red: 0x3d / 255, green: 0xdc / 255, blue: 0x84 / 255)
@@ -970,6 +1089,12 @@ struct RaceOverlay: View {
             } else if race == nil, let run = model.hud.fareRun {
                 // a shift's fare: the passenger's line, the tip, the rating, the next fare's tag
                 LivelyFare(run: run)
+            }
+        }
+        // (the free-roam flow's card on the right, as the game's HUD has it in its right column, while no race or its result stands there)
+        .overlay(alignment: .topTrailing) {
+            if race == nil, model.hud.raceCard == nil, let card = model.hud.flow {
+                FlowCardView(card: card, still: model.reduceMotion)
             }
         }
         // (the getaway's words in the middle over whatever shows: hud.js .flash, a result's higher up)

@@ -440,6 +440,12 @@ export function createPlayground(list, host) {
     /** Is the controller's X down now (loops/hold-stop.js xDown)? Set before each tick. */
     padX: (down) => { padX = Boolean(down); },
     phase: () => PLAYGROUND_PHASES[phase],
+    /**
+     * What the loops read of it (loops/index.js runNow and `card: pg.phase === 'result'`): the challenge counting or
+     * running ({ id, kind }) or null, and whether its result card is up.
+     */
+    loopRun: () => ((phase === 'count' || phase === 'run') && current ? { id: current.id, kind: current.kind } : null),
+    resultUp: () => phase === 'result',
     version: () => version,
     takeEvents: () => { const out = events; events = []; return out; },
     /** The trial now counting, running or showing its result (its course's route), else null. */
