@@ -150,7 +150,11 @@ import { createBumpMeter } from './bump-meter.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, HORN_RATE } from './progress-session.mjs';
 import { createFlowSession, FLOW_CARD } from './flow-session.mjs';
-import { createLoopSounds, LOOP_CUES } from './loop-sounds.mjs';
+import { createLoopSounds, LOOP_CUES, LOOP_EVENTS } from './loop-sounds.mjs';
+import { createCareerSession } from './career-session.mjs';
+import { createLoopNotes } from './loop-notes.mjs';
+import { createGameEvents } from '../../waterfront/game-events.mjs';
+import { loopState } from '../../waterfront/loops/state.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
@@ -165,7 +169,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 95;
+export const CORE_VERSION = 96;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -506,6 +510,10 @@ export const FRAME_FIELDS = Object.freeze([
   // 1 a live chain, 2 banked, 3 lost, 4 "Watch out for people"), and a number moved on each change, so flowText() is read
   // only when it moves.
   'flow', 'flowVersion',
+  // The game's career (core/career-session.mjs, career/index.js and chip.js): the rank, and a number moved on each change of
+  // its chip (the rank, the bar, a gain, a glow), so careerText() is read only when it moves; and the game's short notes
+  // (core/loop-notes.mjs, hud-notes/): a number moved each time another note comes up or the card goes.
+  'rank', 'careerVersion', 'noteVersion',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -2478,6 +2486,10 @@ export function createDriveCore(source, options = {}) {
   // device remembers of it is kept as the page keeps it, under the game's own key (keep() hands it
   // over; a 'store' event carries each change for the app to keep).
   const deviceKept = {};
+  // (what the device kept as the drive is made, `options.kept` (the app's DriveCore kept:): read now, before the sessions below
+  // read their records from the store, as the page's modules read localStorage as it loads; the career and the flow read theirs
+  // once, at their start, so a record handed over later (keep(), a start's) reaches the garage and the wallet but not them)
+  for (const [key, text] of Object.entries(options.kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
   // (the drive's one store, as the page has one localStorage: the race, the shift and the garage's shop
   // read and write the same wallet through it; `snapshot`: what it holds now)
   const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); },
@@ -2525,15 +2537,31 @@ export function createDriveCore(source, options = {}) {
     read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
   };
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
+  // The game's bus (game-events.mjs createGameEvents: the page's one bus, emitGameEvent and onGameEvent), which the drive's
+  // fares, races, challenges and flow tell as main.js, race/index.js, loops/index.js's Playground bridge and flow/index.js tell
+  // the page's, and which the career and the loops' sounds hear as the page's loops hear it (`{ ...detail, type, at }`).
+  const bus = createGameEvents(() => playgroundWall);
+  // The game's short notes (core/loop-notes.mjs: hud-notes/, the one queue the loops speak through), timed on the drive's clock.
+  const loopMs = () => runMs(tick ?? 0, DT);
+  const notes = harness || options.notes === false ? null : createLoopNotes();
+  // The loops' state of the last tick, the controller's last sample, the tick of the last display frame the loops' sounds heard,
+  // whether the last tick raced (loops/index.js `raced`) and the ticks the finish show and the opening run's note stand till.
+  let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null, loopsRaced = false, finishShowEnd = -1, parkNoteEnd = -1;
+  // The game's career (core/career-session.mjs, career/index.js: the first of the loops): its record under its own key in the
+  // drive's store, its ranks' cash into the same wallet as the shop's, its prizes through the garage's door (fogCityProgress),
+  // its challenges' names the Playground's (`__fogPlayground.list()`).
+  const career = harness || options.career === false ? null : createCareerSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,
+    on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), door: () => garage, challenges: () => playground?.markers() ?? [], roads,
+    ms: loopMs, now: () => playgroundWall });
   // The game's free-roam flow (core/flow-session.mjs, flow/index.js: one of the loops, always on in free roam): its record under
   // its own key in the drive's store, its tips into the same wallet as the shop's (loops/index.js hands it main.js's `meter`).
-  // The loops' sounds (core/loop-sounds.mjs: loop-sounds/index.js, the flow chain's cues and a controller's pulse at a bank), which
-  // hear the flow's bank as the page's bus hands it on (`ctx.emit('flow', r)`: `{ ...detail, type }`) and follow its live chain;
-  // the loops' state of the last tick, the controller's last sample and the tick of the last display frame they heard.
-  let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;
+  // The loops' sounds (core/loop-sounds.mjs: loop-sounds/index.js, the flow chain's cues, a new rank's fanfare and a controller's
+  // pulse at a bank), which hear the flow's bank and the career's rank on the bus and follow the flow's live chain.
   const flow = harness || options.flow === false ? null : createFlowSession({ roads, storage: hintStore, meter: ownMeter ? walletMeter : null, now: () => playgroundWall,
-    emit: (type, detail) => { loopSounds?.on({ ...detail, type }); options.flowEmit?.(type, detail); } });
+    emit: bus.emit });
   loopSounds = flow && options.loopSounds !== false ? createLoopSounds({ chain: () => flow.chain(), line: () => Boolean(bayFm?.line), pad: () => loopPad }) : null;
+  // (loop-sounds/index.js: `ctx.on((e) => { ... }, [...LOOP_EVENTS])`, after the career's own listener, as MODULES attaches them)
+  if (loopSounds) bus.on((e) => loopSounds.on(e), LOOP_EVENTS);
   // The loop's second game and the list after the opening race (core/getaway.mjs: the game's missions/, race-end/ and sticky's
   // glue). The street's dice: the page's Math.random, here a fixed sequence so that a drive replays (SplitMix32 from one seed).
   let getawayDice = 0x9e3779b9;
@@ -2870,6 +2898,8 @@ export function createDriveCore(source, options = {}) {
       traffic,
       // (race/index.js reads the garage's hook, globalThis.__fogCityProgress: the upgraded tune, the stories at the line)
       progress: garage,
+      // (race/index.js `emitGameEvent('race', { ... })` at the line: the drive's bus)
+      emit: (type, detail) => bus.emit(type, detail),
       // (main.js onEnd: a course of the list ended, the cab is on the north route's streets again)
       onEnd: () => { if (navigation !== route) legTo(route); },
     }, { ...raceOptions, storage: hintStore, ...(picked ? { openingRun: false } : {}) });
@@ -2939,6 +2969,9 @@ export function createDriveCore(source, options = {}) {
       signalWait: () => guide?.signalWait ?? null,
       // (sticky/index.js hintDevice: whose hands are on the controls, for the calm ride's card)
       hands: () => handsOn,
+      // (main.js `emitGameEvent('fare', { mode: mode === 'tour' ? 'ride_along' : 'drive', ... })` as the fare is paid: the drive's
+      // bus, and whether the guided cab drives this tick, main.js's `mode === 'tour'`)
+      emit: (type, detail) => bus.emit(type, detail), tour: () => fareGuided,
     };
   }
   /**
@@ -2984,6 +3017,8 @@ export function createDriveCore(source, options = {}) {
     const cents = (r.reward ?? 0) + (r.purse ?? 0) + Math.max(0, r.prize ?? 0);
     events.push({ type: 'finish-show', place: e.position, number: look.number, suffix: look.suffix, color: look.color, colors: [...look.colors],
       pieces: look.pieces, rank: look.rank, score: look.score.id, pay: payLine(cents), seconds: SHOW_S });
+    // (finish/index.js: `document.body.classList.add('finish-show')` till `until`, SHOW_S on: the notes wait)
+    finishShowEnd = tick + Math.round(SHOW_S / DT);
     // (main.js act: `easeOff: () => { easeUntil = simTick + EASE_S * 60; }`)
     easeUntil = tick + EASE_S * 60;
   }
@@ -3002,6 +3037,8 @@ export function createDriveCore(source, options = {}) {
     return eased;
   }
   let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
+  // (whether the guided cab drives the tick the fare session steps: main.js's `mode === 'tour'` when a fare is paid)
+  let fareGuided = false;
   /** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
   const onLeg = () => parkBooked && navigation !== route;
   /**
@@ -3040,6 +3077,8 @@ export function createDriveCore(source, options = {}) {
     // (sticky: `run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain(...)`)
     getaway?.raceLeft();
     events.push({ type: 'park', booked: false, title: PARK_NOTE.unfinished, line: PARK_NOTE.noReward, instruction: '', seconds: PARK_NOTE.againSeconds, name: PARK_NOTE.againCourse });
+    // (sticky/index.js showFinishNote: `#sticky-finish-note` stands its seconds: the notes wait)
+    parkNoteEnd = tick + Math.round(PARK_NOTE.againSeconds / DT);
   }
   /**
    * sticky/index.js leaveRace at the banner or the result (race/index.js stop, its 'end': the
@@ -3088,6 +3127,7 @@ export function createDriveCore(source, options = {}) {
     events.push({ type: 'park', booked, title: r.reward ? PARK_NOTE.title : placeText,
       line: r.reward ? placeText + ' · ' + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ''),
       instruction: calm ? '' : booked ? PARK_NOTE.booked : '', seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
+    parkNoteEnd = tick + Math.round(PARK_NOTE.seconds / DT);
     // (`const raced = { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) };` then the list after the opening race,
     // `globalThis.__fogRaceEnd`, race-end/: the getaway lit, starting by itself; with the old fare booked, none)
     getaway?.afterLine({ place: r.place, of: r.of, seconds: r.seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, { booked, crissyRow: plan.row });
@@ -3177,6 +3217,7 @@ export function createDriveCore(source, options = {}) {
   }
 
   function shiftBefore(guided) {
+    fareGuided = Boolean(guided);
     shift.pullOver(car, guided, guide.waitingFor, tick);
     const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
     // (the app's own: once the fare run's card is up the guided cab asks for no more rides; with its
@@ -3261,7 +3302,13 @@ export function createDriveCore(source, options = {}) {
     playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, walking: null, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,
       raceBusy: Boolean(race?.keyMap()) }, view, ms: runMs(tick, DT) };
     playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
-    for (const e of playground.takeEvents()) events.push({ ...e, type: 'playground', what: e.type });
+    for (const e of playground.takeEvents()) {
+      // (loops/index.js: `playground()?.on?.((e) => { if (e.type === 'result') emitGameEvent('challenge', { id: e.id, kind: e.kind,
+      // district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null,
+      // medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) }); })`: the Playground's results join the game's events)
+      if (e.type === 'result') bus.emit('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });
+      events.push({ ...e, type: 'playground', what: e.type });
+    }
   }
 
   /**
@@ -3739,14 +3786,41 @@ export function createDriveCore(source, options = {}) {
    * missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
    */
   function stepFlow(guided) {
-    if (!flow) return;
+    if (!flow && !career && !notes) return;
     const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,
       vehicles: traffic?.vehicles ?? null, simTick: tick };
     const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,
       shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };
-    loopsNow = flow.step(g, look);
-    // (a test may run the game's own flow beside it on the same game and look: `options.flowGame(g, look)`)
+    // (hud-notes/index.js's frame comes first, its animation frame asked for before the loops' own: its busy() reads the loops'
+    // state of the last frame)
+    const notesHold = notes ? notesBusy() : false;
+    if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });
+    // (loops/index.js frame: `state = look(g, dt);` ...)
+    loopsNow = loopState(g, look);
+    // (`if (state.racing && !raced) notes.dismiss(); raced = state.racing;`: a race takes the screen, the note that is up goes)
+    if (loopsNow.racing && !loopsRaced) notes?.dismiss();
+    loopsRaced = loopsNow.racing;
+    // (`const f = { dt, ticks, t, g, state };` and each module's frame in MODULES order: the career, then the flow)
+    const f = { dt: DT, ticks: 1, g, state: loopsNow };
+    if (career) career.frame(f);
+    // (a test may run the game's own career in its place, on the same frame, at the same time and with the notes held as
+    // these are: `options.careerGame(f, { ms, notesHold })`)
+    if (options.careerGame) options.careerGame(f, { ms: loopMs(), notesHold });
+    if (flow) flow.frame(g, loopsNow);
+    // (and the game's own flow, on the same game and look: `options.flowGame(g, look)`)
     if (options.flowGame) options.flowGame(g, look);
+  }
+  /**
+   * loops/index.js attachNotes `busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') ||
+   * ...contains('finish-show') || ...contains('story-end') || Boolean(document.getElementById('sticky-finish-note')) ||
+   * Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered()`: on the drive the
+   * loops' hold (the calm screen is never on), the finish show's SHOW_S, the opening run's note (the 'park' event's seconds),
+   * the fare run's note at the top and its rating. No album, story end or card in the notes' place on the headset.
+   */
+  function notesBusy() {
+    if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;
+    const lively = run?.shown();
+    return Boolean(lively?.note) || Boolean(lively?.rating);
   }
 
   /** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
@@ -4362,6 +4436,7 @@ export function createDriveCore(source, options = {}) {
       garage: garage?.isOpen() ? 1 : 0, garageVersion: garage ? garage.version() : 0,
       soil: trails ? trails.soilVersion() : 0,
       flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0,
+      rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,
     };
   }
 
@@ -4707,8 +4782,34 @@ export function createDriveCore(source, options = {}) {
     loopSoundsState: () => loopsNow,
     /** Flow's live chain (flow/index.js chain(): read only), or null. */
     flowChain: () => (flow ? flow.chain() : null),
-    /** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
-    flowFlush: () => { if (flow) flow.flush(); },
+    /**
+     * Write what the loops' records have not written yet (flow/index.js and career/index.js on pagehide and a hidden tab: the app
+     * has left sight): the flow's and the career's.
+     */
+    flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); },
+    /**
+     * The career's chip as the game's chip.js shows it now (career-session.mjs chip: { rank, title, progress (0 to 1, in 1/200
+     * steps), gain (the XP shown beside it, 0 when none), gainText ("+120"), gainLeft (ms it still shows), gains, celebrations
+     * (the gain's and the glow's animations so far), aria (its spoken words) }), with its version, or null without the career.
+     */
+    careerText: () => (career ? { version: career.version(), ...career.chip() } : null),
+    /** What the career knows (career/index.js info(), less the page's chip, panel and menu button), or null. */
+    careerInfo: () => (career ? career.info() : null),
+    /** The career's rows (career/index.js summary(): the rank and the XP), or null. */
+    careerSummary: () => (career ? career.summary() : null),
+    /**
+     * The note the game's HUD shows now (loop-notes.mjs card: { seq, kind, label, title, line, glyph, tone (its colour), count,
+     * ms }), with the notes' version, or null without the notes. `card` is null while no note is up.
+     */
+    noteText: () => (notes ? { version: notes.version(), card: notes.card() } : null),
+    /** What the notes know (hud-notes/index.js info(): the note up and how many wait), or null. */
+    notesInfo: () => (notes ? notes.info() : null),
+    /** The drive's bus's last events (game-events.mjs recent(): `{ ...detail, type, at }`, the oldest first). */
+    gameEvents: (n = 60) => bus.recent(n),
+    /** Hear the game's bus as the page's modules hear it (game-events.mjs onGameEvent: `fn(e)` for each event of `types`). */
+    onGameEvent: (fn, types) => bus.on(fn, types),
+    /** The loops' clock now, in ms (the page's performance.now() for the career, the notes and the loops' sounds). */
+    loopsMs: () => loopMs(),
     /** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
     garageKey: (k) => Boolean(garage?.key(String(k))),
     /** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */

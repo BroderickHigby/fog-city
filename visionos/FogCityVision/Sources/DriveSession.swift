@@ -713,7 +713,8 @@ final class DriveSession {
             }
             let nearText = nearRecord, nearBodies = nearScene, nearDir = dir, boardingText = boardingRecord, trailText = trailRecord, mapText = mapRecord
             let runner = try DriveRunner(threaded: model.simThread) {
-                let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
+                // (with what the device remembers from the start: the career and the flow read their records as they are made)
+                let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept)
                 // (before the drive is set up: furnishing the street starts the drive again)
                 if let street { core.furnish(scenery: street) }
                 // (and so does handing the people over; everyone must have a figure in the scene's file, or nobody walks)
@@ -1792,7 +1793,7 @@ final class DriveSession {
             }
         }
         contact?.update(frame: out.frame, running: running, dt: dt)
-        // A bank's pulse on the controller (loop-sounds/pad.js: `actuator.playEffect('dual-rumble', ...)` after its `at`,
+        // A bank's pulse, or a new rank's two beats, on the controller (loop-sounds/pad.js: `actuator.playEffect('dual-rumble', ...)` after its `at`,
         // only while the player drives with it, which the core has already asked), under the rumble setting
         if model.rumble {
             for pulse in out.loopCues.pulses {

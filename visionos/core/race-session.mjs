@@ -389,6 +389,9 @@ export function createRaceSession(env, options = {}) {
         // other course the stake on Dax and the purse by place; leaving a race moves no money)
         const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, openingPays, openingPaid: Boolean(state.openingRun) && openingPrize.paid(true), rematch: null, moneyId: moneyId(e.raceId), level });
         if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+        // (race/index.js: `emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position,
+        // field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });`: the drive's bus, env.emit; no rematch here)
+        env.emit?.('race', { course: course.id, rematch: null, won: settled.won, how: e.how, position: settled.position, field: keys.length, seconds: e.seconds, opening: Boolean(state.openingRun) });
         // (race/index.js: `progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null })`)
         try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: keys, position: place, how: e.how, course: course.id, rematch: null }); } catch { /* the race goes on */ }
         const award = settled.reward ?? settled.purse;

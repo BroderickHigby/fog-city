@@ -10,9 +10,10 @@
 // now" (pad.mjs PULSES, createPadWatch, padActive). What is here is loop-sounds/index.js's glue round them, word for
 // word where it can be (the event handler, frame, and pad.js frame and pulse), with what a page has and the headset
 // has not put as the headset has it:
-//   - the game's events: flow's bank (`ctx.emit('flow', r)`, core/flow-session.mjs), handed to on(e) as the page's
-//     bus hands them; the headset has none of the other loops yet (ranks, gigs, districts, relics ...), so
-//     their cues never come and the relics' radar never shows (band 0: no ping, no cut);
+//   - the game's events: flow's bank (`ctx.emit('flow', r)`, core/flow-session.mjs) and the career's new rank
+//     (core/career-session.mjs `ctx.emit('rank', ...)`), handed to on(e) as the drive's bus (game-events.mjs) hands
+//     them; the headset has none of the other loops yet (gigs, districts, relics ...), so their cues never come and
+//     the relics' radar never shows (band 0: no ping, no cut);
 //   - the chain: flow's live chain, the same object every frame, as index.js finds it in flow's chain();
 //   - the hold: the loops' state's hold or a race (index.js holdNow: `s.hold || s.racing`), or the drive paused
 //     (the game's menu, which is the loops' `menu` and so their hold; the headset's pause stops the drive's ticks,

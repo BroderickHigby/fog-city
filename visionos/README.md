@@ -1726,10 +1726,45 @@ Only rendering, head tracking, comfort and native input live in Swift.
   second and holds every cue and pulse alike: a made-up run through Bay FM's line, a pause, a key
   pressed, the controller again and the sound off (14 ticks, 3 lifts, 2 losses and 3 banks
   heard, two banks dropped, 183 frames behind the line and 48 held), and the hand drive, whose
-  last bank, at a stand with the controller driving, pulses once. The kit's `LoopCuesTests`
-  replays that drive in JavaScriptCore against Node's cues (`reference-flow.json`). Not carried:
-  the cues of the loops the drive does not run (career ranks, gigs, districts, finds, the set
-  list's cues and the pings of a street request), which wait on those loops.
+  last bank, at a stand with the controller driving, pulses once, and the new rank it brings (the
+  next entry's career) sounds its brass and pulses twice. The kit's `LoopCuesTests` replays that
+  drive in JavaScriptCore against Node's cues (`reference-flow.json`). Not carried: the cues of the
+  loops the drive does not run (gigs, districts, finds, the set list's cues and the pings of a
+  street request), which wait on those loops.
+- **The career and the HUD's notes** (Jan 2, CORE_VERSION 96). The game's career
+  (`waterfront/career`, "the cabbie rank") pays XP for what a driver does (a fare 60 plus 0.04 a
+  metre, a ride-along 10, a race by its place, a challenge run and its medals, a banked flow chain
+  by its points), climbs thirty titled ranks, pays each new rank's cash into the wallet once
+  (`rank:<n>`: $100 up to rank 5, $150 to 10 ...), grants a paint or a horn in the garage every
+  third rank, and pays back a save made before it. On the HUD a small rank chip (a star, the rank,
+  a bar to the next, "+120" beside it for a moment, a gold glow at a new rank) and a short note
+  ("Rank 2 · +$100") through the game's one notes layer (`waterfront/hud-notes`), which holds its
+  notes while the loops hold, a race or its finish show has the screen, or a fare's rating shows.
+  The drive now has the game's own bus (`game-events.mjs`), told what the page's is told: the
+  fare paid (`'fare'`, a ride-along when the guided cab drove), the race's place (`'race'`), the
+  Playground's result (`'challenge'`) and the flow's bank; the career and the loops' sounds hear
+  it as the page's loops do. `core/career-session.mjs` runs the game's `xp.mjs`, `ranks.mjs`,
+  `record.mjs` (under the game's key in the drive's one store), `backpay.mjs`, `prizes.mjs` and
+  `rewards.mjs` as they are, under `career/index.js`'s glue and `chip.js`'s numbers, and
+  `core/loop-notes.mjs` the game's note queue under `hud-notes/index.js`'s frame; both frame in
+  the loops' order each tick (the notes, the career, then the flow). The device's record is
+  handed to the core as it is made (`DriveCore(..., kept:)`), as the page's storage is there for
+  its modules: the career and the flow read their records at once and never write a fresh one
+  over the device's (the ghost reference makes its second drive so, with the first race's record:
+  220 XP then 520). The races' and the course's references now carry the ranks' cash and the
+  prize paint the career brings at their finish. `career.spec` runs the game's own `attachCareer` and notes layer beside it
+  on a small page (`tools/game-page.mjs`, `tools/game-career.mjs`) on the same bus and clock and
+  holds the chip, the record, the wallet's lines, the garage's grants, the rank events and the
+  note card alike on every tick: a made-up career from an old save (back pay 1,495 XP, fares,
+  races won, placed, left and timed out, medals, chains, a race and a finish show that hold;
+  rank 7), a ride by hand (paid 463 m, rank 2), the opening race (2nd of 4, rank 3, its note
+  after the finish show) and the flow drive (rank 2 as the last chain banks). The kit's
+  `CareerTests` replays that drive in JavaScriptCore against Node's chips and notes
+  (`reference-flow.json`) and reads a device's rank at the start; the app draws the chip after
+  the speed on the dashboard and the note card at the overlay's top left (under a list or card
+  standing there), its words said by VoiceOver as the game's live region says them. Not carried:
+  the Career panel (the key I, the chip's click), the streets' and relics' prizes (those loops do
+  not run on the drive) and the album's photo mode.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5590,6 +5625,14 @@ The cloud cannot measure or judge these:
     the Bay FM host's voice and never while paused. Bank with the Xbox controller driving and
     Rumble on: a short buzz should come with the chord. Say whether the cues sit under the engine
     and radio at the right level, and whether they land on the moment or lag it.
+117. **The career's rank chip and notes** (Jan 2) have never been seen on the headset. On a first
+    drive the dashboard shows a gold star and "1" after the speed; take a fare by hand or bank a
+    few chains as in 115: "+25" should rise beside the chip for a moment, the bar under it should
+    fill, and at rank 2 the chip glows gold, the star turns, a brass cue plays (two buzzes on the
+    controller with Rumble on) and the card "Rank 2 · +$100" slides in at the top left; the
+    wallet in the garage should show the $100. Quit and drive again: the chip should still say 2.
+    Say whether the chip and the card are readable without looking away from the road, whether
+    VoiceOver says the card, and whether they stay still with Reduce Motion.
 
 ## Street scenery from the running game
 

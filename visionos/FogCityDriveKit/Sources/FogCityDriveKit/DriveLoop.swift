@@ -164,6 +164,11 @@ public struct DriveHUD: Equatable {
     /// The free-roam flow's card while it is up (flow/view.js: the chain's multiplier, pot, clock and last move,
     /// or how it ended); nil while no chain is alive or from a core without the flow.
     public var flow: FlowCard?
+    /// The rank chip (career/chip.js: the star, the rank, the bar to the next, a gain beside it, a glow at a new rank); nil
+    /// from a core without the career.
+    public var career: CareerChip?
+    /// The note the HUD shows now (hud-notes/: "Rank 2 · +$100", "Back pay: 1,495 XP"); nil while none is up.
+    public var note: HudNote?
     /// The getaway after the opening run while it is on (core/getaway.mjs, as missions/hud.js draws it): its card, goal, live
     /// line, bar and the hunters' signs, the stranger and the rider; nil otherwise.
     public var getaway: GetawayView?
@@ -666,6 +671,15 @@ public final class DriveLoop {
     private let hasFlow: Bool
     private var flowSeen = -1
     private var flowNow: FlowCard?
+    /// The core has the game's career and its notes; the chip and the note as last read, at the frame's careerVersion and
+    /// noteVersion they were read at, and the note VoiceOver last heard.
+    private let hasCareer: Bool
+    private var careerSeen = -1
+    private var careerNow: CareerChip?
+    private let hasNotes: Bool
+    private var noteSeen = -1
+    private var noteNow: HudNote?
+    private var saidHudNote = -1
     /// The core's events taken between two frames (the flow's record written as the drive left sight), heard with
     /// the next frame's.
     private var eventsBetween: [DriveEvent] = []
@@ -769,6 +783,8 @@ public final class DriveLoop {
         hasPlayground = core.playgroundInfo() != nil
         hasGarage = core.garageInfo() != nil
         hasFlow = core.flowCard() != nil
+        hasCareer = core.careerChip() != nil
+        hasNotes = core.hudNote() != nil
         garageLoadout = hasGarage ? core.garageLoadout() : nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
@@ -1439,7 +1455,9 @@ public final class DriveLoop {
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
-        if hudClock > 0.1 || hopShown || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        // (the rank chip's gain and glow and a new note show on the frame they come, not up to a tenth of a second later)
+        let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen)
+        if hudClock > 0.1 || hopShown || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || loopsMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -1504,6 +1522,9 @@ public final class DriveLoop {
             // (the garage's toast when it shows: "Harbor blue is yours", "Already yours")
             if let toast = fresh.garage?.toast, toast != saidGarage { spoken.append(toast) }
             saidGarage = fresh.garage?.toast
+            // (the notes' layer is a polite live region: a note is read as it comes up, its label, title and line)
+            if let shown = fresh.note, shown.seq != saidHudNote { spoken.append(DriveLoop.speech(shown.spoken)) }
+            saidHudNote = fresh.note?.seq ?? -1
             if phase == .finished, before != .finished, let summary = shiftSummary {
                 if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
@@ -1684,6 +1705,24 @@ public final class DriveLoop {
                 flowNow = frame[.flow] > 0.5 ? core.flowCard() : nil
             }
             hud.flow = flowNow
+        }
+        if hasCareer {
+            // (the rank chip, read again only when the frame's careerVersion moves)
+            let version = Int(frame[.careerVersion])
+            if version != careerSeen {
+                careerSeen = version
+                careerNow = core.careerChip()
+            }
+            hud.career = careerNow
+        }
+        if hasNotes {
+            // (the note up, read again only when the frame's noteVersion moves)
+            let version = Int(frame[.noteVersion])
+            if version != noteSeen {
+                noteSeen = version
+                noteNow = core.hudNote()?.card
+            }
+            hud.note = noteNow
         }
         if hasPlayground {
             hud.playground = core.playgroundText()

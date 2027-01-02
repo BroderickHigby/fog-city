@@ -146,7 +146,8 @@ final class GhostTests: XCTestCase {
     func testTheGhostRaceReplaysInJavaScriptCore() throws {
         let ref = try reference()
         let firstMs = try XCTUnwrap(Self.keptMs(ref.kept[GhostShelf.key]), "the first race kept its run")
-        let core = try makeCore()
+        // (the drive made with what the device kept, as the app makes it and the export does)
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, kept: ref.kept)
         // (the start's events are taken with the first tick's, as the export takes them)
         try core.startRace(rivals: ref.race.rivals, seed: ref.race.seed, kept: ref.kept)
         let columns = ref.columns.dropFirst(2).map { name in FrameField.allCases.first { "\($0)" == name }! }

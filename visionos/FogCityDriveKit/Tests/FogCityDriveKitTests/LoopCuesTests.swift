@@ -66,8 +66,9 @@ final class LoopCuesTests: XCTestCase {
         XCTAssertEqual(tick, ref.ticks)
         XCTAssertEqual(shown, ref.loops.frames)
         XCTAssertEqual(at, ref.loops.rows.count, "every frame that sounds")
-        XCTAssertTrue(heard.isSuperset(of: ["tick", "lift", "loss", "bank"]), "\(heard)")
-        XCTAssertEqual(pulses, 1, "the bank at the stand pulses the controller")
+        XCTAssertTrue(heard.isSuperset(of: ["tick", "lift", "loss", "bank", "rank"]), "\(heard)")
+        // (the bank at the stand pulses the controller once; the rank it brings, the career's, twice: pad.mjs PULSES.rank)
+        XCTAssertEqual(pulses, 3, "the bank's pulse and the new rank's two beats")
     }
 
     func testRowsReadAsTheBridgePacksThem() {

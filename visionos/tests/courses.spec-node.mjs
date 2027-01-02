@@ -23,6 +23,7 @@ import { prizeFor, prizeResult, dollars } from '../../waterfront/race/ladder.mjs
 import { distanceText, miles } from '../../waterfront/units.mjs';
 import { RECORDS_KEY } from '../../waterfront/race/records.mjs';
 import { CARD_ROWS } from '../../waterfront/race/result-rows.mjs';
+import { rewardCents } from '../../waterfront/career/ranks.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { RACE_PHASES, COURSE_MENU, DRAWN_LEAST } from '../core/race-session.mjs';
@@ -152,7 +153,10 @@ test('the line pays as the game\'s: a ladder course its prize by place, the resu
   const wallet = walletOf(kept);
   assert.equal(wallet.recent['race:vision-1:1:leg1'], prize || undefined, 'the prize, on the race\'s money line');
   assert.equal(wallet.recent['race:vision-1:1:purse'], undefined, 'no purse');
-  assert.equal(wallet.cents, prize);
+  // (and the cash of the ranks the race's XP brings, the career's: career/index.js settle, `meter.adjust('rank:' + n, rewardCents(n))`)
+  const ranks = Object.entries(wallet.recent).filter(([id]) => id.startsWith('rank:'));
+  assert.deepEqual(ranks, ranks.map(([id]) => [id, rewardCents(Number(id.slice(5)))]), 'each rank\'s own cash');
+  assert.equal(wallet.cents, prize + ranks.reduce((sum, [, cents]) => sum + cents, 0));
   const card = core.race.card();
   assert.equal(card.title, `${['1st', '2nd', '3rd', '4th', '5th'][place - 1]} OF 5`);
   assert.equal(card.text, WHARF.name + '. Level 5. ' + prizeResult(prize));

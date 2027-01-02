@@ -9251,9 +9251,9 @@ test('the free-roam flow still runs the game\'s own modules under index.js\'s gl
     'stepPlayground(guided); stepFlow(guided); return frame();', 'stepPlayground(guided); stepGarage(); stepFlow(guided);',
     "const g = { mode: guided ? 'tour' : 'driver', car, walking: null, riding: null, fare: shift?.fare ?? null, menuOpen: false, autopilot: null,", 'vehicles: traffic?.vehicles ?? null, simTick: tick };',
     "const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,",
-    'shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };', 'flow.step(g, look);',
+    'shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };', 'if (flow) flow.frame(g, loopsNow);',
     'flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0',
-    'flowText: () => (flow ? flow.card() : null),', 'flowFlush: () => { if (flow) flow.flush(); },'], 'drive-core.mjs');
+    'flowText: () => (flow ? flow.card() : null),', 'flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); },'], 'drive-core.mjs');
   // -- the kit and the app: read when the card moves, drawn in the game's colours, written as the drive leaves sight
   inOrder(kit('FlowCard.swift'), ['case hidden = "", live, bank, bust, off', 'public static let ground = "#0f1a1d", groundOpacity = 0.88',
     'public static let text = "#f8f1df", gold = "#f7c774", grey = "#8b9a9a", mint = "#96f3d1", moveGain = "#d9e0dc"', 'public static let quiet = "#a9b6b3", coral = "#ff8a6b", trackOpacity = 0.14',
@@ -9321,10 +9321,10 @@ test('the loops\' sounds still run the game\'s own schedule, chain follower and 
     'padFrame(ticks, Boolean(s.driving || s.onFoot));', 'const out = schedule.frame(t, ticks, facts);', 'for (let i = 0; i < out.felt; i++) pulse(out.feel[i], felt);',
     'if (out.n && !facts.silent) {', 'cues.push({ id: e.id, p: e.p, at: e.at, delay: Math.max(0, e.at - t) });'], 'core/loop-sounds.mjs');
   inOrder(flow, ["ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };", "host.emit?.('flow', r);"], 'core/flow-session.mjs');
-  inOrder(driveCore, ["import { createLoopSounds, LOOP_CUES } from './loop-sounds.mjs';", 'export const CORE_VERSION = 95;',
-    'let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;', 'emit: (type, detail) => { loopSounds?.on({ ...detail, type }); options.flowEmit?.(type, detail); } });',
+  inOrder(driveCore, ["import { createLoopSounds, LOOP_CUES, LOOP_EVENTS } from './loop-sounds.mjs';",
+    'let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null, loopsRaced = false, finishShowEnd = -1, parkNoteEnd = -1;', 'emit: bus.emit });',
     "loopSounds = flow && options.loopSounds !== false ? createLoopSounds({ chain: () => flow.chain(), line: () => Boolean(bayFm?.line), pad: () => loopPad }) : null;",
-    'loopsNow = flow.step(g, look);', 'const PAD_AT_REST = Object.freeze({ connected: true, axes: Object.freeze([0]), buttons: Object.freeze([]) });',
+    'if (loopSounds) bus.on((e) => loopSounds.on(e), LOOP_EVENTS);', 'loopsNow = loopState(g, look);', 'const PAD_AT_REST = Object.freeze({ connected: true, axes: Object.freeze([0]), buttons: Object.freeze([]) });',
     'loopPad = loopPad && PAD_AT_REST;', 'if (Object.values(keys).some(Boolean)) loopSounds?.other();', 'loopPad = padOf(pad);',
     'const stepAssist = (options) => (loopPad = loopPad && PAD_AT_REST, loopSounds?.other(),', 'const stepRaceDriver = (options) => (loopPad = loopPad && PAD_AT_REST,',
     'const ticks = loopsTick === null ? 0 : Math.max(0, tick - loopsTick);', 'return loopSounds.frame({ dt: Number(dt) || 0, ticks, state: loopsNow, silent: Boolean(silent), paused: Boolean(paused) });'], 'drive-core.mjs');
@@ -9345,5 +9345,116 @@ test('the loops\' sounds still run the game\'s own schedule, chain follower and 
     'if model.rumble {', 'for pulse in out.loopCues.pulses {', 'pad.rumble(rumble)', 'input.rumble(pulse.pulse)'], 'DriveSession.swift');
   inOrder(read('visionos/tools/export-scene.mjs'), ["audio.loop = { source: 'waterfront/loop-sounds/score.mjs' };", 'for (const clip of LOOP_SOUNDS) {', 'audio.loop[clip] = `audio/loop/${clip}.wav`;'], 'export-scene.mjs');
   inOrder(read('visionos/tools/capture-loop-sounds.mjs'), ["export const PLAY_LINE = 'voices.play(scoreOf(e.id, e.p), e.at);';", 'const voices = lib.createVoices(view, ctx.destination);', 'const played = voices.play(score, 0);'], 'capture-loop-sounds.mjs');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
+});
+
+test('the career and the HUD notes still run the game\'s own modules under career/index.js\'s and hud-notes/index.js\'s glue, on the game\'s bus', () => {
+  const career = read('waterfront/career/index.js'), chip = read('waterfront/career/chip.js'), notes = read('waterfront/hud-notes/index.js'), loops = read('waterfront/loops/index.js');
+  const events = read('waterfront/game-events.mjs'), mainJs = read('waterfront/main.js'), raceJs = read('waterfront/race/index.js'), flowJs = read('waterfront/flow/index.js');
+  const mine = read('visionos/core/career-session.mjs'), notesMine = read('visionos/core/loop-notes.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`), app = (f) => read(`visionos/FogCityVision/Sources/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- career/index.js: XP in from the bus, the back pay, settle (the cash, the events, the note) and the frame
+  const TAKE = ["const got = career.take(e.type, e, env);", "if (e.type === 'relic') prizes.relicFound();", "else if (e.type === 'street') prizes.streetDriven();", 'if (!got) return;', 'chip.gain(got.xp);'];
+  const COUNT = ['for (const e of edges) if (e.name) names.add(e.name);', 'env.limits = { blocks: edges.length, names: Math.max(1, names.size) };'];
+  const BACK = ['if (!career.get().backPay) {', 'career.backPay(paidBack ?? { xp: 0 });', 'if (paidBack?.xp > 0) {',
+    "title: 'Back pay: ' + count(paidBack.xp) + ' XP', line: 'For your earlier driving', glyph: '★', tone: 'gold', priority: 2 });",
+    'if (standing(career.get().xp).rank > career.get().paid) changed = true;'];
+  const SETTLE = ['function settle(s) {', 'const from = career.get().paid, to = s.rank;', 'const cents = rewardBetween(from, to);', 'career.setPaid(to);', 'for (let n = from + 1; n <= to; n++) {',
+    "?.adjust?.('rank:' + n, rewardCents(n))).catch(() => {}); }", "('rank', { rank: n, title: titleOf(n), xp: s.xp });", 'won = prizes.forRanks(from, to);',
+    "({ kind: 'rank', label: '', title: rankText(to, won, cents ? '+' + money(cents) : ''), glyph: String(to), tone: 'gold', priority: 2 });", 'party = to;',
+    'lastUp = { from, to, cents, prizes: won.map((it) => it.id) };'];
+  const FRAME = ['function frame(f) {', 'const s = standing(career.get().xp);', 'chip.set(s);', 'if (s.rank > career.get().paid) settle(s);', 'if (party && !f.state.hold', '{ party = 0; chip.celebrate(); }',
+    'prizes.frame(f.ticks);', 'sinceSave += f.dt;', '&& career.dirty()) { sinceSave = 0; career.save(); }', 'const saveNow = () => { if (career.dirty()) career.save(); };'];
+  inOrder(career, ["const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);",
+    'const SAVE_EVERY = 1.2;', 'const career = createCareer(ctx.storage ?? null);', ...COUNT, 'let changed = false, party = 0, sinceSave = 0, lastUp = null;', ...TAKE, '}, EARNING);', ...BACK,
+    'try { prizes.catchUp(); }', ...SETTLE, ...FRAME], 'career/index.js');
+  // -- chip.js: the gain, the bar's steps and the chip's words
+  const GAIN = ['pending = now < gainUntil ? pending + xp : xp;', 'gainUntil = now + 1900;'];
+  inOrder(chip, ['if (s.rank !== shown.rank || s.title !== shown.title) {',
+    "'Career: rank ' + s.rank + ', ' + s.title + (s.next ? ', ' + count(s.next.need) + ' XP to the next rank' : '') + '.",
+    'const p = Math.round(s.progress * 200) / 200;', 'shown = { rank: s.rank, title: s.title, p };', 'if (!(xp > 0)) return;', ...GAIN, "gainEl.textContent = '+' + count(pending);",
+    "{ opacity: 0, transform: rise }, { opacity: 1, transform: 'none', offset: 0.1 }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'none' },", "{ duration: 1900, easing: 'ease-out' }",
+    "glow.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0.85, offset: 0.55 }, { opacity: 0 }], { duration: 2400, easing: 'ease-out' });", 'if (reduced()) return;',
+    "star.animate([{ transform: 'scale(1) rotate(0)' }, { transform: 'scale(2.1) rotate(144deg)', offset: 0.35 }, { transform: 'scale(1) rotate(288deg)' }], { duration: 1100, easing: 'cubic-bezier(.2,.8,.2,1)' });",
+    "num.animate([{ transform: 'translateY(6px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-out' });"], 'career/chip.js');
+  inOrder(chip, ['#career-chip .star{color:#f7c774;', '#career-chip b{color:#ebead7;', 'background:#adc6b938;', 'transition:transform .6s cubic-bezier(.2,.8,.2,1)}',
+    'border:1px solid #f7c77466;border-radius:999px;background:#142721f2;color:#f7c774;', 'box-shadow:0 0 0 1px #f7c774,0 0 18px 2px #f7c77499;'], 'career/chip.js CSS');
+  // -- the core: the same glue on the drive's bus and clock, the chip without its page
+  inOrder(mine, ["import { standing, titleOf, rewardCents, rewardBetween, MAX_RANK } from '../../waterfront/career/ranks.mjs';", "import { createCareer } from '../../waterfront/career/record.mjs';",
+    "import { backPay, readOld } from '../../waterfront/career/backpay.mjs';", "import { createPrizes, storedRelicIds } from '../../waterfront/career/prizes.mjs';", "import { rankText } from '../../waterfront/career/rewards.mjs';",
+    'saveEvery: 1.2, gainMs: 1900, barSteps: 200,', 'if (s.rank !== shown.rank || s.title !== shown.title) {',
+    "aria = 'Career: rank ' + s.rank + ', ' + s.title + (s.next ? ', ' + count(s.next.need) + ' XP to the next rank' : '') + '.';",
+    'const p = Math.round(s.progress * CAREER.barSteps) / CAREER.barSteps;', 'shown = { rank: s.rank, title: s.title, p };', 'if (!(xp > 0)) return;', GAIN[0], 'gainUntil = now + CAREER.gainMs;',
+    "gainText: showing ? '+' + count(pending) : '',", 'const career = createCareer(host.storage ?? null, { now: host.now ?? (() => 0) });', ...COUNT, 'countCity();',
+    'let changed = false, party = 0, sinceSave = 0, lastUp = null, last = null;', ...TAKE, '}, CAREER.earning);', ...BACK, 'try { prizes.catchUp(); }', ...SETTLE,
+    ...FRAME.slice(0, 8), 'if (sinceSave >= CAREER.saveEvery && career.dirty()) { sinceSave = 0; career.save(); }', FRAME[9]], 'core/career-session.mjs');
+  // -- hud-notes/index.js: the card's words and tones, the layer's frame and draw; loops/index.js: busy, and the race's dismiss
+  const DRAW = ['if (n.seq === shownSeq) return;', 'shownSeq = n.seq;', "const label = n.label ?? KIND_LABEL[n.kind] ?? '';"];
+  inOrder(notes, ["const TONES = Object.freeze({ gold: '#f7c774', mint: '#96f3d1', violet: '#b99bff', blue: '#62b8ff', coral: '#ff8a6b', pink: '#ff5fb4' });",
+    "const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Challenge', info: '' });",
+    'return queue.push(n, typeof performance !== \'undefined\' ? performance.now() : 0);', 'function draw(n) {', 'if (!n) {', 'shownSeq = -1;', ...DRAW.slice(0, 2),
+    "card.style.setProperty('--t', TONES[n.tone] ?? TONES.gold);", DRAW[2], "layer.setAttribute('role', 'status'); layer.setAttribute('aria-live', 'polite');", 'draw(queue.tick(ms, { hold, covered: under }));'], 'hud-notes/index.js');
+  inOrder(notes, ['background:rgba(15,26,29,.9);border-left:4px solid var(--t,#f7c774);border-radius:12px;', 'animation:hud-note-in .28s ease-out}', '#hud-notes .note.out{opacity:0;transform:translateX(-10px);transition:opacity .25s,transform .25s}',
+    'color:#16272b;', '#hud-notes span{display:block;color:#d9e0dc;font-size:13px}', '@keyframes hud-note-in{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}',
+    '@media (prefers-reduced-motion:reduce){#hud-notes .note{animation:none}}'], 'hud-notes/index.js CSS');
+  inOrder(loops, ["busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || document.body.classList.contains('finish-show') || document.body.classList.contains('story-end') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),",
+    "if (e.type === 'result') emitGameEvent('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });",
+    'state = look(g, dt);', 'if (state.racing && !raced) notes.dismiss();', 'raced = state.racing;', 'const f = { dt, ticks, t, g, state };'], 'loops/index.js');
+  inOrder(notesMine, ["import { createNoteQueue } from '../../waterfront/hud-notes/queue.mjs';",
+    "export const NOTE_TONES = Object.freeze({ gold: '#f7c774', mint: '#96f3d1', violet: '#b99bff', blue: '#62b8ff', coral: '#ff8a6b', pink: '#ff5fb4' });",
+    "export const NOTE_LABELS = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Challenge', info: '' });",
+    'function draw(n) {', 'if (!n) {', 'shownSeq = -1;', ...DRAW.slice(0, 2), "const label = n.label ?? NOTE_LABELS[n.kind] ?? '';", 'tone: NOTE_TONES[n.tone] ?? NOTE_TONES.gold,',
+    'note: (n, ms) => queue.push(n, ms),', 'draw(queue.tick(ms, { hold: Boolean(hold), covered: Boolean(covered) }));'], 'core/loop-notes.mjs');
+  // -- the bus: the game's own, told what main.js, race/index.js, the Playground bridge and flow/index.js tell
+  inOrder(events, ['const event = Object.freeze({ ...detail, type, at: now() });'], 'game-events.mjs');
+  inOrder(mainJs, ["emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});", 'meter.settle(fare).then('], 'main.js');
+  inOrder(raceJs, ['if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});',
+    "emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position, field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });"], 'race/index.js');
+  inOrder(flowJs, ["ctx.emit('flow', r);", 'frame(f) { run(f.g, f.state); },'], 'flow/index.js');
+  inOrder(read('visionos/core/fare-session.mjs'), ["host.emit?.('fare', { mode: host.tour?.() ? 'ride_along' : 'drive', cents: lastReceipt.amount, quote: lastReceipt.quote, metres: lastReceipt.metres, tripId: fare.tripId });", 'meter.settle(fare);'], 'core/fare-session.mjs');
+  inOrder(read('visionos/core/race-session.mjs'), ['if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);',
+    "env.emit?.('race', { course: course.id, rematch: null, won: settled.won, how: e.how, position: settled.position, field: keys.length, seconds: e.seconds, opening: Boolean(state.openingRun) });"], 'core/race-session.mjs');
+  inOrder(read('visionos/core/flow-session.mjs'), ["host.emit?.('flow', r);", 'frame(g, state) { run(g, state); },'], 'core/flow-session.mjs');
+  inOrder(driveCore, ["import { createCareerSession } from './career-session.mjs';", "import { createLoopNotes } from './loop-notes.mjs';", "import { createGameEvents } from '../../waterfront/game-events.mjs';",
+    "import { loopState } from '../../waterfront/loops/state.mjs';", 'export const CORE_VERSION = 96;', "'rank', 'careerVersion', 'noteVersion',",
+    'const bus = createGameEvents(() => playgroundWall);', 'const loopMs = () => runMs(tick ?? 0, DT);', 'const notes = harness || options.notes === false ? null : createLoopNotes();',
+    'const career = harness || options.career === false ? null : createCareerSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,',
+    'on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), door: () => garage, challenges: () => playground?.markers() ?? [], roads,', 'emit: bus.emit });',
+    'emit: (type, detail) => bus.emit(type, detail),', 'emit: (type, detail) => bus.emit(type, detail), tour: () => fareGuided,', 'finishShowEnd = tick + Math.round(SHOW_S / DT);',
+    'parkNoteEnd = tick + Math.round(PARK_NOTE.againSeconds / DT);', 'parkNoteEnd = tick + Math.round(PARK_NOTE.seconds / DT);', 'fareGuided = Boolean(guided);',
+    "if (e.type === 'result') bus.emit('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });",
+    'if (!flow && !career && !notes) return;', 'const notesHold = notes ? notesBusy() : false;', 'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });', 'loopsNow = loopState(g, look);',
+    'if (loopsNow.racing && !loopsRaced) notes?.dismiss();', 'loopsRaced = loopsNow.racing;', 'const f = { dt: DT, ticks: 1, g, state: loopsNow };', 'if (career) career.frame(f);', 'if (flow) flow.frame(g, loopsNow);',
+    'if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;', 'return Boolean(lively?.note) || Boolean(lively?.rating);',
+    "rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,",
+    'careerText: () => (career ? { version: career.version(), ...career.chip() } : null),', 'noteText: () => (notes ? { version: notes.version(), card: notes.card() } : null),'], 'drive-core.mjs');
+  inOrder(read('visionos/core/bridge.mjs'), ['careerText: () => JSON.stringify(core.careerText()),', 'noteText: () => JSON.stringify(core.noteText()),'], 'bridge.mjs');
+  // -- the kit and the app: read when they move, the note said, the chip and the card in the game's colours and times
+  inOrder(kit('Career.swift'), ['public static let gold = "#f7c774", number = "#ebead7", text = "#c3d1c2", track = "#adc6b9", trackOpacity = 0x38 / 255.0',
+    'public static let gainGround = "#142721", gainGroundOpacity = 0xf2 / 255.0, gainLineOpacity = 0x66 / 255.0', 'public static let gain = 1.9, glow = 2.4, star = 1.1, number = 0.42, bar = 0.6',
+    'public static let swing = CubicBezier(0.2, 0.8, 0.2, 1)', 'let opacity = keyframes(p, [(0, 0), (0.1, 1), (0.8, 1), (1, 0)])', 'return (opacity, still ? 0 : keyframes(p, [(0, 5), (0.1, 0), (1, 0)]))',
+    'keyframes(CubicBezier.easeOut.y(atX: elapsed / Timing.glow), [(0, 0), (0.12, 1), (0.55, 0.85), (1, 0)])', 'return (keyframes(p, [(0, 1), (0.35, 2.1), (1, 1)]), keyframes(p, [(0, 0), (0.35, 144), (1, 288)]))',
+    'return (6 * (1 - p), p)', 'public var spoken: String { [label, title, line].filter { !$0.isEmpty }.joined(separator: ", ") }',
+    'public static let ground = "#0f1a1d", groundOpacity = 0.9, text = "#f8f1df", line = "#d9e0dc", glyphInk = "#16272b"', 'public static let arrive = 0.28, leave = 0.25, arriveFrom = 14.0, leaveTo = 10.0'], 'Career.swift');
+  inOrder(kit('DriveFields.swift'), ['case flow, flowVersion', 'case rank, careerVersion, noteVersion'], 'DriveFields.swift');
+  inOrder(kit('DriveCore.swift'), ['context.setObject(kept as NSDictionary, forKeyedSubscript: "__fogCityKept" as NSString)', 'let options = "{ traffic: \\(traffic), loopFare: \\(loopFare), kept: __fogCityKept }"',
+    'decoded(CareerChip.self, "careerText")', 'decoded(HudNoteText.self, "noteText")'], 'DriveCore.swift');
+  inOrder(kit('DriveLoop.swift'), ['hasCareer = core.careerChip() != nil', 'hasNotes = core.hudNote() != nil',
+    'let loopsMoved = (hasCareer && Int(frame[.careerVersion]) != careerSeen) || (hasNotes && Int(frame[.noteVersion]) != noteSeen)',
+    'if let shown = fresh.note, shown.seq != saidHudNote { spoken.append(DriveLoop.speech(shown.spoken)) }', 'careerNow = core.careerChip()', 'hud.career = careerNow', 'noteNow = core.hudNote()?.card', 'hud.note = noteNow'], 'DriveLoop.swift');
+  inOrder(app('Panels.swift'), ['CareerChipView(chip: chip, still: model.reduceMotion)', '.onChange(of: chip.gains) { _, _ in gainAt = Date() }', '.onChange(of: chip.celebrations) { _, _ in upAt = Date() }',
+    '.animation(still ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: CareerChip.Timing.bar), value: chip.progress)', '.overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 6) }',
+    'insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45))', '.animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)'], 'Panels.swift');
+  inOrder(app('DriveSession.swift'), ['let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });
