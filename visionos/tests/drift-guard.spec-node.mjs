@@ -5933,7 +5933,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
     ['const at = heard ?? (g.visit ? null : target);', 'const at = target;'],
     ['m.turning = heard ? 1 : Math.max(0, (m.turning ?? 0) - dt);', 'm.turning = Math.max(0, (m.turning ?? 0) - dt);'],
     ['const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: !!heard } : { onFoot: false, away: true, dt, stare: 0 });', 'const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: false } : { onFoot: false, away: true, dt, stare: 0 });'],
-    ['drawList.push({ g, m, st, pose, wx, wy, y0: wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });', 'drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, body });'],
+    ['drawList.push({ g, m, st, pose, wx, wy, y0: wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });', 'drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });'],
     ['g.kept = g.d > LAZY_M ? { drawn: drawList.slice(from[0]), standing: standing.slice(from[1]), visitors: visitors.slice(from[2]), folks: folks.slice(from[3]) } : null;', 'g.kept = g.d > PARK_LIFE.lazyM ? { drawn: drawList.slice(from[0]), standing: standing.slice(from[1]), folks: folks.slice(from[2]) } : null;'],
     ['else if (e.tape && e.g.late) figures.replay(e.tape);', 'if (!(e.parts && e.g.late)) { recorder.fig.person([wx, wy, wz], wh, j, m.d, m.look); e.parts = recorder.take(); }'],
     ['folks: () => folks,', 'folks: () => folks,'],
@@ -5941,10 +5941,39 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
     assert.ok(index.includes(game), `park-life/index.js: ${game}`);
     assert.ok(core.includes(mine), `core/park-life.mjs: ${mine}`);
   }
-  // (the game's lines the core leaves out: the near bodies, the shadows, the loud things, the street events' audiences, the Panhandle)
+  // (the game's near bodies: the core chooses them as index.js does, core/park-bodies.mjs; the app lifts and poses them)
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const kit = (file) => read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/' + file);
+  inOrder(index, ['for (const m of g.members) m.holds = null;', 'if (!low) for (const p of fr.props ?? []) if (p.attach && HELD_UPRIGHT.has(p.type)) g.members[p.attach.m].holds = p.attach.joint;',
+    'reach = bodyReach(reach, !onFoot && speed > REACH_FROM, dt);', 'const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : reach, low ? null : view));',
+    'const isNear = nearSet.has(e);', 'joints.set(e.m, { j, e, near: isNear });', 'if (isNear) e.wy += near.draw(e, j);',
+    'const palm = rec.near ? near.palm(m, name) : null; // (a real body\'s arms are a little longer or shorter than the figure\'s)', 'if (palm) return palm;',
+    "if (p.type === 'headphones' && rec.near) {", 'if (rec.near && HELD_UPRIGHT.has(p.type) && near.held(m, p.attach.joint, tmpP, tmpUp)) {',
+    "if (p.type === 'cone') tmpP.addScaledVector(tmpUp, 0.05);", 'tmpM.compose(tmpP, tmpQ.setFromUnitVectors(UP, tmpUp), tmpS);',
+    'const dy = o[1] - (rec.near ? 0.07 : 0.02);'], 'park-life/index.js near bodies');
+  inOrder(core, ['for (const m of g.members) m.holds = null;', 'if (!low) for (const p of fr.props ?? []) if (p.attach && HELD_UPRIGHT.has(p.type)) g.members[p.attach.m].holds = p.attach.joint;',
+    'const nearSet = bodies.choose(withBodies ? drawList.filter((e) => grounded(e.g.x, e.g.z)) : [], !onFoot && speed > PARK_BODIES.reachFrom, dt);',
+    'const isNear = nearSet.has(e);', 'joints.set(e.m, { j, e, near: isNear });', 'if (isNear) nearJoints.set(e, j);', 'bodies.write(nearJoints);',
+    'if (!rec?.near || g.members[p.attach.m].look?.print) return attachFigureProp(p, g, joints);',
+    'const kind = HELD_UPRIGHT.has(p.type) && wrist ? BODY_PROP.held : wrist ? BODY_PROP.palm : BODY_PROP.lifted;',
+    'const dy = o[1] - (rec.near && !m.look?.print ? 0.07 : 0.02);'], 'core/park-life.mjs near bodies');
+  inOrder(read('visionos/core/park-bodies.mjs'), ['export const PARK_BODIES = Object.freeze({ max: 14, nearM: 26, nearFarM: 60, actNearMax: 5, reachFrom: 7, reachMps: 25, close: 12, firstId: 11e6 });', index.match(/^export const bodyReach = .*$/m)[0]], 'core/park-bodies.mjs');
+  assert.ok(index.includes("const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);") && read('visionos/core/park-bodies.mjs').includes("export const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);"), 'the props held upright');
+  assert.ok(index.includes('export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;') && index.includes('near = createNearBodies(root, caps.near, { shoeContact: true });'), 'the game\'s reach and its one pool');
+  // (the one string is a kite's, held by the flier, a child: never in a body)
+  assert.ok(read('waterfront/park-life/activities.mjs').includes("cast: () => [child('flier'), adult('parent')],") && read('waterfront/park-life/activities.mjs').includes("{ type: 'line', from: { m: 0, joint: 'wrR' }, to: fig8 }],"), 'the kite\'s string in the child\'s hand');
+  inOrder(kit('ParkBodyProps.swift'), ['if let cup = CrowdBodyPose.held(body.actor, world: body.world, joint: p.joint) {',
+    'if let cone, p.type == cone { at = SIMD3(at.x + cup.up.x * 0.05, at.y + cup.up.y * 0.05, at.z + cup.up.z * 0.05) }',
+    'let turn = TumblePose.fromUnitVectors(SIMD3(0, 1, 0), cup.up)', 'return atPalm(p, body)', 'm[10] += body.pose.lift'], 'ParkBodyProps.swift');
+  inOrder(kit('DriveLoop.swift'), ['if person.park { posed[person.id] = body }', 'let held = core.parkBodyProps()',
+    'parkBodyProps = held.isEmpty ? [] : ParkBodyProps.rows(held, on: posed, cone: parkLife?.props?.firstIndex(of: "cone"))'], 'DriveLoop.swift park bodies');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['let held = model.crowdBodies && nearPeople != nil ? out.parkBodyProps : out.parkBodyFigures',
+    'parkProps?.update(held.isEmpty ? out.parkProps : out.parkProps + held, part: out.parkLife?.prop, read: out.parkRead)'], 'DriveSession.swift park props');
+  // (the game's lines the core leaves out: the shadows, the loud things, the street events' audiences, the Panhandle)
   for (const line of [
-    'const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : reach, low ? null : view));',
-    'if (isNear) e.wy += near.draw(e, j);',
     'const loud = louds.findLast((l) => Math.hypot(l.x - g.x, l.z - g.z) < l.radius + g.radius);',
     'if (g.visit) visitors.push({ id: 5e6 + g.id * 64 + i, x: wx, z: wz, v: 0 });',
     'panhandle.update(eye, lamps.on, state.knocks);',
@@ -6012,7 +6041,6 @@ test('the park\'s props are still placed as park-life/index.js places them and k
     'const height = figureHeadphones(basis, m, at, X, Y, Z);',
     'return props.headphones(basis, height, p.color);',
     'const r = m.d.headR / 0.1;',
-    'const dy = o[1] - (rec.near ? 0.07 : 0.02);',
     'basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);',
     'tmpP.set(at[0] + o[0] * c - o[2] * s, at[1] + o[1], at[2] + o[0] * s + o[2] * c);',
     "tmpQ.setFromEuler(tmpE.set(p.pitch ?? 0, -(e.wh + (p.yaw ?? 0)), p.roll ?? 0, 'YXZ'));",
@@ -6022,7 +6050,9 @@ test('the park\'s props are still placed as park-life/index.js places them and k
     assert.ok(index.includes(line), `park-life/index.js: ${line}`);
     assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
   }
-  // (the game's branches the core leaves out: headphones and a closed hand on a near, skinned body)
+  // (a hat 5 cm lower on a body, not on a printed look, which stays the figure on the headset)
+  assert.ok(index.includes('const dy = o[1] - (rec.near ? 0.07 : 0.02);') && core.includes('const dy = o[1] - (rec.near && !m.look?.print ? 0.07 : 0.02);'), 'a hat on a body');
+  // (the game's branches the core hands the app: headphones (not carried) and a closed hand on a near, skinned body; the park test pins them)
   assert.ok(index.includes("if (p.type === 'headphones' && rec.near) {"), 'park-life/index.js: the near bodies\' headphones');
   assert.ok(index.includes('if (rec.near && HELD_UPRIGHT.has(p.type) && near.held(m, p.attach.joint, tmpP, tmpUp)) {'), 'park-life/index.js: the near bodies\' held cups');
   assert.ok(index.includes('export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;'), 'park-life/index.js: small props past 120 m');
@@ -9113,11 +9143,12 @@ test('the nearest of each place\'s crowd still wear the crowd\'s skinned bodies,
     inOrder(read(`visionos/core/${file}`), ['meeting.begin(); bodies.begin();', 'e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);',
       'const met = meeting.meet(e, 0);', 'parts[i] = drawFigure(recorder, met);', 'bodies.add(met, i);', 'bodies.end(eye);', 'meeting.rest(); bodies.clear();'], file);
   }
-  inOrder(driveCore, ['const rows = placeCrowds.map((c) => c.bodies(nearBodyOf)), size = rows.reduce((n, r) => n + r.length, 0);'], 'drive-core.mjs');
+  inOrder(driveCore, ['const rows = placeCrowds.map((c) => c.bodies(nearBodyOf));', 'if (parkLife) rows.push(parkLife.bodies(nearBodyOf));', 'const size = rows.reduce((n, r) => n + r.length, 0);'], 'drive-core.mjs');
   // -- the kit and the app: posed as the fans' bodies are, their figures not drawn
-  inOrder(kit('CrowdBodies.swift'), ['guard !c.print, heights.indices.contains(c.body), let height = heights[c.body] else { return nil }',
-    'return figure(id: c.id, body: c.body, c.figure(height: height))?.pose', 'if hidden.contains(i), at + size <= out.count {'], 'CrowdBodies.swift');
-  inOrder(kit('DriveLoop.swift'), ['crowdBodies = core.crowdBodies().compactMap { person in', 'guard let pose = poser.crowd(person) else { return nil }',
+  inOrder(kit('CrowdBodies.swift'), ['public var id: Int { park ? Self.parkBase + group * 64 + member : Self.idBase + (group - 9000) * 1000 + member }',
+    'guard !c.print, heights.indices.contains(c.body), let height = heights[c.body], let actor = figureActor(body: c.body),',
+    'let posed = figure(id: c.id, body: c.body, c.figure(height: height)) else { return nil }', 'if hidden.contains(i), at + size <= out.count {'], 'CrowdBodies.swift');
+  inOrder(kit('DriveLoop.swift'), ['crowdBodies = core.crowdBodies().compactMap { person in', 'guard let body = poser.crowdPosed(person) else { return nil }',
     'hidden[person.group, default: []].insert(person.member)'], 'DriveLoop.swift');
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['let crowdBodies = model.crowdBodies ? out.crowdBodies : []',
     'nearPeople?.update(out.fanBodies.isEmpty && crowdBodies.isEmpty ? out.near : out.near + out.fanBodies + crowdBodies)',

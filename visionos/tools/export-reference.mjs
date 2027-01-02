@@ -2642,10 +2642,118 @@ export async function exportCrowdBodiesReference() {
   });
 }
 
+export const PARK_BODIES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-park-bodies.json', import.meta.url);
+export const REFERENCE_PARK_BODIES = Object.freeze({ ticks: 240, every: 31, most: 2 });
+/**
+ * The park's groups' and street acts' nearest in the game's skinned crowd bodies (core/park-bodies.mjs, index.js's
+ * one pool) and what they hold, for the Swift kit's ParkBodiesTests: stopped by each act of tools/park-stops.mjs
+ * (half the ticks, then rolling by), at every `every`th tick up to `most` of the chosen (those holding a cup or
+ * something else first), each with the core's row (CROWD_BODY_ROW), where the game's own pose() puts their bones
+ * (FIGURE_BONES, then the fingers of the hand holding a cup, or null) and the lift draw() returns, and their props
+ * (PARK_BODY_PROP rows) with the 12 numbers the game's attachProp gives each on its body (near.held, near.palm,
+ * the lift). The JavaScript mirror (nearFigure with its grip, placeBodyProp) is checked against the game first.
+ */
+export async function exportParkBodiesReference() {
+  const { gameNearBodies, nearCore, writeNearClips, readNearClips } = await import('./game-near-bodies.mjs');
+  const { withGameFigureBodies, gameFigureHeights } = await import('./game-figure-bodies.mjs');
+  const { nearPoser, figureActor, nearFigure, shoesOf, placeBodyProp, FIGURE_BONES, FIGURE_FINGERS } = await import('./near-pose.mjs');
+  const { readSkin } = await import('./fcskin.mjs');
+  const { FAN_JOINTS, FAN_BODY_FLAGS } = await import('../core/fans.mjs');
+  const { CROWD_BODY_ROW, CROWD_BODY_HEAD } = await import('../core/crowd-bodies.mjs');
+  const { PARK_BODY_FLAGS, parkBodyId } = await import('../core/park-bodies.mjs');
+  const { PARK_BODY_PROP, PARK_PROPS, BODY_PROP } = await import('../core/park-life.mjs');
+  const { PARK_STOP_ACTS, parkStop } = await import('./park-stops.mjs');
+  const { CROWD_FILES } = await import('../../src/render/crowd-humans.ts');
+  const R = REFERENCE_PARK_BODIES, near = await gameNearBodies(), record = nearCore(near), poser = nearPoser(readNearClips(writeNearClips(near)));
+  const files = [...record.bodies, ...(record.runners ?? []), ...(record.visitors ?? [])].map((b) => b.file), heights = await gameFigureHeights();
+  const bodyOf = (file) => files.indexOf(file);
+  const dir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
+  const skins = JSON.parse(readFileSync(new URL('scene.json', dir), 'utf8')).nearBodies.bodies.map((b) => readSkin(readFileSync(new URL(b.skin, dir))));
+  const round = (v) => Math.round(v * 1e9) / 1e9;
+  const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8'), slice = JSON.parse(sliceText);
+  const core = createDriveCore(sliceText);
+  core.populate(readFileSync(new URL('../FogCityVision/Resources/embarcadero.people.json', import.meta.url), 'utf8'));
+  core.nearPeople(record);
+  const park = core.parkLife, cone = PARK_PROPS.indexOf('cone');
+  return withGameFigureBodies(async ({ make, settle, poseOf }) => {
+    const posing = make(1, { shoeContact: true });
+    await settle(posing, CROWD_FILES.map((_, i) => ({ kind: 'adult', role: 'visitor', seed: 8 * i, d: null })));
+    const samples = [], header = poser.header, F = FAN_BODY_FLAGS;
+    let worst = 0;
+    for (const activity of PARK_STOP_ACTS) {
+      if (!parkStop(core, slice, activity)) continue;
+      for (let tick = 0; tick < R.ticks; tick++) {
+        const was = core.frame();
+        core.stepDigital(tick >= R.ticks / 2 && Math.abs(was.speed) < 2 ? { gas: true } : {});
+        core.takeEvents();
+        if (tick % R.every || Math.hypot(core.frame().x - was.x, core.frame().z - was.z) > 1) continue;
+        const rows = park.bodies(bodyOf), count = rows.length / CROWD_BODY_ROW, props = park.bodyPropsPacked();
+        const propsOf = (id) => { const out = []; for (let k = 0; k < props.length; k += PARK_BODY_PROP) if (props[k + 1] === id) out.push(props.slice(k, k + PARK_BODY_PROP)); return out; };
+        const picks = [];
+        for (let n = 0; n < count; n++) {
+          const row = rows.slice(n * CROWD_BODY_ROW, (n + 1) * CROWD_BODY_ROW);
+          if (row[9] & F.print) continue;
+          const mine = propsOf(parkBodyId(row[0], row[1]));
+          picks.push({ row, mine, rank: (row[9] & (PARK_BODY_FLAGS.holdL | PARK_BODY_FLAGS.holdR) ? 0 : 2) - (mine.length ? 1 : 0) });
+        }
+        picks.sort((a, b) => a.rank - b.rank);
+        for (const { row, mine } of picks.slice(0, R.most)) {
+          const [group, member, b, x, y, z, heading, H, mouth, flags] = row;
+          const joints = { mouth };
+          let at = CROWD_BODY_HEAD.length;
+          for (const [name, size] of FAN_JOINTS) { joints[name] = Array.from(row.slice(at, at + size)); at += size; }
+          const e = park.frameList().find((f) => f.g.id === group && f.i === member);
+          const holds = flags & PARK_BODY_FLAGS.holdL ? 'wrL' : flags & PARK_BODY_FLAGS.holdR ? 'wrR' : null;
+          const pose = { ground: Boolean(flags & F.ground), pointL: (flags & F.pointL) ? 1 : 0, pointR: (flags & F.pointR) ? 1 : 0 };
+          const m = { ...e.m, look: null, holds };
+          const game = poseOf(posing, { m, wx: x, wy: y, wz: z, wh: heading, dist: 1, pose }, joints);
+          const body = header.bodies[b], creation = poser.pose(b, []), actor = figureActor(header, body, creation);
+          const out = nearFigure(header, body, actor, creation,
+            { x, y, z, heading, H, height: heights.get(files[b]), joints, upright: Boolean(flags & F.upright), ground: pose.ground, pointL: Boolean(flags & F.pointL), pointR: Boolean(flags & F.pointR), holds },
+            { skin: skins[b], shoes: shoesOf(skins[b]) });
+          const named = new Map(body.skeleton.map((g, k) => [header.bones[g], k]));
+          const side = holds ? ((holds === 'wrL') !== actor.flip ? 'L' : 'R') : null;
+          const names = [...FIGURE_BONES, ...FIGURE_FINGERS.filter((n) => side && n.startsWith(side + '_'))];
+          const bones = names.map((name) => {
+            const there = game.bones.get('Bip01_' + name);
+            if (!there) return null;
+            const k = named.get('Bip01_' + name);
+            for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(out.world[k * 16 + 12 + c] - there[12 + c]));
+            return [there[12], there[13], there[14]].map(round);
+          });
+          worst = Math.max(worst, Math.abs(out.lift - game.lift));
+          const placed = mine.map((p) => {
+            const prop = { kind: p[0], side: p[2], type: p[3], figure: Array.from(p.slice(5, 17)), at: Array.from(p.slice(17, 20)) };
+            const joint = prop.side === 0 ? 'wrL' : 'wrR', want = prop.figure.slice();
+            const heldAt = new T.Vector3(), heldUp = new T.Vector3();
+            if (prop.kind === BODY_PROP.held && posing.held(m, joint, heldAt, heldUp)) {
+              if (prop.type === cone) heldAt.addScaledVector(heldUp, 0.05);
+              const el = new T.Matrix4().compose(heldAt, new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), heldUp), new T.Vector3(1, 1, 1)).elements;
+              want.splice(0, 12, ...[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => el[i]));
+            } else if (prop.kind === BODY_PROP.held || prop.kind === BODY_PROP.palm) {
+              const palm = posing.palm(m, joint);
+              for (let c = 0; c < 3; c++) want[9 + c] = prop.figure[9 + c] - prop.at[c] + palm[c];
+            } else want[10] += game.lift;
+            const mirror = placeBodyProp(prop, { actor, world: out.world, lift: out.lift }, cone);
+            for (let c = 0; c < 12; c++) worst = Math.max(worst, Math.abs(mirror[c] - want[c]));
+            return { row: Array.from(p, round), placed: want.map(round) };
+          });
+          samples.push({ act: activity, tick, row: Array.from(row, round), holds: holds ?? '', lift: round(game.lift), names, bones, props: placed });
+        }
+      }
+    }
+    if (worst > 5e-6) throw new Error(`the JavaScript figure pose or its props are ${worst} m off the game's`);
+    const holding = samples.filter((s) => s.holds).length, kinds = [0, 1, 2].map((k) => samples.reduce((n, s) => n + s.props.filter((p) => p.row[0] === k).length, 0));
+    if (samples.length < 60 || holding < 10 || kinds.some((n) => n < 3)) throw new Error(`the park bodies' reference has ${samples.length} samples, ${holding} holding, props ${kinds}`);
+    return { source: 'waterfront/park-life/index.js skinnedFirst and attachProp, waterfront/park-life/near-bodies.js createNearBodies pose, grip, held and palm', ticks: R.ticks, every: R.every,
+      row: CROWD_BODY_ROW, prop: PARK_BODY_PROP, cone, flags: { ...FAN_BODY_FLAGS, ...PARK_BODY_FLAGS }, samples };
+  });
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors'], [FAN_BODIES_REFERENCE_FILE, text(await exportFanBodiesReference()), 'reference fan bodies'], [CROWD_BODIES_REFERENCE_FILE, text(await exportCrowdBodiesReference()), 'reference crowd bodies']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors'], [FAN_BODIES_REFERENCE_FILE, text(await exportFanBodiesReference()), 'reference fan bodies'], [CROWD_BODIES_REFERENCE_FILE, text(await exportCrowdBodiesReference()), 'reference crowd bodies'], [PARK_BODIES_REFERENCE_FILE, text(await exportParkBodiesReference()), 'reference park bodies']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

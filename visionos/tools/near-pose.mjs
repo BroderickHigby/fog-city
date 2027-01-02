@@ -775,6 +775,16 @@ export function nearGreen(header, body, actor, locals, move) {
 export const FIGURE_BONES = Object.freeze(['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))]);
 export const FIGURE_LIMBS = Object.freeze(['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot']);
+/**
+ * near-bodies.js's hand that holds a cup: `const FINGERS = [1, 2, 3, 4], CURL = [['', 0.45], ['1', 0.9], ['2', 0.6]];`,
+ * `const GRIP_TURN = 1.7, GRIP_LEAN = 0.6;`, `const CUP_R = 0.038, CUP_OUT = 0.058;`, grip's steps of a finger's close
+ * (`for (const part of [0.25, 0.15, 0.15, 0.15, 0.15, 0.15])`), the cup's middle along the fingers (cupPlace `0.012`)
+ * and the palm's way from the wrist (palm: `-0.08`).
+ */
+export const FIGURE_GRIP = Object.freeze({ fingers: [1, 2, 3, 4], curl: [['', 0.45], ['1', 0.9], ['2', 0.6]], turn: 1.7, lean: 0.6, cupR: 0.038, cupOut: 0.058,
+  parts: [0.25, 0.15, 0.15, 0.15, 0.15, 0.15], along: 0.012, palm: 0.08 });
+/** The finger bones makeBody takes (`for (const s of ['L', 'R']) for (const f of FINGERS) for (const [n] of CURL)`). */
+export const FIGURE_FINGERS = Object.freeze(['L', 'R'].flatMap((s) => FIGURE_GRIP.fingers.flatMap((f) => FIGURE_GRIP.curl.map(([n]) => `${s}_Finger${f}${n}`))));
 /** rig.mjs solvePose's joints as a figure row hands them (core/figure-bodies.mjs FIGURE_JOINTS): P, the three turns (nine numbers each, row by row), then the places. */
 export const FIGURE_JOINT_NAMES = Object.freeze(['P', 'Rp', 'Rc', 'Rh', 'hipL', 'hipR', 'neck', 'shL', 'shR', 'head', 'elL', 'elR', 'wrL', 'wrR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR']);
 
@@ -810,6 +820,7 @@ export function figureActor(header, body, creation, { shoeContact = true } = {})
   body.skeleton.forEach((g, j) => { if (!byName.has(header.bones[g])) byName.set(header.bones[g], j); });
   const bones = new Map();
   for (const n of FIGURE_BONES) if (byName.has('Bip01_' + n)) bones.set(n, byName.get('Bip01_' + n));
+  for (const n of FIGURE_FINGERS) if (byName.has('Bip01_' + n)) bones.set(n, byName.get('Bip01_' + n));
   if (!FIGURE_LIMBS.every((n) => bones.has(n))) return null;
   const places = bonePlaces(body, creation), content = contentMatrix(body), world = new Float64Array(places.length);
   for (let j = 0; j < places.length / 16; j++) multiply(world, j * 16, content, 0, places, j * 16);
@@ -834,9 +845,10 @@ export function figureActor(header, body, creation, { shoeContact = true } = {})
  * mouth, each limb bone aimed along its solved limb (the sides swapped for a body whose left arm
  * stands to the right), the shoes turned with the step (upright) or aimed at the toes, then stood on
  * the ground: the lower foot at the lower solved ankle and the shoes lifted by HumanFeet (update
- * (false), with no floor: its lowest shoe vertex FEET.clearance over the anchor's plane).
+ * (false), with no floor: its lowest shoe vertex FEET.clearance over the anchor's plane), and last the
+ * hand that holds a cup closed round it (`if (e.m.holds) grip(b, e.m.holds)`: figureGrip).
  * `figure`: { x, y, z, heading, H, height, joints (solvePose's, or jointsOf's for one down), upright
- * (a dancer or visitor not down), ground, pointL, pointR, mouth }; `feet`: { skin, shoes } for a body
+ * (a dancer or visitor not down), ground, pointL, pointR, mouth, holds ('wrL', 'wrR' or none) }; `feet`: { skin, shoes } for a body
  * with shoe contact, else null. `parent`: the crowd's frame (16 numbers; the identity for one in the
  * world's). Returns the bones (`locals`), each bone's world matrix (`world`), the anchor's matrix
  * without its scale (`root`: translate then turn, as a near body's root), the top bone's matrix in
@@ -942,6 +954,16 @@ export function nearFigure(header, body, actor, creation, figure, feet = null, p
       update();
     } else { anchorY += (want - have) * s; update(); }
   }
+  // (`if (e.m.holds) grip(b, e.m.holds);`)
+  if (figure.holds) {
+    // (turnBone: a bone turned by `angle` about `axis` in the world, its children with it)
+    const turnBone = (k, axis, angle) => {
+      const pq = worldTurn(parentWorld(k));
+      setTurn(k, qmul(conj(pq), qmul(fromAxisAngle(axis, angle), worldTurn(world, k * 16))));
+      update();
+    };
+    figureGrip(actor, () => world, turnBone, figure.holds);
+  }
   const root = new Float64Array(16), top = new Float64Array(16), topBone = body.parents.indexOf(-1);
   compose(root, 0, [figure.x, anchorY, figure.z], turnY, [1, 1, 1]);
   // (the top bone in the root's frame: scale, stance, content, chain, then the bone's own)
@@ -949,6 +971,122 @@ export function nearFigure(header, body, actor, creation, figure, feet = null, p
   multiply(top, 0, top, 0, contentMatrix(body, bodyY), 0);
   multiply(top, 0, top, 0, places, topBone * 16);
   return { locals, world, root, top, lift: feet ? stanceY * s : 0, scale: s, places, chain };
+}
+
+/** near-bodies.js sideOf: the body's side of the figure's hand (`(joint === 'wrL') !== b.flip ? 'L' : 'R'`). */
+const sideOf = (actor, joint) => ((joint === 'wrL') !== actor.flip ? 'L' : 'R');
+/** near-bodies.js hasHand: the hand, the forearm and every joint of the four fingers. */
+const hasHand = (actor, side) => FIGURE_GRIP.fingers.every((f) => FIGURE_GRIP.curl.every(([n]) => actor.bones.has(`${side}_Finger${f}${n}`))) && actor.bones.has(side + '_Hand') && actor.bones.has(side + '_Forearm');
+/**
+ * near-bodies.js handFrame, from each bone's world matrix (`world`): the knuckles' middle (gk), along the
+ * fingers, across from the little finger to the index finger, and out of the palm.
+ */
+function handFrame(actor, world, side, right) {
+  const at = (n) => position4(world, actor.bones.get(n) * 16);
+  const gh = at(side + '_Hand'), g1 = at(side + '_Finger1'), g4 = at(side + '_Finger4');
+  const gk = [(g1[0] + g4[0]) * 0.5, (g1[1] + g4[1]) * 0.5, (g1[2] + g4[2]) * 0.5];
+  const along = unit3(sub3(gk, gh));
+  let across = sub3(g1, g4);
+  const d = dot3(across, along);
+  across = unit3([across[0] - along[0] * d, across[1] - along[1] * d, across[2] - along[2] * d]);
+  let palmward = cross3(across, along);
+  if (!right) palmward = [-palmward[0], -palmward[1], -palmward[2]];
+  return { gk, along, across, palmward };
+}
+/** near-bodies.js cupPlace: the cup's middle and which way is up for it (leaning GRIP_LEAN at most from the world's up). */
+function cupPlace({ gk, along, across, palmward }) {
+  const G = FIGURE_GRIP, lean = Math.acos(Math.max(-1, Math.min(1, across[1])));
+  let upward = across;
+  if (lean > G.lean) {
+    const t = 1 - G.lean / lean;
+    upward = unit3([upward[0] + (0 - upward[0]) * t, upward[1] + (1 - upward[1]) * t, upward[2] + (0 - upward[2]) * t]);
+  }
+  const at = [gk[0] + palmward[0] * G.cupOut + along[0] * G.along, gk[1] + palmward[1] * G.cupOut + along[1] * G.along, gk[2] + palmward[2] * G.cupOut + along[2] * G.along];
+  return { at, up: upward };
+}
+/**
+ * near-bodies.js grip, line for line: the hand on the figure's `joint` side closes round something upright,
+ * thumb side up (the forearm and hand turned about the fingers, half each, GRIP_TURN at most), each finger
+ * closing in steps until its tip is within CUP_R (and 6 mm) of the cup's middle line. `worldOf()` gives
+ * each bone's world matrix as it is now, `turnBone(k, axis, angle)` turns a bone about a world axis.
+ */
+export function figureGrip(actor, worldOf, turnBone, joint) {
+  const G = FIGURE_GRIP, side = sideOf(actor, joint), right = joint === 'wrR';
+  if (!hasHand(actor, side)) return;
+  let frame = handFrame(actor, worldOf(), side, right);
+  const { along } = frame;
+  let wanted = [-along[0] * along[1], 1 - along[1] * along[1], -along[2] * along[1]];
+  if (Math.sqrt(dot3(wanted, wanted)) > 0.25) {
+    wanted = unit3(wanted);
+    const turn = Math.max(-G.turn, Math.min(G.turn, Math.atan2(dot3(cross3(frame.across, wanted), along), dot3(frame.across, wanted))));
+    const v3 = [...along];
+    turnBone(actor.bones.get(side + '_Forearm'), v3, turn * 0.5); // half in the forearm, as an arm does
+    turnBone(actor.bones.get(side + '_Hand'), v3, turn * 0.5);
+    frame = handFrame(actor, worldOf(), side, right);
+  }
+  const cup = cupPlace(frame);
+  const v3 = unit3(cross3(frame.along, frame.palmward));
+  // each finger closes as far as the cup lets it
+  for (const f of G.fingers) {
+    const joints = G.curl.map(([n]) => actor.bones.get(`${side}_Finger${f}${n}`)), tip = joints[2];
+    for (const part of G.parts) {
+      for (const [i, [, a]] of G.curl.entries()) turnBone(joints[i], v3, a * part);
+      let v1 = sub3(position4(worldOf(), tip * 16), cup.at);
+      const d = dot3(v1, cup.up);
+      v1 = [v1[0] - cup.up[0] * d, v1[1] - cup.up[1] * d, v1[2] - cup.up[2] * d];
+      if (Math.sqrt(dot3(v1, v1)) < G.cupR + 0.006) break;
+    }
+  }
+}
+/**
+ * Where near-bodies.js puts a cup in the hand that holds one (held(member, joint, at, upward)), from each
+ * bone's world matrix: its middle and which way is up for it (null for a body without that hand).
+ */
+export function figureHeld(actor, world, joint) {
+  const side = sideOf(actor, joint);
+  if (!hasHand(actor, side)) return null;
+  return cupPlace(handFrame(actor, world, side, joint === 'wrR'));
+}
+/** near-bodies.js palm(member, joint): the hand moved 8 cm on from the forearm (null for a body without them). */
+export function figurePalm(actor, world, joint) {
+  const side = sideOf(actor, joint), hand = actor.bones.get(side + '_Hand'), elbow = actor.bones.get(side + '_Forearm');
+  if (hand === undefined || elbow === undefined) return null;
+  const v1 = position4(world, hand * 16), v2 = unit3(sub3(position4(world, elbow * 16), v1));
+  return [v1[0] - v2[0] * FIGURE_GRIP.palm, v1[1] - v2[1] * FIGURE_GRIP.palm, v1[2] - v2[2] * FIGURE_GRIP.palm];
+}
+
+/**
+ * FogCityDriveKit ParkBodyProps.placed, line for line: a park person's prop (core/park-life.mjs PARK_BODY_PROP:
+ * { kind, side, type, figure: its 12 numbers as the figure holds it, at: the figure's hand }) on their posed body
+ * (`body`: { actor, world (nearFigure's), lift }, or null for one drawn as the figure): lifted with the body
+ * (BODY_PROP.lifted), at the body's palm, or in its closed hand (a cone, the type `cone`, 5 cm up). Returns its
+ * 12 numbers.
+ */
+export function placeBodyProp(prop, body, cone) {
+  const m = Array.from(prop.figure);
+  if (!body) return m;
+  const joint = prop.side === 0 ? 'wrL' : 'wrR';
+  const twelve = (e) => [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], e[12], e[13], e[14]];
+  const atPalm = () => {
+    const palm = figurePalm(body.actor, body.world, joint);
+    if (!palm) return m;
+    m[9] = m[9] - prop.at[0] + palm[0]; m[10] = m[10] - prop.at[1] + palm[1]; m[11] = m[11] - prop.at[2] + palm[2];
+    return m;
+  };
+  if (prop.kind === 2) {
+    const cup = figureHeld(body.actor, body.world, joint);
+    if (cup) {
+      let at = cup.at;
+      if (cone !== undefined && prop.type === cone) at = [at[0] + cup.up[0] * 0.05, at[1] + cup.up[1] * 0.05, at[2] + cup.up[2] * 0.05];
+      const out = new Float64Array(16);
+      compose(out, 0, at, fromUnitVectors([0, 1, 0], cup.up), [1, 1, 1]);
+      return twelve(out);
+    }
+    return atPalm();
+  }
+  if (prop.kind === 1) return atPalm();
+  m[10] += body.lift;
+  return m;
 }
 
 /**

@@ -50,7 +50,8 @@ final class CrowdBodiesTests: XCTestCase {
             XCTAssertEqual(c.id, CrowdSkinned.idBase + (c.group - 9000) * 1000 + c.member)
             let height = try XCTUnwrap(poser.heights[c.body], "\(s.place): body \(c.body) has its height")
             let (pose, world) = try XCTUnwrap(poser.figure(id: c.id, body: c.body, c.figure(height: height)), "\(s.place) tick \(s.tick)")
-            XCTAssertEqual(poser.crowd(c)?.joints, pose.joints)
+            // (one in a printed look stays the figure on the headset: the game fits the print to the body)
+            XCTAssertEqual(poser.crowd(c)?.joints, c.print ? nil : pose.joints, "\(s.place) tick \(s.tick)")
             let header = poser.file.header, body = header.bodies[c.body]
             let names = body.skeleton.map { header.bones[$0] }
             for (k, name) in ref.bones.enumerated() {

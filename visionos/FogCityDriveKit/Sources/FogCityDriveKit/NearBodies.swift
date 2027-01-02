@@ -444,6 +444,9 @@ public final class NearPoser {
         return simd_double4x4(columns: (SIMD4(c[0], c[1], c[2], c[3]), SIMD4(c[4], c[5], c[6], c[7]), SIMD4(c[8], c[9], c[10], c[11]), SIMD4(c[12], c[13], c[14], c[15])))
     }
 
+    /// Body `b` as near-bodies.js makeBody measures it (CrowdBodyPose.actor), or nil.
+    public func figureActor(body b: Int) -> CrowdBodyPose.Actor? { figures.indices.contains(b) ? figures[b] : nil }
+
     /// Body `b` as the green's actor sees it (GreenPose.actor), or nil.
     public func greenActor(body b: Int) -> GreenPose.Actor? { greens.indices.contains(b) ? greens[b] : nil }
 

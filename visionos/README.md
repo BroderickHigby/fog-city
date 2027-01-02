@@ -927,9 +927,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   24,000), as the kit's `ParkPropMesh` poses them, its triangles grouped by finish, over one
   palette picture of every kind's colours in each tint. `-parkProps NO` leaves the groups
   empty-handed. Approximations: the bubbles' rainbow rim is one even film, and the strings are
-  cords, not lines a pixel wide. Not carried yet: the skinned near bodies (adults within 26 m of
-  the eye, which no group comes to from the road; their headphones with them), the Panhandle's
-  own park and the dusk lamps.
+  cords, not lines a pixel wide. The nearest grown-ups wear the game's skinned bodies since Jan 1
+  ("The park's groups and street acts in bodies", below). Not carried yet: the Panhandle's own
+  park and the dusk lamps.
 - **Marina Green's kites.** Over the Green the game flies nine show kites (`waterfront/marina-
   boulevard/index.js` `createKites`, made with the boulevard by `marina-houses` on any quality
   but low): diamonds, deltas, a box and sleds on long lines from stakes with reels, each where
@@ -1648,6 +1648,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Swift pose to the game's bones (`reference-crowd-bodies.json`, 76 samples at the four
   places). The Powell Street line at Market is a kilometre from the drive's streets, so the cab
   never comes near it.
+- **The park's groups and street acts in bodies** (Jan 1, CORE_VERSION 93). On a computer the
+  game draws the nearest grown-ups of its park groups and street acts in its skinned crowd bodies
+  from one pool (`park-life/index.js`: `near.choose(skinnedFirst(drawList, reach, view))`, 14 at
+  most, acts' people only within 26 m and five beyond 12 m, the reach easing from 60 m to 26 m
+  while the car is quick), lifts each by its body's feet and places what they hold on the body:
+  a cup, a cone or a bottle in a hand that closes round it (`near-bodies.js` `grip`, `held`),
+  anything else in a hand at the body's palm (`palm`), a hat 5 cm lower. The street acts stand on
+  the sidewalks 7 to 9 m from the roads (friends with coffee, a cart's line with cones, a
+  baguette duel, skaters, a guitarist, a tour), so the cab passes them. `core/park-bodies.mjs`
+  takes `bodyReach` and `skinnedFirst` word for word and looks all round the cab; each chosen
+  person comes over as a crowd row with the hand that holds a cup (`crowdBodiesPacked`, after
+  the places' crowds), and what they hold as a body prop (`parkBodyPropsPacked`: how it sits on
+  the body, whose it is, the hand, and where the figure would hold it). The app poses them with
+  `CrowdBodyPose`, whose grip turns the forearm and hand and curls each finger until it meets the
+  cup as the game's does, and `ParkBodyProps` places their props on the posed bodies; their
+  figures are left out. A printed look stays the figure. `-crowdBodies NO` keeps them figures.
+  `park-bodies.spec` holds the pool to the game's `skinnedFirst` and `choose` (reach included),
+  and stopped by seven street acts holds the rows to the game's choice (9,591 chosen, 690
+  holding cups), the JavaScript pose to the game's (worst bone 2.3e-12 m over 1,313) and the
+  props to its `held`, `palm` and lift (434 lifted, 162 at the palm, 101 in the hand); the kit's
+  `ParkBodiesTests` holds the Swift pose, fingers included, and the props to the game's
+  (`reference-park-bodies.json`, 112 samples). Not carried: the silent disco's headphones fitted
+  to a body's head (`near.headphones`): the one silent disco is in Golden Gate Park's Music
+  Concourse, 3.6 km from the drive's streets, so its dancers keep the figure's headphones.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5488,6 +5512,13 @@ The cloud cannot measure or judge these:
     passes, whether the cove's sitting and lying people sit on their steps and lie on the sand,
     and the frame time at Hyde and Beach, where three crowds meet, with and without
     `-crowdBodies NO`.
+114. **The park's groups and street acts in bodies** (Jan 1) have never been seen on the headset.
+    Stop by the friends with coffee cups and the cart's line on the Embarcadero's sidewalks, then
+    roll past the skaters and the guitarist: the nearest grown-ups should wear bodies, their
+    fingers closed round upright cups and cones, phones and baguettes in their palms, skates on
+    their feet. Say whether a cup floats off a hand or sinks into it, whether anyone pops between
+    body and figure as the cab speeds up (the reach shrinks to 26 m), and the frame time with and
+    without `-crowdBodies NO`.
 
 ## Street scenery from the running game
 

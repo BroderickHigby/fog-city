@@ -221,8 +221,10 @@ test('the drive core hands the places\' bodies over crowd by crowd, none without
     const mine = Array.from(module.crowdBodies());
     assert.deepEqual(Array.from(app.crowdBodies()), mine, `tick ${t}`);
     if (mine.length) seen++;
-    // (the crowds in the order the core makes and steps them: the cable car lines, the turnaround, Jefferson Street, the cove)
+    // (the crowds in the order the core makes and steps them: the cable car lines, the turnaround, Jefferson Street, the cove;
+    // then the park's groups and street acts, tests/park-bodies.spec-node.mjs)
     const c = module.core, each = [...c.cableLineCrowds, c.turnaroundCrowd, c.jeffersonCrowd, c.aquaticLife].filter(Boolean).flatMap((crowd) => Array.from(crowd.bodies(bodyOf)));
+    each.push(...Array.from(c.parkLife.bodies(bodyOf)));
     assert.deepEqual(mine, each, `tick ${t}`);
   }
   assert.ok(seen > 100, `bodies on ${seen} ticks`);
