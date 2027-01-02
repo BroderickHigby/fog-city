@@ -9253,7 +9253,7 @@ test('the free-roam flow still runs the game\'s own modules under index.js\'s gl
     "const look = { mission: Boolean(getaway?.live()), paid: getaway?.phase() === 'result', racing: Boolean(race?.keyMap()), run: playground?.loopRun() ?? null,",
     'shift: Boolean(shift), daily: false, card: Boolean(playground?.resultUp()) || Boolean(getaway?.listUp()), map: false, quiet: false, calm: false };', 'if (flow) flow.frame(g, loopsNow);',
     'flow: flow ? flow.cardState() : 0, flowVersion: flow ? flow.version() : 0',
-    'flowText: () => (flow ? flow.card() : null),', 'flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); },'], 'drive-core.mjs');
+    'flowText: () => (flow ? flow.card() : null),', 'flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); if (requests) requests.flush(); },'], 'drive-core.mjs');
   // -- the kit and the app: read when the card moves, drawn in the game's colours, written as the drive leaves sight
   inOrder(kit('FlowCard.swift'), ['case hidden = "", live, bank, bust, off', 'public static let ground = "#0f1a1d", groundOpacity = 0.88',
     'public static let text = "#f8f1df", gold = "#f7c774", grey = "#8b9a9a", mint = "#96f3d1", moveGain = "#d9e0dc"', 'public static let quiet = "#a9b6b3", coral = "#ff8a6b", trackOpacity = 0.14',
@@ -9426,15 +9426,15 @@ test('the career and the HUD notes still run the game\'s own modules under caree
     "env.emit?.('race', { course: course.id, rematch: null, won: settled.won, how: e.how, position: settled.position, field: keys.length, seconds: e.seconds, opening: Boolean(state.openingRun) });"], 'core/race-session.mjs');
   inOrder(read('visionos/core/flow-session.mjs'), ["host.emit?.('flow', r);", 'frame(g, state) { run(g, state); },'], 'core/flow-session.mjs');
   inOrder(driveCore, ["import { createCareerSession } from './career-session.mjs';", "import { createLoopNotes } from './loop-notes.mjs';", "import { createGameEvents } from '../../waterfront/game-events.mjs';",
-    "import { loopState } from '../../waterfront/loops/state.mjs';", 'export const CORE_VERSION = 96;', "'rank', 'careerVersion', 'noteVersion',",
+    "import { loopState } from '../../waterfront/loops/state.mjs';", "'rank', 'careerVersion', 'noteVersion',",
     'const bus = createGameEvents(() => playgroundWall);', 'const loopMs = () => runMs(tick ?? 0, DT);', 'const notes = harness || options.notes === false ? null : createLoopNotes();',
     'const career = harness || options.career === false ? null : createCareerSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,',
     'on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), door: () => garage, challenges: () => playground?.markers() ?? [], roads,', 'emit: bus.emit });',
     'emit: (type, detail) => bus.emit(type, detail),', 'emit: (type, detail) => bus.emit(type, detail), tour: () => fareGuided,', 'finishShowEnd = tick + Math.round(SHOW_S / DT);',
     'parkNoteEnd = tick + Math.round(PARK_NOTE.againSeconds / DT);', 'parkNoteEnd = tick + Math.round(PARK_NOTE.seconds / DT);', 'fareGuided = Boolean(guided);',
     "if (e.type === 'result') bus.emit('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });",
-    'if (!flow && !career && !notes) return;', 'const notesHold = notes ? notesBusy() : false;', 'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });', 'loopsNow = loopState(g, look);',
-    'if (loopsNow.racing && !loopsRaced) notes?.dismiss();', 'loopsRaced = loopsNow.racing;', 'const f = { dt: DT, ticks: 1, g, state: loopsNow };', 'if (career) career.frame(f);', 'if (flow) flow.frame(g, loopsNow);',
+    'if (!flow && !career && !notes && !requests) return;', 'const notesHold = notes ? notesBusy() : false;', 'if (notes) notes.frame(loopMs(), { hold: notesHold, covered: false });', 'loopsNow = loopState(g, look);',
+    'if (loopsNow.racing && !loopsRaced) notes?.dismiss();', 'loopsRaced = loopsNow.racing;', 'const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };', 'if (career) career.frame(f);', 'if (flow) flow.frame(g, loopsNow);',
     'if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;', 'return Boolean(lively?.note) || Boolean(lively?.rating);',
     "rank: career ? career.chip().rank : 0, careerVersion: career ? career.version() : 0, noteVersion: notes ? notes.version() : 0,",
     'careerText: () => (career ? { version: career.version(), ...career.chip() } : null),', 'noteText: () => (notes ? { version: notes.version(), card: notes.card() } : null),'], 'drive-core.mjs');
@@ -9456,5 +9456,90 @@ test('the career and the HUD notes still run the game\'s own modules under caree
     '.animation(still ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: CareerChip.Timing.bar), value: chip.progress)', '.overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 6) }',
     'insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45))', '.animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)'], 'Panels.swift');
   inOrder(app('DriveSession.swift'), ['let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic, kept: kept)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
+});
+
+test('the riders\' requests still run the game\'s own rules, sights and record under fare-requests/index.js\'s glue, and the card is card.js\'s', () => {
+  const index = read('waterfront/fare-requests/index.js'), cardJs = read('waterfront/fare-requests/card.js'), loops = read('waterfront/loops/index.js'), front = read('waterfront/loops/front.mjs');
+  const mine = read('visionos/core/request-session.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`), app = (f) => read(`visionos/FogCityVision/Sources/${f}`);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the glue, word for word in the game's and the core's (the core's host in place of ctx, its numbers in REQUESTS)
+  const START = ['const record = createRecord(', 'const card = createCard();'];
+  const HONK = ['if (s?.driving && !s.menu) horns++; };'];
+  const MOOD = ["if (!globalThis.document?.body?.classList.contains('sticky-shift')) return { known: true, mood: null };", 'const cur = globalThis.__sticky?.info?.()?.shift?.current;',
+    'if (cur?.tripId === tripId) return { known: true, mood: cur.mood ?? null };', '} catch { return { known: true, mood: null }; }', 'return { known: false, mood: null };'];
+  const DECIDE = ['function decide(g, mood) {', 'const fare = g.fare;', 'let rides = 1;', 'const route = routeFacts(fare.streetRoute, fare.pickup?.s, fare.drop?.s, SIGHTS,',
+    "const driven = g.mode === 'driver' && !g.autopilot && fare.manual !== false;",
+    'const facts = { tripId: fare.tripId, firstFare: rides === 0, driven, mood, last: record.last(), dry: record.dry(), route, allowance: fare.allowance ?? 0 };',
+    'let choice = chooseRequest(facts);', "if (forced && driven && (forced !== 'scenic' || route.sight)) choice = { kind: forced, sight: forced === 'scenic' ? route.sight : null };", 'forced = null;',
+    'lastDecision = { tripId: fare.tripId, kind: choice.kind, why: choice.why ?? null, mood, sight: route.sight?.id ?? null, off: route.sight?.off ?? null, crest: route.crest };',
+    'if (driven) record.boarded(choice.kind);', 'if (!choice.kind) return;', 'const judge = createJudge(choice.kind, { car: g.car, fare, horns, sight: choice.sight });',
+    "const title = choice.kind === 'scenic' && choice.sight ? KINDS.scenic.title + ' · ' + choice.sight.name : KINDS[choice.kind].title;",
+    'active = { tripId: fare.tripId, kind: choice.kind, judge, moment: createMoments(), quote: fare.quoteCents ?? 0, ticks: 0, asked: false, lost: 0, title, line: riderLine(choice.kind, fare.tripId, choice.sight) };'];
+  const DROP = ['if (!active || e.tripId !== active.tripId) return;', 'const a = active;', 'active = null;', "if (e.mode === 'ride_along') return;", 'let paid = null;',
+    'if (paid && paid.tripId !== a.tripId) paid = null;', 'const met = verdict(a.judge, paid, Boolean(paid?.depleted) || e.cents === 0);', 'const cents = met ? tipFor(a.kind, e.quote ?? a.quote) : 0;',
+    "const id = 'request:' + a.tripId;", 'const line = verdictLine(a.kind, a.tripId, met);', 'if (!record.judged({ id, kind: a.kind, met, cents, title: a.title, line })) return;',
+    "?.('request', { id: a.kind, tripId: a.tripId, title: a.title, met, cents });", 'if (!met || cents <= 0) misses.push({ kind: a.kind, line, met });', "}, ['fare']);"];
+  const SETTLE = ["const shiftCard = () => Boolean(globalThis.document?.body?.classList.contains('sticky-shift-card'));", 'for (const line of record.owed()) {', 'if (booking.has(line.id)) continue;', 'booking.add(line.id);',
+    '.meter.adjust(line.id, line.cents)); } catch { booking.delete(line.id); continue; }', 'if (!record.booked(line.id)) return;', 'const k = KINDS[line.kind];',
+    "({ label: 'Rider\\'s request', title: 'Met · tip ' + money(line.cents), line: '“' + line.line + '”', kind: 'request', tone: 'mint', glyph: k?.glyph ?? '★', key: 'request', priority: 1 });",
+    '}, () => {}).finally(() => booking.delete(line.id));', 'while (misses.length) {', 'const m = misses.shift(), k = KINDS[m.kind];',
+    "({ label: 'Rider\\'s request', title: m.met ? 'Met' : 'Not this time', line: '“' + m.line + '”', kind: 'request', tone: 'blue', glyph: k?.glyph ?? '·', key: 'request', priority: 0 });"];
+  const FRAME = ['const g = f.g, fare = g?.fare, s = f.state;',
+    "if (fare?.phase === 'drop' && fare.tripId && fare.tripId !== seenTrip && !active) { seenTrip = fare.tripId; pending = { tripId: fare.tripId, ticks: 0, polled: -99 }; }",
+    "if (fare?.tripId !== pending.tripId || fare.phase !== 'drop') pending = null;", 'pending.ticks += f.ticks;', 'let mood = null, known = pending.ticks >=',
+    'if (!known && pending.ticks - pending.polled >= 6) { pending.polled = pending.ticks; const m = moodNow(pending.tripId); known = m.known; mood = m.mood; }', "?.('rider:' + trip)) decide(g, mood); }",
+    "if (fare?.tripId === active.tripId && fare.phase === 'drop') {", 'active.lost = 0;', "if (g.mode === 'tour' || g.autopilot) { active = null; card.hide(); }",
+    "if (active.kind === 'quiet' && s.driving && !s.menu) pollPad();", 'stepJudge(active.judge, g.car, fare, horns, f.ticks);', 'active.ticks += f.ticks;', 'if (!active.asked && active.ticks >=', 'active.asked = true;', 'const k = KINDS[active.kind];',
+    "({ label: 'Rider\\'s request', title: active.title, line: '“' + active.line + '”', kind: 'request', tone: k.tone, glyph: k.glyph, key: 'request', priority: 1, ms: 4600 });",
+    'card.now(active.moment(active.judge, active.asked, f.ticks));', '} else if (fare?.tripId !== active.tripId && (active.lost += f.ticks) >',
+    "if (active && s.fare === 'drop' && fare?.tripId === active.tripId) {", 'const key = cardKey(active.judge);',
+    'if (key !== shownKey || !card.isShown()) { shownKey = key; card.show(cardText(active.judge), KINDS[active.kind].tone, KINDS[active.kind].glyph); }', '} else { card.hide(); shownKey = -1; }',
+    'if ((misses.length || record.hasOwed()) && !s.racing && !s.run && !s.card && !shiftCard()) settle();', 'if (record.dirty() && f.t - wrote >=', '{ wrote = f.t; record.flush(); }'];
+  const INFO = ['active: active && { tripId: active.tripId, kind: active.kind, state: active.judge.state, title: active.title, line: active.line, asked: active.asked, card: cardText(active.judge) },',
+    'pending: pending && { tripId: pending.tripId, ticks: pending.ticks },', 'last: lastDecision, horns, card: card.info(), owed: record.owed().map((o) => o.id), totals: record.totals(),',
+    'ask(kind) { forced = KINDS[kind] ? kind : null; return forced; },', "return [{ id: 'requests-met', label: 'Requests met', value: t.met, of: t.asked, ...(t.tips ? { detail: money(t.tips) + ' in tips' } : {}) }];"];
+  const IMPORTS = ["import { KINDS, chooseRequest, createJudge, createMoments, cardKey, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from '", "import { SIGHTS } from '", "import { createRecord } from '"];
+  inOrder(index, [...IMPORTS, 'const WRITE_S = 2;', 'const ASK_AFTER = 270;', 'const MOOD_WAIT = 60;', 'const LOST_AFTER = 180;', ...START, ...HONK, ...MOOD, ...DECIDE, ...DROP, ...SETTLE, ...FRAME, ...INFO], 'fare-requests/index.js');
+  inOrder(mine, [...IMPORTS, 'export const REQUESTS = Object.freeze({ writeS: 2, askAfter: 270, moodWait: 60, lostAfter: 180, popMs: 320, popScale: 1.05 });', "const popped = lastState === 'open' && text.state === 'met';",
+    ...START.slice(0, 1), 'const card = createRequestCard();', ...HONK, ...MOOD, ...DECIDE, ...DROP, ...SETTLE, ...FRAME, ...INFO], 'core/request-session.mjs');
+  // -- card.js: what the card writes, its colours and its pop
+  inOrder(cardJs, ['#request-card{--t:${TONES.gold};', 'padding:6px 11px 6px 13px;border-radius:12px;background:rgba(15,26,29,.78);', '#request-card::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:0 2px 2px 0;background:var(--t)}',
+    '#request-card .rq-goal{padding-left:24px;color:#a9b8b4;font-size:12px;', '#request-card.met{--t:${TONES.mint}}', '#request-card.missed .rq-value{color:${TONES.coral}}', '#request-card.missed .rq-title,#request-card.missed .rq-goal{opacity:.7}',
+    "const POP = [{ transform: 'scale(1.05)' }, { transform: 'none' }];", "el('div', { id: 'request-card', hidden: true, attrs: { role: 'status', 'aria-live': 'polite' } }", 'if (!text) return hide();',
+    "if (tone !== lastTone) { node.style.setProperty('--t', TONES[tone] ?? TONES.gold); lastTone = tone; }", "const popped = lastState === 'open' && text.state === 'met';", "if (popped) try { node.animate?.(POP, { duration: 320, easing: 'ease-out' }); }"], 'fare-requests/card.js');
+  // -- where the game runs it: after the loops' sounds; its card after a regular's, a note before it
+  inOrder(loops, ["['sounds', attachLoopSounds],", "['requests', attachFareRequests],", 't += dt;', 'const f = { dt, ticks, t, g, state };'], 'loops/index.js');
+  inOrder(front, ["{ id: 'regular-card' },", "{ id: 'request-card' },", "if (t === first) t.behind = !alone && (note === 'up' || (note === 'going' && t.id !== 'regular-card'));"], 'loops/front.mjs');
+  // -- the drive: on its bus, store, wallet, fare run and horn; the frame's version, the text, the flush
+  inOrder(driveCore, ["import { createRequestSession } from './request-session.mjs';", "'rank', 'careerVersion', 'noteVersion',", "'requestVersion',",
+    'const requests = harness || options.requests === false ? null : createRequestSession({ storage: hintStore, meter: ownMeter ? walletMeter : null,',
+    'on: bus.on, emit: bus.emit, note: (n) => notes?.note(n, loopMs()), ground, get: () => ({ fare: shift?.fare ?? null }), state: () => loopsNow,',
+    'sticky: () => Boolean(run?.info().on), current: () => run?.info().current ?? null, shiftCard: () => run?.state() === FARE_RUN_STATES.over,',
+    'if (!flow && !career && !notes && !requests) return;', 'loopsT += DT;', 'const f = { dt: DT, ticks: 1, t: loopsT, g, state: loopsNow };', 'if (flow) flow.frame(g, loopsNow);', 'if (requests) requests.frame(f);',
+    'requestVersion: requests ? requests.version() : 0,', 'flowFlush: () => { if (flow) flow.flush(); if (career) career.flush(); if (requests) requests.flush(); },',
+    'requestText: () => (requests ? { version: requests.version(), card: requests.card() } : null),', 'askRequest: (kind) => (requests ? requests.ask(kind) : null),', 'requests?.honk();'], 'drive-core.mjs');
+  inOrder(read('visionos/core/bridge.mjs'), ['requestText: () => JSON.stringify(core.requestText()),', "askRequest: (kind) => core.askRequest(String(kind)) ?? '',"], 'bridge.mjs');
+  // -- the kit and the app: read when it moves, said as it comes and as it ends, in card.js's colours and pop
+  inOrder(kit('RequestCard.swift'), ['public var accent: String { met ? Tones.mint : Tones.hex(tone) }', 'public var valueColor: String { missed ? Tones.coral : accent }', 'public var fade: Double { missed ? 0.7 : 1 }',
+    'public var spoken: String { [title, value, goal].filter { !$0.isEmpty }.joined(separator: ", ") }', 'public static let gold = "#f7c774", mint = "#96f3d1", violet = "#b99bff", blue = "#62b8ff", coral = "#ff8a6b", pink = "#ff5fb4"',
+    'default: return gold', 'public static let ground = "#0f1a1d", groundOpacity = 0.78, text = "#f8f1df", goal = "#a9b8b4"', 'public static let pop = 0.32, popScale = 1.05'], 'RequestCard.swift');
+  inOrder(kit('DriveFields.swift'), ['case rank, careerVersion, noteVersion', 'case requestVersion'], 'DriveFields.swift');
+  inOrder(kit('DriveCore.swift'), ['decoded(RequestCardText.self, "requestText")', 'let taken = call("askRequest", [kind]) { $0?.toString() } ?? ""'], 'DriveCore.swift');
+  inOrder(kit('DriveLoop.swift'), ['public var request: RequestCard?', 'hasRequests = core.requestCard() != nil', 'let requestMoved = hasRequests && Int(frame[.requestVersion]) != requestSeen',
+    'let request = fresh.request.map { "\\($0.title)|\\($0.state)" }', 'if let shown = fresh.request, request != saidRequest { spoken.append(DriveLoop.speech(shown.spoken)) }', 'requestNow = core.requestCard()?.card', 'hud.request = requestNow'], 'DriveLoop.swift');
+  inOrder(app('Panels.swift'), ['struct RequestCardView: View {', 'Text(card.value).font(.system(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(Color(hex: card.valueColor))',
+    '.background(Color(hex: RequestCard.Colors.ground).opacity(RequestCard.Colors.groundOpacity))', 'guard !still else { return }', 'scale = RequestCard.Timing.popScale', 'withAnimation(.easeOut(duration: RequestCard.Timing.pop)) { scale = 1 }',
+    '} else if let request = model.hud.request, model.hud.raceEnd == nil, model.hud.getaway == nil, model.hud.runCard == nil {', 'RequestCardView(card: request, still: model.reduceMotion)'], 'Panels.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core, the kit or the app that have moved');
 });

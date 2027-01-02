@@ -1765,6 +1765,34 @@ Only rendering, head tracking, comfort and native input live in Swift.
   standing there), its words said by VoiceOver as the game's live region says them. Not carried:
   the Career panel (the key I, the chip's click), the streets' and relics' prizes (those loops do
   not run on the drive) and the album's photo mode.
+- **The riders' requests** (Jan 2, CORE_VERSION 97). A rider who gets into the cab the player
+  drives may ask for one thing on the way (`waterfront/fare-requests`): the scenic way past a sight
+  ("Scenic way · Ferry Building", 420 m ↗), to be there early ("I'm late", the seconds in hand),
+  not to spill their drink (no bump, no hard landing), quiet for their call (no horn, no bang), a
+  little air over a crest, or a drift. Never on the first fare, about half the riders on a trip's
+  own hash (every third at the latest), what a fare run's rider may ask by their mood, and nothing
+  when the game drives. A card in the HUD's left column says it and how it goes; at the drop-off
+  the request is judged: met, it pays a tip of its own into the wallet (`request:<trip>`, under
+  45% of the quote) and 50 XP to the career, met or not a short note ("Met · tip $5", "Not this
+  time") with the rider's line, all held while a race, a Playground run or card or the fare run's
+  end card has the screen. `core/request-session.mjs` runs the game's `rules.mjs`, `sights.mjs`
+  and `record.mjs` (under the game's key in the drive's one store) as they are, under
+  `index.js`'s glue and `card.js`'s writes, once a tick after the flow as the loops order them;
+  the horn counts as the drive's `horn()` is pressed (the keyboard's H, the controller's horn),
+  the rider's mood and the end card are the drive's fare run's. `requests.spec` runs the game's
+  own `attachFareRequests` beside it on a small page (`tools/game-requests.mjs`: its card, the
+  page's `sticky-shift` classes and `__sticky` set from the drive's fare run, the horn as the
+  page's H) on the same bus, fares and frames, and holds the request aboard, the card (words,
+  tone, glyph, met, missed, pops), the record, the tips, the `request` events and the notes alike
+  on every frame: made-up rides that ask for every kind and end every way (met, missed, a ride
+  along, the game at the wheel, a fare gone, tips held for a card, a fare run's moods) and two
+  rides by hand on a fare run's shift (a smooth ride and its $5 tip; a call broken by the horn).
+  The kit's `RequestCardTests` replays those two rides in JavaScriptCore against Node's cards,
+  notes, record and wallet (`reference-requests.json`); the app draws the card where the note
+  stands, one at a time as the game's left column shows them (a note goes first), in the kind's
+  tone, mint and popping when met (still with Reduce Motion), its value coral when missed, and
+  VoiceOver says it as it comes and as it ends (not each step of a countdown or a distance). Not
+  carried: the Requests page of the Career panel and the regulars, who claim their riders.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5633,6 +5661,15 @@ The cloud cannot measure or judge these:
     wallet in the garage should show the $100. Quit and drive again: the chip should still say 2.
     Say whether the chip and the card are readable without looking away from the road, whether
     VoiceOver says the card, and whether they stay still with Reduce Motion.
+118. **The riders' requests** (Jan 2) have never been seen on the headset. Start a fare shift and
+    take fares by hand: from the second fare on, about every other rider asks for something, and a
+    dark card comes up on the left ("Don't spill" steady, "I'm late" 26 s, "Scenic way · Ferry
+    Building" 420 m ↗) with the rider's words as a note a few seconds later. Drive smoothly for a
+    drink, press the horn (H or the controller's horn) for a rider on a call, pass the Ferry Building
+    for a scenic rider: at the drop-off a note says "Met · tip $…" or "Not this time", and the
+    wallet should show the tip. Say whether the card is readable at a glance, whether its words
+    fit, whether the pop shows when a scenic or drift request is met (and stays still with Reduce
+    Motion), and whether VoiceOver says the card once, not at every step of its number.
 
 ## Street scenery from the running game
 

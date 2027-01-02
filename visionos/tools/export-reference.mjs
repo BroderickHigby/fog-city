@@ -49,6 +49,7 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { groveVariant, groveRule } from './near-trees.mjs';
 import { runFlowDrive } from './flow-drives.mjs';
 import { FLOW_CARD } from '../core/flow-session.mjs';
+import { tourInput } from '../../waterfront/journey.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -2831,11 +2832,83 @@ export async function exportFlowReference() {
     states: FLOW_CARD, ticks: tick, script, cards, loops: { display: FLOW_DISPLAY, cues: LOOP_CUES, row: LOOP_ROW, frames, rows: loops }, chips, notes };
 }
 
+/**
+ * The riders' requests on two rides by hand (visionos/tests/requests.spec-node.mjs's): a wallet of three rides kept on the
+ * device, a fare run's shift, the first rider asked to want no spill (a smooth ride: met, a tip), the second quiet for a
+ * call (the horn 600 ticks after they got in: missed). The player's hands are the fare's own way to its stops
+ * (journey.mjs tourInput, as the spec's byHand), rounded to four places and given as raw ticks; `acts` come before the
+ * tick they name. The card read each time the frame's requestVersion moves, the notes each time noteVersion does, and
+ * what the device was told to keep.
+ */
+export const REQUESTS_REFERENCE = Object.freeze({ pace: 13, first: 12, horn: 600, after: 240, limitTicks: 60 * 200 });
+export const REQUESTS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-requests.json', import.meta.url);
+export async function exportRequestsReference() {
+  const R = REQUESTS_REFERENCE;
+  const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const drain = () => new Promise((resolve) => setImmediate(resolve));
+  const kept = { [WALLET_KEY]: JSON.stringify({ cents: 5000, rides: 3, recent: {} }) };
+  const bridge = createBridge(sliceText, { traffic: true, kept });
+  const people = bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  bridge.startShift(JSON.stringify(kept));
+  const core = bridge.core, round = (v) => Math.round(v * 1e4) / 1e4 + 0;
+  const hands = () => {
+    const way = core.navigation, car = core.car, near = way.nearest(car.x, car.z);
+    const goal = core.shift.target() ?? way.at(Math.min(way.length - 4, near.s + 400), way.lane(near.s));
+    const d = tourInput(way, car, near, goal, core.shift.standStill() ? 0 : R.pace);
+    const braking = d.brake > 0.05;
+    return [MODES.raw, round(braking ? (car.speed > 0.4 ? -d.brake : 0) : d.throttle), round(d.steer), braking && car.speed <= 0.4 ? 1 : 0, 0, 0];
+  };
+  const at = FRAME_FIELDS.indexOf('requestVersion'), noteAt = FRAME_FIELDS.indexOf('noteVersion');
+  const calls = [], acts = [], cards = [], notes = [], stored = {}, rides = [];
+  let lastCard = bridge.frame()[at], lastNote = bridge.frame()[noteAt], boarded = null, paid = 0;
+  const act = (tick, what, kind = null) => {
+    acts.push({ tick, act: what, ...(kind ? { kind } : {}) });
+    if (what === 'ask') { if (bridge.askRequest(kind) !== kind) throw new Error(`the rider would not ask for ${kind}`); } else if (what === 'fare') { if (!bridge.requestFare(0)) throw new Error('no ride booked'); } else bridge.horn();
+  };
+  let tick = 0;
+  for (; tick < R.limitTicks; tick++) {
+    if (tick === R.first) { act(tick, 'ask', 'spill'); act(tick, 'fare'); }
+    const ride = rides.at(-1);
+    if (ride?.kind === 'quiet' && ride.horn === undefined && tick >= ride.at + R.horn) { ride.horn = tick; act(tick, 'horn'); }
+    const call = hands();
+    calls.push(call);
+    const f = bridge.tick(...call);
+    for (const e of JSON.parse(bridge.events())) {
+      if (e.type === 'store') stored[e.key] = e.text;
+      if (e.type === 'fare' && e.phase === 'paid' && ride && ride.paid === undefined) { ride.paid = tick; paid++; if (paid === 1) act(tick + 1, 'ask', 'quiet'); }
+    }
+    await drain();
+    const aboard = core.requestInfo().active;
+    if (aboard && aboard.tripId !== boarded) { boarded = aboard.tripId; rides.push({ trip: aboard.tripId, kind: aboard.kind, at: tick }); }
+    if (f[at] !== lastCard) { lastCard = f[at]; cards.push({ tick, ...JSON.parse(bridge.requestText()) }); }
+    if (f[noteAt] !== lastNote) { lastNote = f[noteAt]; notes.push({ tick, ...JSON.parse(bridge.noteText()) }); }
+    if (rides.length === 2 && rides[1].paid !== undefined && tick >= rides[1].paid + R.after) { tick++; break; }
+  }
+  // (the acts are kept in the order of their ticks; the ask after the first drop-off was noted before it came)
+  acts.sort((a, b) => a.tick - b.tick);
+  // the record written now, as the app does when the drive leaves sight (flowFlush: the requests' too)
+  bridge.flowFlush();
+  for (const e of JSON.parse(bridge.events())) if (e.type === 'store') stored[e.key] = e.text;
+  if (rides.map((r) => r.kind).join() !== 'spill,quiet' || rides.some((r) => r.paid === undefined)) throw new Error(`the requests reference rode ${JSON.stringify(rides)}`);
+  const totals = core.requestInfo().totals;
+  if (totals.kinds.spill.met !== 1 || totals.kinds.quiet.asked !== 1 || totals.kinds.quiet.met !== 0) throw new Error(`the requests reference judged ${JSON.stringify(totals)}`);
+  if (!Object.keys(JSON.parse(stored[WALLET_KEY]).recent).some((id) => id.startsWith('request:'))) throw new Error('the requests reference paid no tip');
+  const said = notes.map((n) => n.card?.title).filter(Boolean);
+  if (!said.some((t) => t.startsWith('Met · tip ')) || !said.includes('Not this time')) throw new Error(`the requests reference said ${said.join(', ')}`);
+  const script = [];
+  for (const call of calls) {
+    const step = script[script.length - 1];
+    if (step && step.call.every((v, k) => v === call[k])) step.ticks++; else script.push({ ticks: 1, call });
+  }
+  return { source: 'waterfront/fare-requests/index.js attachFareRequests and card.js createCard (core/request-session.mjs); hud-notes/ (core/loop-notes.mjs)',
+    kept, people, ticks: tick, rides, script, acts, cards, notes, stored };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
   for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors'], [FAN_BODIES_REFERENCE_FILE, text(await exportFanBodiesReference()), 'reference fan bodies'], [CROWD_BODIES_REFERENCE_FILE, text(await exportCrowdBodiesReference()), 'reference crowd bodies'], [PARK_BODIES_REFERENCE_FILE, text(await exportParkBodiesReference()), 'reference park bodies'],
-    [FLOW_REFERENCE_FILE, text(await exportFlowReference()), 'reference flow']]) {
+    [FLOW_REFERENCE_FILE, text(await exportFlowReference()), 'reference flow'], [REQUESTS_REFERENCE_FILE, text(await exportRequestsReference()), 'reference requests']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

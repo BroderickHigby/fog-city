@@ -111,7 +111,13 @@ final class RaceTests: XCTestCase {
         // and booked in the taxi's wallet as the game's taximeter books it (race/index.js `meter.adjust(award.id, award.cents)`)
         let kept = try XCTUnwrap(wallet, "the line's pay is kept in the wallet")
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(kept.utf8)) as? [String: Any])
-        XCTAssertEqual(saved["cents"] as? Int, 100_000)
+        // (with the career's cash for the two ranks the race's XP brings, each booked under its own line as career/index.js
+        // settle books it: `meter.adjust('rank:' + n, rewardCents(n))`, $100 for ranks 2 and 3)
+        XCTAssertEqual(saved["cents"] as? Int, 120_000, "the line's $1,000 and ranks 2 and 3")
+        let recent = saved["recent"] as? [String: Any] ?? [:]
+        XCTAssertEqual(recent.keys.sorted(), ["race:vision-1:1:finish", "rank:2", "rank:3"])
+        XCTAssertEqual((recent["rank:2"] as? NSNumber)?.intValue, 10_000)
+        XCTAssertEqual((recent["rank:3"] as? NSNumber)?.intValue, 10_000)
         XCTAssertEqual(saved["rides"] as? Int, 0)
         if firstDivergence == nil {
             XCTAssertEqual(events, ref.events.map { "\($0.tick):\($0.type)" })
