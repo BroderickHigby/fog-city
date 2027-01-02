@@ -151,6 +151,10 @@ struct HUDView: View {
             HStack(alignment: .firstTextBaseline, spacing: 18) {
                 Text("\(model.hud.speedMph)").font(.system(size: 64, weight: .bold, design: .rounded)).monospacedDigit()
                 Text("mph").font(.title2).foregroundStyle(.secondary)
+                if let chip = model.hud.career {
+                    // (the game's rank chip, one item after the driving numbers: loops/hud.js slot 'chips')
+                    CareerChipView(chip: chip, still: model.reduceMotion)
+                }
                 Spacer(minLength: 12)
                 Text(model.hud.toFinish).font(.title2)
             }
@@ -358,6 +362,124 @@ struct FlowCardView: View {
             withAnimation(.easeOut(duration: 0.24)) { slide = 0 }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The game's rank chip (career/chip.js) on the dashboard: a gold star and the rank's number after a thin line, a bar to the
+/// next rank under them, "+120" in a pill beside them for a moment after XP is earned, and at a new rank a gold glow, the
+/// star turning and the number coming up (CareerChip's looks, from the game's keyframes; the turn and the rises not with
+/// Reduce Motion). The glow and the gain are drawn on their own clock from when they came; between them nothing moves.
+struct CareerChipView: View {
+    let chip: CareerChip
+    let still: Bool
+    @State private var gainAt: Date?
+    @State private var upAt: Date?
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: gainAt == nil && upAt == nil)) { context in
+            face(at: context.date)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(chip.aria)
+        .onChange(of: chip.gains) { _, _ in gainAt = Date() }
+        .onChange(of: chip.celebrations) { _, _ in upAt = Date() }
+        .task(id: chip.gains) {
+            do { try await Task.sleep(for: .seconds(CareerChip.Timing.gain)); gainAt = nil } catch {}
+        }
+        .task(id: chip.celebrations) {
+            do { try await Task.sleep(for: .seconds(CareerChip.Timing.glow)); upAt = nil } catch {}
+        }
+    }
+
+    private func face(at now: Date) -> some View {
+        let gold = Color(hex: CareerChip.Colors.gold)
+        let up: Double = upAt.map { now.timeIntervalSince($0) } ?? -1
+        let gain = CareerChip.gainLook(elapsed: gainAt.map { now.timeIntervalSince($0) } ?? -1, still: still)
+        let star = CareerChip.starLook(elapsed: up, still: still)
+        let number = CareerChip.numberLook(elapsed: up, still: still)
+        let glow: Double = CareerChip.glowLook(elapsed: up)
+        return HStack(alignment: .firstTextBaseline, spacing: 20) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("★").font(.system(size: 24)).foregroundStyle(gold)
+                    .scaleEffect(star.scale).rotationEffect(.degrees(star.degrees))
+                Text("\(chip.rank)").font(.system(size: 28, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(Color(hex: CareerChip.Colors.number))
+                    .offset(y: number.drop * 1.5).opacity(number.opacity)
+            }
+            .padding(.leading, 14)
+            .padding(.bottom, 7)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(Color(hex: CareerChip.Colors.track).opacity(0.3)).frame(width: 1.5)
+            }
+            .overlay(alignment: .bottom) { bar }
+            .background {
+                RoundedRectangle(cornerRadius: 8).stroke(gold, lineWidth: 1.5)
+                    .shadow(color: gold.opacity(CareerChip.Colors.glowOpacity), radius: 18)
+                    .padding(.horizontal, -12).padding(.vertical, -7)
+                    .opacity(glow)
+            }
+            Text(chip.gainText)
+                .font(.system(size: 19, weight: .bold, design: .monospaced))
+                .foregroundStyle(gold)
+                .padding(.horizontal, 11).padding(.vertical, 2)
+                .background(Capsule().fill(Color(hex: CareerChip.Colors.gainGround).opacity(CareerChip.Colors.gainGroundOpacity)))
+                .overlay(Capsule().stroke(gold.opacity(CareerChip.Colors.gainLineOpacity), lineWidth: 1.5))
+                .fixedSize()
+                .offset(y: gain.drop * 1.5)
+                .opacity(gain.opacity)
+        }
+    }
+
+    /// The bar to the next rank (chip.js .bar: the track, the gold fill scaled to the progress, moved over 0.6 s).
+    private var bar: some View {
+        GeometryReader { box in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(hex: CareerChip.Colors.track).opacity(CareerChip.Colors.trackOpacity))
+                Capsule().fill(Color(hex: CareerChip.Colors.gold))
+                    .frame(width: box.size.width * max(0, min(1, chip.progress)))
+                    .animation(still ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: CareerChip.Timing.bar), value: chip.progress)
+            }
+        }
+        .frame(height: 3)
+        .padding(.leading, 14)
+    }
+}
+
+/// The game's HUD note (hud-notes/): a dark card with its tone's line down the left, a round glyph in the tone ("2" at a
+/// new rank), the kind's label in the tone over the title and its line. Its words are read by VoiceOver as it comes (the
+/// drive loop's spoken lines, as the game's polite live region).
+struct HudNoteView: View {
+    let note: HudNote
+
+    var body: some View {
+        let tone = Color(hex: note.tone)
+        HStack(spacing: 14) {
+            if !note.glyph.isEmpty {
+                Text(note.glyph)
+                    .font(.system(size: 19, weight: .heavy))
+                    .foregroundStyle(Color(hex: HudNote.Colors.glyphInk))
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(tone))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if !note.label.isEmpty {
+                    Text(note.label.uppercased()).font(.system(size: 15, weight: .bold)).tracking(1.8).foregroundStyle(tone)
+                }
+                Text(note.title).font(.system(size: 23, weight: .bold)).lineLimit(2)
+                if !note.line.isEmpty {
+                    Text(note.line).font(.system(size: 19)).foregroundStyle(Color(hex: HudNote.Colors.line)).lineLimit(2)
+                }
+            }
+        }
+        .foregroundStyle(Color(hex: HudNote.Colors.text))
+        .padding(.leading, 16).padding(.trailing, 19).padding(.top, 13).padding(.bottom, 14)
+        .frame(maxWidth: 435, alignment: .leading)
+        .background(Color(hex: HudNote.Colors.ground).opacity(HudNote.Colors.groundOpacity))
+        .overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 6) }
+        .clipShape(RoundedRectangle(cornerRadius: 17))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(note.spoken)
     }
 }
 
@@ -1096,6 +1218,19 @@ struct RaceOverlay: View {
             if race == nil, model.hud.raceCard == nil, let card = model.hud.flow {
                 FlowCardView(card: card, still: model.reduceMotion)
             }
+        }
+        // (the game's note at the top left, as its HUD has it, or under a list or card that stands there; it comes in from the
+        // left, at once with Reduce Motion, and slides away left as it goes: hud-notes/index.js CSS)
+        .overlay(alignment: model.hud.raceEnd != nil || model.hud.getaway != nil || model.hud.runCard != nil ? .bottomLeading : .topLeading) {
+            ZStack {
+                if let note = model.hud.note {
+                    HudNoteView(note: note)
+                        .id(note.seq)
+                        .transition(.asymmetric(insertion: model.reduceMotion ? .identity : .opacity.combined(with: .offset(x: -HudNote.Timing.arriveFrom * 1.45)),
+                                                removal: .opacity.combined(with: .offset(x: -HudNote.Timing.leaveTo * 1.45))))
+                }
+            }
+            .animation(.easeOut(duration: HudNote.Timing.arrive), value: model.hud.note?.seq)
         }
         // (the getaway's words in the middle over whatever shows: hud.js .flash, a result's higher up)
         .overlay(alignment: .top) {

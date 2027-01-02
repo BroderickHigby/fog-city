@@ -181,6 +181,8 @@ export function createFlowSession(host) {
      * run, shift, daily, card, mission, quiet, calm }).
      */
     step(g, game) { const state = loopState(g, game); run(g, state); return state; },
+    /** index.js `frame(f) { run(f.g, f.state); }`: once a tick with the loops' state the drive made (loops/state.mjs loopState). */
+    frame(g, state) { run(g, state); },
     /** The card as the page would show it now (createFlowCard info) and its version, which moves when it changes. */
     card: () => ({ version: view.version(), ...view.info() }),
     /** The card's state by number (FLOW_CARD). */

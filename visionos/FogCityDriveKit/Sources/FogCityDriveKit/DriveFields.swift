@@ -66,6 +66,11 @@ public enum FrameField: Int, CaseIterable {
     // order 0 hidden, 1 live, 2 banked, 3 lost, 4 watch out), and a count that moves whenever the card moves, so
     // DriveCore.flowCard() is read only then
     case flow, flowVersion
+    // the game's career (visionos/core/career-session.mjs, career/index.js and chip.js): the rank, and a count that moves
+    // whenever the rank chip moves (the rank, the bar, a gain, a glow), so DriveCore.careerChip() is read only then; and the
+    // game's short notes (visionos/core/loop-notes.mjs, hud-notes/): a count that moves each time another note comes up or
+    // the card goes, so DriveCore.hudNote() is read only then
+    case rank, careerVersion, noteVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }

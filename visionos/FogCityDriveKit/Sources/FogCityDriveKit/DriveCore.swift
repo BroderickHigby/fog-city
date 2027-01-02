@@ -86,7 +86,10 @@ public final class DriveCore {
     /// costs every tick the stepping of the cars round the cab; the app drives with it.
     /// `loopFare`: the opening run's finish books the ride to Fort Point, as the web game's does
     /// only with ?loopFare=1 (sticky/index.js since 2026-12-24); off, as the game's is by default.
-    public init(bundleSource: String, sliceText: String, traffic: Bool = false, loopFare: Bool = false, virtualMachine: JSVirtualMachine? = nil) throws {
+    /// `kept`: what the device remembers between drives ({ key: text }, the game's localStorage), there from the start as the
+    /// page's storage is for the modules it attaches: the loops' records (the career's XP, the flow's best chain) are read as
+    /// the core makes them, so a drive goes on from the device's record and never writes a fresh one over it.
+    public init(bundleSource: String, sliceText: String, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:], virtualMachine: JSVirtualMachine? = nil) throws {
         let made: JSContext? = virtualMachine.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
         guard let context = made else { throw DriveCoreError.missing("a JavaScript context") }
         self.context = context
@@ -96,8 +99,9 @@ public final class DriveCore {
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let api = context.objectForKeyedSubscript("FogCityDriveCore"), !api.isUndefined else { throw DriveCoreError.missing("FogCityDriveCore") }
         context.setObject(sliceText, forKeyedSubscript: "__fogCitySlice" as NSString)
-        let options = "{ traffic: \(traffic), loopFare: \(loopFare) }"
-        let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice, \(options)); __fogCitySlice = undefined; return b; })()")
+        context.setObject(kept as NSDictionary, forKeyedSubscript: "__fogCityKept" as NSString)
+        let options = "{ traffic: \(traffic), loopFare: \(loopFare), kept: __fogCityKept }"
+        let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice, \(options)); __fogCitySlice = undefined; __fogCityKept = undefined; return b; })()")
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let bridge, bridge.isObject else { throw DriveCoreError.missing("the bridge") }
         self.bridge = bridge
@@ -109,8 +113,8 @@ public final class DriveCore {
         context.exceptionHandler = { [weak self] _, exception in self?.lastScriptError = exception?.toString() }
     }
 
-    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false, loopFare: Bool = false) throws {
-        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic, loopFare: loopFare)
+    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false, loopFare: Bool = false, kept: [String: String] = [:]) throws {
+        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic, loopFare: loopFare, kept: kept)
     }
 
     /// The bundle's own list of a packed frame's fields (FRAME_FIELDS) and render pose fields (POSE_FIELDS).
@@ -917,8 +921,20 @@ public final class DriveCore {
         decoded(FlowCard.self, "flowText")
     }
 
-    /// Write what the flow's record has not written yet (flow/index.js, on pagehide and a hidden tab): the drive
-    /// has left sight. Its "store" event comes with the core's next events.
+    /// The rank chip as the game's chip.js shows it now (core/career-session.mjs); read it when the frame's
+    /// careerVersion moves. Nil from a core without the career.
+    public func careerChip() -> CareerChip? {
+        decoded(CareerChip.self, "careerText")
+    }
+
+    /// The notes as the game's HUD shows them now (core/loop-notes.mjs: the card up, or none); read it when the
+    /// frame's noteVersion moves. Nil from a core without the notes.
+    public func hudNote() -> HudNoteText? {
+        decoded(HudNoteText.self, "noteText")
+    }
+
+    /// Write what the flow's and the career's records have not written yet (flow/index.js and career/index.js, on
+    /// pagehide and a hidden tab): the drive has left sight. Their "store" events come with the core's next events.
     public func flowFlush() {
         call("flowFlush") { _ in }
     }

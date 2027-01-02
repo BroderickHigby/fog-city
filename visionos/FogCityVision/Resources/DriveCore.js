@@ -4320,7 +4320,7 @@ var FogCityDriveCore = (function(exports) {
 	var isRows = (props) => !Array.isArray(props);
 	/** Props read, put in order or packed between two pauses. */
 	var STEP_PROPS = 4e3;
-	function whole$2(steps) {
+	function whole$4(steps) {
 		for (;;) {
 			const step = steps.next();
 			if (step.done) return step.value;
@@ -4501,7 +4501,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** Every prop in the world (built on first use). */
 	function propIndex(world) {
-		return indexes.get(world) ?? whole$2(propIndexSteps(world));
+		return indexes.get(world) ?? whole$4(propIndexSteps(world));
 	}
 	/** propIndex in steps, for a page that indexes the citywide props while the game runs. */
 	function* propIndexSteps(world) {
@@ -8163,7 +8163,7 @@ var FogCityDriveCore = (function(exports) {
 		return score$1("gig", big, .12, parts);
 	}
 	/** A rank-up: two short brass stabs on A and a held D chord over a low D, the filter opening, glass on top. */
-	function rank$2() {
+	function rank$3() {
 		const stab = (at) => brass$1(at, [
 			hz("A4"),
 			hz("C#5"),
@@ -8296,7 +8296,7 @@ var FogCityDriveCore = (function(exports) {
 		loss: range$1(1, 5, loss),
 		bank: range$1(1, 5, bank),
 		gig: range$1(0, 1, gig),
-		rank: range$1(0, 0, rank$2),
+		rank: range$1(0, 0, rank$3),
 		district: range$1(0, 1, district$2),
 		find: range$1(0, 0, find),
 		set: range$1(0, 1, set),
@@ -11611,7 +11611,7 @@ var FogCityDriveCore = (function(exports) {
 		return unit$8(a.map((v, i) => v * p + s * b[i] * r));
 	}
 	/** Upright on the ground's own slope at (x, z), nose on `heading`. */
-	function standing$2(ground, x, z, heading) {
+	function standing$3(ground, x, z, heading) {
 		const s = Math.sin(heading), c = Math.cos(heading), f = 1.33, r = .82;
 		return attitude(heading, Math.atan((ground(x + s * f, z - c * f) - ground(x - s * f, z + c * f)) / (2 * f)), Math.atan((ground(x + c * r, z + s * r) - ground(x - c * r, z - s * r)) / (2 * r)));
 	}
@@ -11658,7 +11658,7 @@ var FogCityDriveCore = (function(exports) {
 		const t = b.t + dt;
 		if (b.swing) {
 			const u = Math.min(1, b.swing.t / ROLL$2.swing + dt / ROLL$2.swing), e = u * u * (3 - 2 * u);
-			q = between$1(b.swing.from, standing$2(ground, x, z, b.swing.heading), e);
+			q = between$1(b.swing.from, standing$3(ground, x, z, b.swing.heading), e);
 			const rest = ground(x, z) + ROLL$2.com * upOf(q)[1];
 			y = b.swing.high * (1 - e) + ground(x, z) + ROLL$2.com * e + ROLL$2.hop * 4 * u * (1 - u) * .8;
 			y = Math.max(y, clear(q, x, z, ground, points));
@@ -28289,19 +28289,19 @@ var FogCityDriveCore = (function(exports) {
 		landed: -1,
 		chain: 0
 	});
-	var PLACE = [
+	var PLACE$1 = [
 		"",
 		"1st",
 		"2nd",
 		"3rd"
 	];
-	var placeText = (n) => PLACE[n] ?? n + "th";
+	var placeText$1 = (n) => PLACE$1[n] ?? n + "th";
 	/** The HUD's words for a move; `name` is the rival's first name. */
 	function moveText(e, name = "") {
 		const nos = e.units ? " · NOS +" + e.units : "";
 		if (e.type === "sling") return "Slingshot!";
 		if (e.type === "spinout") return "You spun " + name + nos;
-		if (e.type === "pass") return (e.place === 1 ? "You lead the race" : "Passed " + name + " · " + placeText(e.place)) + nos;
+		if (e.type === "pass") return (e.place === 1 ? "You lead the race" : "Passed " + name + " · " + placeText$1(e.place)) + nos;
 		if (e.type === "air") return "Big air " + e.seconds.toFixed(1) + " s" + nos;
 		if (e.type === "burn") return "Full burn" + nos;
 		return "";
@@ -33275,7 +33275,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 	var ELECTRIC_SETS = /* @__PURE__ */ new Set();
-	var STORE_KEY$3 = "fogcity.engine";
+	var STORE_KEY$4 = "fogcity.engine";
 	/** How much of the road roar plays under a recorded or synthesised engine. */
 	var ROAD_SHARE = .5;
 	/** The road goes on growing above 55 mph, so that speed is heard: this much more of it at 123 mph (deep, never a rush of wind). */
@@ -33288,14 +33288,14 @@ var FogCityDriveCore = (function(exports) {
 		const asked = new URLSearchParams(search).get("engine");
 		try {
 			if (asked === "default") {
-				store?.removeItem(STORE_KEY$3);
+				store?.removeItem(STORE_KEY$4);
 				return null;
 			}
 			if (asked) {
-				store?.setItem(STORE_KEY$3, asked);
+				store?.setItem(STORE_KEY$4, asked);
 				return asked;
 			}
-			return store?.getItem(STORE_KEY$3) ?? null;
+			return store?.getItem(STORE_KEY$4) ?? null;
 		} catch {
 			return asked && asked !== "default" ? asked : null;
 		}
@@ -36689,7 +36689,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((h ^ h >>> 16) >>> 0) / 4294967296;
 	};
 	/** The joints of a person who stands at (x, y, z), arms down. `lean` 0..1: thrown forward into a leap, arms ahead. */
-	function standing$1(x, y, z, heading, lean = 0) {
+	function standing$2(x, y, z, heading, lean = 0) {
 		const f = [
 			Math.sin(heading),
 			0,
@@ -36753,7 +36753,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The joints of a person on their feet during `w.fall`: walking, or shaking a fist, throwing up the hands, laughing. */
 	function upright(w, y) {
-		const P = standing$1(w.x, y, w.z, w.heading), t = w.fall?.t ?? 0, f = [
+		const P = standing$2(w.x, y, w.z, w.heading), t = w.fall?.t ?? 0, f = [
 			Math.sin(w.heading),
 			0,
 			-Math.cos(w.heading)
@@ -36881,7 +36881,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return f;
 		}
-		const P = begin ?? standing$1(w.x, y, w.z, w.heading);
+		const P = begin ?? standing$2(w.x, y, w.z, w.heading);
 		if (!w.rides && hipsUp > .6 && v >= TUMBLE.thrown) {
 			const along = Math.min(5.5, v * TUMBLE.hoodKeep), off = 1.8 + Math.min(.8, v * .04), up = TUMBLE.hoodUp + Math.min(1.4, (v - TUMBLE.thrown) * .07);
 			const vx = fx * along + rx * side * off, vz = fz * along + rz * side * off;
@@ -38784,7 +38784,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Most a person is moved apart from others in one tick (m), all their pairs together: an overlap is
 	* taken out over several ticks, at up to 1.8 m/s at 60 ticks a second, never in one jump. (#815: at
 	* 0.35 m in one tick, people twitched sideways by a third of a metre without a step.) */
-	var MOST = .03;
+	var MOST$1 = .03;
 	var MOST_INSIDE = .07;
 	/** Most a person who cannot be shifted (see keepApart's kept) is moved in a tick (m). */
 	var WHOLE = .35;
@@ -38804,7 +38804,7 @@ var FogCityDriveCore = (function(exports) {
 	var used$1 = null;
 	var shiftBy = null;
 	var keptBy = null;
-	function move(p, dx, dz, blocked, most = MOST, cap = MOST) {
+	function move(p, dx, dz, blocked, most = MOST$1, cap = MOST$1) {
 		let d = Math.hypot(dx, dz);
 		if (d < 1e-6) return false;
 		const budget = used$1 && most === .03 && (!keptBy || keptBy(p));
@@ -38926,11 +38926,11 @@ var FogCityDriveCore = (function(exports) {
 						nx = 1;
 						nz = 0;
 					}
-					const cap = d < .36 ? MOST_INSIDE : MOST;
-					const am = share < 1 ? move(a, -nx * push * (1 - share), -nz * push * (1 - share), blocked, MOST, cap) : false;
-					const bm = share > 0 ? move(b, nx * push * share, nz * push * share, blocked, MOST, cap) : false;
-					if (share < 1 && !am && share > 0) move(b, nx * push * (1 - share), nz * push * (1 - share), blocked, MOST, cap);
-					if (share > 0 && !bm && share < 1) move(a, -nx * push * share, -nz * push * share, blocked, MOST, cap);
+					const cap = d < .36 ? MOST_INSIDE : MOST$1;
+					const am = share < 1 ? move(a, -nx * push * (1 - share), -nz * push * (1 - share), blocked, MOST$1, cap) : false;
+					const bm = share > 0 ? move(b, nx * push * share, nz * push * share, blocked, MOST$1, cap) : false;
+					if (share < 1 && !am && share > 0) move(b, nx * push * (1 - share), nz * push * (1 - share), blocked, MOST$1, cap);
+					if (share > 0 && !bm && share < 1) move(a, -nx * push * share, -nz * push * share, blocked, MOST$1, cap);
 					if (am || bm) moved++;
 				}
 			}
@@ -85017,9 +85017,9 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return trees;
 	}
-	var standing = null;
+	var standing$1 = null;
 	/** The same trees for everybody in the game: the park, its lawn and the people in it. (Planting them takes 22 ms on an M5 Max.) */
-	var standingTrees = () => standing ??= plantTrees$1();
+	var standingTrees = () => standing$1 ??= plantTrees$1();
 	function curbFromSide(x, z, name) {
 		let best = Infinity;
 		data_default.roads.forEach((r, i) => {
@@ -87426,10 +87426,10 @@ var FogCityDriveCore = (function(exports) {
 			axis: b.map((v, j) => (v - a[j]) / length)
 		};
 	});
-	var clip = (n) => Math.max(0, Math.min(1, n));
+	var clip$1 = (n) => Math.max(0, Math.min(1, n));
 	function archGrade(u, d, ground) {
 		const [x, z] = xy19(u, d), h = ground(x, z) + .015;
-		return h + (s$2.grade + .026 * Math.max(0, d + 1.25) - h) * clip((u - min) / .64) * clip((s$2.right - u) / .68) * clip((d + 4.7) / 2.8);
+		return h + (s$2.grade + .026 * Math.max(0, d + 1.25) - h) * clip$1((u - min) / .64) * clip$1((s$2.right - u) / .68) * clip$1((d + 4.7) / 2.8);
 	}
 	function pier19ArchFloor(x, z, ground) {
 		if (Math.abs(x - pier19.north[0]) > 22 || Math.abs(z - pier19.north[1]) > 27) return null;
@@ -87939,12 +87939,12 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/fixed.mjs
 	/** x in whole units (100: hundredths), or NaN where only the text can tell. */
-	function whole$1(x, unit) {
+	function whole$3(x, unit) {
 		const v = x * unit, n = Math.round(v);
 		return Math.abs(v - n) < .499 && n < 0xe8d4a51000 && n > -0xe8d4a51000 ? n : NaN;
 	}
 	var millimeters = (x) => {
-		const n = whole$1(x, 1e3);
+		const n = whole$3(x, 1e3);
 		return n === n ? n : Math.round(+x.toFixed(3) * 1e3);
 	};
 	/** One number for a point on the ground, the same for points that agree to the millimeter (up to 50 km from the origin). */
@@ -88004,8 +88004,8 @@ var FogCityDriveCore = (function(exports) {
 		12,
 		24
 	]);
-	var count$2 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
-	var text = (t) => JSON.stringify({
+	var count$3 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
+	var text$1 = (t) => JSON.stringify({
 		failed: t.failed,
 		smooth: t.smooth,
 		...t.try ? { try: t.try } : {},
@@ -88032,8 +88032,8 @@ var FogCityDriveCore = (function(exports) {
 				t = JSON.parse(get("fogcity.quality.auto.tries") ?? "null");
 			} catch {}
 			return t && typeof t === "object" ? {
-				failed: count$2(t.failed),
-				smooth: count$2(t.smooth),
+				failed: count$3(t.failed),
+				smooth: count$3(t.smooth),
 				try: [
 					"next",
 					"open",
@@ -88045,7 +88045,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Writes the tries and the level (undefined: left alone) -> puts back what was there; false when another page has written since. */
 		function write(tries, level) {
 			const keys = [...tries ? [TRIES_KEY] : [], ...level ? [levelKey] : []], before = keys.map(get);
-			if (tries) put(TRIES_KEY, text(tries));
+			if (tries) put(TRIES_KEY, text$1(tries));
 			if (level) put(levelKey, level);
 			const after = keys.map(get);
 			return () => keys.every((key, i) => get(key) === after[i]) && keys.every((key, i) => {
@@ -145661,7 +145661,7 @@ var FogCityDriveCore = (function(exports) {
 	var racing = (s) => s.phase === "racing";
 	/** The player left the race that ran: over for them at once, no banner, no card, no rematch by a honk (issue 491). The others drive on. */
 	var wasLeft = (s) => s.phase === "result" && s.how === "forfeit";
-	function line$1(events, who, list, n) {
+	function line$2(events, who, list, n) {
 		events.push({
 			type: "caption",
 			who,
@@ -145720,13 +145720,13 @@ var FogCityDriveCore = (function(exports) {
 						narrated: true,
 						noticeUntil: s.tick + TIMING.notice
 					};
-					line$1(events, "Bay FM", LINES$2.narrator, 0);
+					line$2(events, "Bay FM", LINES$2.narrator, 0);
 					events.push({ type: "notice" });
 				}
 				if (horn && s.tick < s.noticeUntil) {
 					if (blocked === "fare") {
 						if (s.tick - s.fareLineAt >= TIMING.fareLine) {
-							line$1(events, "Dax", LINES$2.fare, s.offerCount);
+							line$2(events, "Dax", LINES$2.fare, s.offerCount);
 							s.fareLineAt = s.tick;
 						}
 					} else if (!blocked && s.tick >= s.cooldownUntil) {
@@ -145734,7 +145734,7 @@ var FogCityDriveCore = (function(exports) {
 							...to(s, "offered"),
 							offerCount: s.offerCount + 1
 						};
-						line$1(events, "Dax", LINES$2.challenge, s.offerCount - 1);
+						line$2(events, "Dax", LINES$2.challenge, s.offerCount - 1);
 						events.push({
 							type: "offer",
 							by: "honk"
@@ -145761,7 +145761,7 @@ var FogCityDriveCore = (function(exports) {
 						cooldownUntil: s.tick + TIMING.cooldown,
 						declines: s.declines + 1
 					};
-					line$1(events, "Dax", LINES$2.decline, s.declines - 1);
+					line$2(events, "Dax", LINES$2.decline, s.declines - 1);
 					events.push({ type: "declined" });
 				}
 				break;
@@ -145897,7 +145897,7 @@ var FogCityDriveCore = (function(exports) {
 			events
 		};
 		if (blocked) {
-			if (blocked === "fare") line$1(events, "Dax", LINES$2.fare, state.offerCount);
+			if (blocked === "fare") line$2(events, "Dax", LINES$2.fare, state.offerCount);
 			return {
 				state,
 				events
@@ -145961,7 +145961,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		if (state.phase === "offered" || state.phase === "grid" || state.phase === "countdown") {
-			if (state.phase !== "offered") line$1(events, "Dax", LINES$2.cancel, 0);
+			if (state.phase !== "offered") line$2(events, "Dax", LINES$2.cancel, 0);
 			events.push({
 				type: "cancelled",
 				from: state.phase
@@ -146108,7 +146108,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/sticky/store.mjs
-	var STORE_KEY$2 = "fog-city-sticky.v1";
+	var STORE_KEY$3 = "fog-city-sticky.v1";
 	var key = OPENING_RECORD.id;
 	var fresh$1 = () => ({
 		bestShift: 0,
@@ -146138,7 +146138,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const save = () => {
 			try {
-				storage?.setItem(STORE_KEY$2, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$3, JSON.stringify(data));
 			} catch {}
 		};
 		return {
@@ -146202,7 +146202,7 @@ var FogCityDriveCore = (function(exports) {
 	/** True when this browser has paid the opening race's $1,000 before. */
 	function openingPrizePaid(storage = null) {
 		if (read$1(storage, "fog-city-opening-prize.v1")?.paid === true) return true;
-		const runs = read$1(storage, STORE_KEY$2)?.[OPENING_RECORD.id]?.runs;
+		const runs = read$1(storage, STORE_KEY$3)?.[OPENING_RECORD.id]?.runs;
 		return Number.isInteger(runs) && runs > 0;
 	}
 	/** The prize of one page: paid() before the finish, pay() once the $1,000 is booked. */
@@ -146309,25 +146309,25 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/units.mjs
 	var FOOT = .3048;
 	var MILE = 1609.344;
-	var num = (v) => Number.isFinite(v) ? v : 0;
+	var num$1 = (v) => Number.isFinite(v) ? v : 0;
 	var groups$1 = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 	/** Whole feet: "82", "1,250". */
-	var feet = (m) => groups$1(Math.round(Math.max(0, num(m)) / FOOT));
+	var feet = (m) => groups$1(Math.round(Math.max(0, num$1(m)) / FOOT));
 	/** Miles to a tenth (whole from 100 on): "0.4", "48.4", "1,962". */
 	function miles(m) {
-		const mi = Math.max(0, num(m)) / MILE;
+		const mi = Math.max(0, num$1(m)) / MILE;
 		return mi < 99.95 ? mi.toFixed(1) : groups$1(Math.round(mi));
 	}
 	/** A distance to a place, rounded so it does not pretend to aim: "15 ft", "60 ft", "450 ft", "0.3 mi", "12 mi". */
 	function distanceText(m) {
-		const ft = Math.max(0, num(m)) / FOOT;
+		const ft = Math.max(0, num$1(m)) / FOOT;
 		if (ft < 475) return (ft < 30 ? Math.round(ft / 5) * 5 : ft < 100 ? Math.round(ft / 10) * 10 : Math.round(ft / 50) * 50) + " ft";
 		const mi = ft * FOOT / MILE;
 		return (mi < 9.95 ? mi.toFixed(1) : groups$1(Math.round(mi))) + " mi";
 	}
 	/** A distance that counts down while you drive ("camera in 340 ft"): whole feet to 10 under 1,000 ft, else miles. */
 	function countdownText(m) {
-		const ft = Math.max(0, num(m)) / FOOT;
+		const ft = Math.max(0, num$1(m)) / FOOT;
 		return ft < 1e3 ? Math.round(ft / 10) * 10 + " ft" : distanceText(m);
 	}
 	/** An exact short length: "82 ft". */
@@ -148919,7 +148919,7 @@ var FogCityDriveCore = (function(exports) {
 		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
 		return (loose ? Math.max(.6, ramp$2(S.slip[0], S.slip[1], slip)) : ramp$2(S.slip[0], S.slip[1], slip)) * ramp$2(S.speed[0], S.speed[1], v);
 	}
-	function count$1(sim, key, rate, dt) {
+	function count$2(sim, key, rate, dt) {
 		const d = (sim.debt.get(key) ?? 0) + rate * dt, n = Math.floor(d);
 		sim.debt.set(key, d - n);
 		return n;
@@ -148985,7 +148985,7 @@ var FogCityDriveCore = (function(exports) {
 		tyres.forEach(([along, side, share], k) => {
 			const cx = car.x + fx * along - fz * side, cz = car.z + fz * along + fx * side;
 			const perSecond = (wet > .2 ? S.rate : Math.max(S.rate, v / S.spacing)) * dens;
-			const n = dens > 0 ? count$1(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
+			const n = dens > 0 ? count$2(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
 			for (let i = 0; i < n; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, n) : 0;
 				const ox = last ? (last.x - car.x) * back : 0, oz = last ? (last.z - car.z) * back : 0;
@@ -149021,7 +149021,7 @@ var FogCityDriveCore = (function(exports) {
 			if (wet < W.wet || v < W.speed || share < 1 && !smoking) return;
 			const pool = puddleAt ? puddleAt(cx, cz, car.y) : 1;
 			if (pool <= 0) return;
-			const m = count$1(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
+			const m = count$2(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
 			for (let i = 0; i < m; i++) {
 				const back = last ? (i + rand(sim)) / Math.max(1, m) : 0;
 				const x = cx + (last ? (last.x - car.x) * back : 0) + dirx * .25, z = cz + (last ? (last.z - car.z) * back : 0) + dirz * .25;
@@ -150552,6 +150552,16 @@ var FogCityDriveCore = (function(exports) {
 					level
 				});
 				if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+				env.emit?.("race", {
+					course: course.id,
+					rematch: null,
+					won: settled.won,
+					how: e.how,
+					position: settled.position,
+					field: keys.length,
+					seconds: e.seconds,
+					opening: Boolean(state.openingRun)
+				});
 				try {
 					progress()?.raceFinished?.({
 						id: session + ":" + e.raceId,
@@ -152881,7 +152891,7 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	/** And it comes a moment after what it is about (s): clear of the crash itself, and never heard when something that matters is right behind it. */
 	var ANSWER_S = .25;
-	var rank$1 = (moment) => FIRST.has(moment) ? 2 : SMALL$1.has(moment) ? 0 : 1;
+	var rank$2 = (moment) => FIRST.has(moment) ? 2 : SMALL$1.has(moment) ? 0 : 1;
 	/** What can come more than once in a play: so long nobody speaks of the same thing again (s). With so many lines for it that the same words
 	*  do not come back within a minute. */
 	var REST = Object.freeze({
@@ -152914,7 +152924,7 @@ var FogCityDriveCore = (function(exports) {
 			say(mission, moment) {
 				const set = LINES$1[mission]?.[moment];
 				if (!set) return false;
-				const [who, ...texts] = set, key = mission + "." + moment, mine = rank$1(moment);
+				const [who, ...texts] = set, key = mission + "." + moment, mine = rank$2(moment);
 				if (mine < 2 && (now < over && mine <= onAir || now < (until.get(key) ?? 0))) return false;
 				if (!mine && busy()) return false;
 				const text = next(key, texts), after = mine ? 0 : ANSWER_S;
@@ -156622,6 +156632,13 @@ var FogCityDriveCore = (function(exports) {
 				if (lastReceipt.amount > 0) events.push({
 					type: "effect",
 					id: "reward"
+				});
+				host.emit?.("fare", {
+					mode: host.tour?.() ? "ride_along" : "drive",
+					cents: lastReceipt.amount,
+					quote: lastReceipt.quote,
+					metres: lastReceipt.metres,
+					tripId: fare.tripId
 				});
 				meter.settle(fare);
 				stats.paid++;
@@ -163569,15 +163586,15 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	//#endregion
 	//#region waterfront/playground/bests.mjs
-	var STORE_KEY$1 = "fog-city-playground.v1";
-	var rank = (m) => m ? MEDALS.indexOf(m) + 1 : 0;
+	var STORE_KEY$2 = "fog-city-playground.v1";
+	var rank$1 = (m) => m ? MEDALS.indexOf(m) + 1 : 0;
 	function createBests(storage = null) {
 		let data = {
 			bests: {},
 			runs: 0
 		};
 		try {
-			const raw = storage?.getItem(STORE_KEY$1);
+			const raw = storage?.getItem(STORE_KEY$2);
 			if (raw) data = {
 				bests: {},
 				runs: 0,
@@ -163586,7 +163603,7 @@ var FogCityDriveCore = (function(exports) {
 		} catch {}
 		const save = () => {
 			try {
-				storage?.setItem(STORE_KEY$1, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$2, JSON.stringify(data));
 			} catch {}
 		};
 		return {
@@ -163598,7 +163615,7 @@ var FogCityDriveCore = (function(exports) {
 				const previous = data.bests[id] ?? null;
 				data.runs++;
 				const isNew = !previous || score > previous.score;
-				const keptMedal = rank(medal) > rank(previous?.medal) ? medal : previous?.medal ?? null;
+				const keptMedal = rank$1(medal) > rank$1(previous?.medal) ? medal : previous?.medal ?? null;
 				const best = isNew ? {
 					score,
 					medal: keptMedal,
@@ -163616,7 +163633,7 @@ var FogCityDriveCore = (function(exports) {
 					best,
 					isNew,
 					previous,
-					medalUp: rank(medal) > rank(previous?.medal)
+					medalUp: rank$1(medal) > rank$1(previous?.medal)
 				};
 			},
 			/** Medal counts: { bronze, silver, gold, done }. */
@@ -163885,7 +163902,7 @@ var FogCityDriveCore = (function(exports) {
 			m: 12
 		}),
 		holdMax: .5,
-		store: STORE_KEY$1
+		store: STORE_KEY$2
 	});
 	/**
 	* The words of index.js's offer, cards, run box and count (a drift guard holds them), and the keys
@@ -164920,7 +164937,8 @@ var FogCityDriveCore = (function(exports) {
 		...HORNS,
 		...UPGRADES
 	].filter((it) => it.price > 0);
-	Object.freeze([...PAINTS, ...HORNS].filter((it) => it.earn));
+	/** The items that are earned, never sold (each has an `earn` rule), paints first. */
+	var EARNED = Object.freeze([...PAINTS, ...HORNS].filter((it) => it.earn));
 	/** What earns an item, in a few words, where a price would stand: "Rank 6", "Dot-com relic set". */
 	function earnText(earn) {
 		switch (earn?.by) {
@@ -167439,14 +167457,14 @@ off: 1200 });
 	}
 	//#endregion
 	//#region waterfront/flow/record.mjs
-	var STORE_KEY = "fog-city-flow.v1";
+	var STORE_KEY$1 = "fog-city-flow.v1";
 	var RECORD = Object.freeze({
 		/** Tips under this many cents are carried to the next bank, not booked. */
 		carry: 100,
 		/** At most one wallet line in this many sim ticks (10 s). */
 		every: 600
 	});
-	var whole = (x) => Number.isFinite(x) && x > 0 ? Math.floor(x) : 0;
+	var whole$2 = (x) => Number.isFinite(x) && x > 0 ? Math.floor(x) : 0;
 	var fresh = () => ({
 		best: 0,
 		bestMoves: 0,
@@ -167464,18 +167482,18 @@ off: 1200 });
 	function mend(saved) {
 		const d = fresh();
 		if (!saved || typeof saved !== "object") return d;
-		d.best = whole(saved.best);
-		d.bestMoves = whole(saved.bestMoves);
-		d.bestMultiplier = Math.max(1, whole(saved.bestMultiplier));
-		d.tips = whole(saved.tips);
-		d.chains = whole(saved.chains);
-		d.lost = whole(saved.lost);
-		for (const t of MOVE_TYPES) d.counts[t] = whole(saved.counts?.[t]);
+		d.best = whole$2(saved.best);
+		d.bestMoves = whole$2(saved.bestMoves);
+		d.bestMultiplier = Math.max(1, whole$2(saved.bestMultiplier));
+		d.tips = whole$2(saved.tips);
+		d.chains = whole$2(saved.chains);
+		d.lost = whole$2(saved.lost);
+		for (const t of MOVE_TYPES) d.counts[t] = whole$2(saved.counts?.[t]);
 		if (saved.hints && typeof saved.hints === "object") {
 			for (const k of Object.keys(saved.hints).slice(0, 40)) if (saved.hints[k] === true) d.hints[k] = true;
 		}
-		d.owed = whole(saved.owed);
-		d.serial = whole(saved.serial);
+		d.owed = whole$2(saved.owed);
+		d.serial = whole$2(saved.serial);
 		const p = saved.pending;
 		if (p && typeof p.id === "string" && p.id.startsWith("flow:") && Number.isSafeInteger(p.cents) && p.cents > 0) d.pending = {
 			id: p.id,
@@ -167487,14 +167505,14 @@ off: 1200 });
 	function createRecord(storage = null, now = () => Date.now()) {
 		let data = fresh();
 		try {
-			const raw = storage?.getItem(STORE_KEY);
+			const raw = storage?.getItem(STORE_KEY$1);
 			if (raw) data = mend(JSON.parse(raw));
 		} catch {}
 		let dirty = false, lastLine = null;
 		function save() {
 			dirty = false;
 			try {
-				storage?.setItem(STORE_KEY, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$1, JSON.stringify(data));
 			} catch {}
 		}
 		return {
@@ -167516,13 +167534,13 @@ off: 1200 });
 			bank(result) {
 				const previous = data.best;
 				const best = result.points > previous;
-				if (best) data.best = whole(result.points);
-				if (result.moves > data.bestMoves) data.bestMoves = whole(result.moves);
-				if (result.chain > data.bestMultiplier) data.bestMultiplier = whole(result.chain);
-				data.tips += whole(result.cents);
-				data.owed += whole(result.cents);
+				if (best) data.best = whole$2(result.points);
+				if (result.moves > data.bestMoves) data.bestMoves = whole$2(result.moves);
+				if (result.chain > data.bestMultiplier) data.bestMultiplier = whole$2(result.chain);
+				data.tips += whole$2(result.cents);
+				data.owed += whole$2(result.cents);
 				data.chains += 1;
-				for (const t of MOVE_TYPES) data.counts[t] += whole(result.counts?.[t]);
+				for (const t of MOVE_TYPES) data.counts[t] += whole$2(result.counts?.[t]);
 				save();
 				return {
 					best,
@@ -167703,7 +167721,7 @@ off: 1200 });
 		return sign + "$" + groups(Math.floor(a / 100)) + (a % 100 ? "." + String(a % 100).padStart(2, "0") : "");
 	}
 	/** A count with thousands separators ("2,438"). */
-	var count = (n) => groups(Math.round(n ?? 0));
+	var count$1 = (n) => groups(Math.round(n ?? 0));
 	//#endregion
 	//#region waterfront/flow/view.js
 	/** How long things stay, in sim ticks: an end message, a move's name on a phone the first time, "Watch out for people". */
@@ -167779,7 +167797,7 @@ off: 1200 });
 		"off"
 	]);
 	/** index.js `const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');` */
-	var movesText = (n) => n === 1 ? "1 move" : count(n) + " moves";
+	var movesText = (n) => n === 1 ? "1 move" : count$1(n) + " moves";
 	/**
 	* view.js createFlowView without its page: the card's state, its words and its timers, in sim ticks.
 	* `pops` and `moves` count the multiplier's pop and a move's slide-in (its `pa`/`pb`, `ma`/`mb` classes).
@@ -167816,7 +167834,7 @@ off: 1200 });
 					}
 					if (chain.points !== shownPts) {
 						shownPts = chain.points;
-						text.pts = count(shownPts);
+						text.pts = count$1(shownPts);
 						version++;
 					}
 					const k = chain.window > 0 ? Math.max(0, Math.min(FLOW_SESSION.barSteps, Math.ceil(chain.left / chain.window * FLOW_SESSION.barSteps))) : 0;
@@ -167836,7 +167854,7 @@ off: 1200 });
 			},
 			move(label, gain, stepped, first = false) {
 				text.moveName = label;
-				text.moveGain = "+" + count(gain);
+				text.moveGain = "+" + count$1(gain);
 				moves++;
 				if (stepped) pops++;
 				mark(first);
@@ -167940,7 +167958,7 @@ off: 1200 });
 					best: false
 				};
 				lostToBump = h.why === "bump";
-				if (!lostToBump) view.message("bust", "Chain lost", count(h.points) + " pts gone");
+				if (!lostToBump) view.message("bust", "Chain lost", count$1(h.points) + " pts gone");
 			} else if (h.kind === "off") {
 				view.message("off", "Watch out for people", lostToBump ? "Chain lost" : "", VIEW.off);
 				lostToBump = false;
@@ -167987,6 +168005,10 @@ off: 1200 });
 				const state = loopState(g, game);
 				run(g, state);
 				return state;
+			},
+			/** index.js `frame(f) { run(f.g, f.state); }`: once a tick with the loops' state the drive made (loops/state.mjs loopState). */
+			frame(g, state) {
+				run(g, state);
 			},
 			/** The card as the page would show it now (createFlowCard info) and its version, which moves when it changes. */
 			card: () => ({
@@ -168646,6 +168668,2086 @@ off: 1200 });
 			cue: (id, p = 0) => schedule.push(id, p)
 		};
 	}
+	//#endregion
+	//#region waterfront/career/ranks.mjs
+	var rank = (xp, title, line) => Object.freeze({
+		xp,
+		title,
+		line
+	});
+	var RANKS = Object.freeze([
+		rank(0, "Day-One Rookie", "The meter works. So do you, apparently."),
+		rank(60, "Meter Runner", "The meter is running, and so are you."),
+		rank(250, "Curb Hugger", "You stop near the curb now. Near is a big word."),
+		rank(600, "Hill Starter", "You no longer roll back into the car behind."),
+		rank(1100, "Double Parker", "Only for a minute. It is always only for a minute."),
+		rank(1800, "Fog Squinter", "You can tell a stop sign from a seagull at forty feet."),
+		rank(2700, "Shortcut Hoarder", "You know three alleys and you are not sharing."),
+		rank(3800, "Horn Poet", "One tap says thanks. Two taps say race me."),
+		rank(5200, "Graveyard Shifter", "At 3 a.m. the city belongs to you and the raccoons."),
+		rank(7e3, "Rush Hour Regular", "Traffic is a crowd that has not met you yet."),
+		rank(9200, "Cable Car Dodger", "They have the right of way. And the tonnage."),
+		rank(12e3, "Tip Jar Optimist", "Smooth stops, quick trips, exact change in your dreams."),
+		rank(15500, "Seven Hills Hand", "There are far more than seven. You have opinions on each."),
+		rank(19500, "Backseat Therapist", "Riders tell you everything. You nod and take Gough."),
+		rank(24500, "Robotaxi Whisperer", "You know what they will do next. They will stop."),
+		rank(30500, "Human Shortcut", "Faster than the app says. The app is not from here."),
+		rank(37500, "Dispatch Darling", "Dispatch saves the good fares for you now."),
+		rank(46e3, "Gridlock Magician", "Nobody saw how you got through. Neither did you."),
+		rank(56e3, "Fleet Ace", "The other cabs have started copying your lines."),
+		rank(68e3, "Medallion Holder", "It hangs from the mirror. You polish it at red lights."),
+		rank(83e3, "Fog Pilot", "Instruments only. The instruments are your gut."),
+		rank(101e3, "Crosstown Comet", "Ocean Beach to the Ferry Building before the song ends."),
+		rank(123e3, "Baron of the Hills", "Every crest in town knows your undercarriage."),
+		rank(149e3, "Night Mayor", "Elected by nobody. Obeyed after midnight."),
+		rank(18e4, "Dashboard Saint", "Patron of late fares and impossible parking."),
+		rank(215e3, "Living Map", "The map asks you for directions."),
+		rank(255e3, "Algorithm's Nemesis", "Somewhere a startup studies your routes and weeps."),
+		rank(3e5, "Last Human Cabbie", "The robots wave as you pass. Probably not sarcasm."),
+		rank(35e4, "Sage of the Sunset", "You have driven west until there was only ocean."),
+		rank(4e5, "Legend of the Fog", "They say the fog rolls in when your shift starts.")
+	]);
+	var MAX_RANK = RANKS.length;
+	var whole$1 = (xp) => Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
+	/** The rank (1 to MAX_RANK) a total of `xp` has reached. */
+	function rankOf(xp) {
+		const have = whole$1(xp);
+		let n = 1;
+		while (n < MAX_RANK && have >= RANKS[n].xp) n++;
+		return n;
+	}
+	/** The title of rank `n` (1 to MAX_RANK; anything else gives the nearest). */
+	var titleOf = (n) => RANKS[Math.max(1, Math.min(MAX_RANK, Math.round(n) || 1)) - 1].title;
+	/**
+	* Where a driver stands: { xp, rank, title, line, floor (the XP this rank began at), progress (0 to 1 on the way
+	* to the next rank; 1 at the top), next: { rank, title, xp, need, cents } or null at the top }.
+	*/
+	function standing(xp) {
+		const have = whole$1(xp), n = rankOf(have), now = RANKS[n - 1], up = RANKS[n] ?? null;
+		return {
+			xp: have,
+			rank: n,
+			title: now.title,
+			line: now.line,
+			floor: now.xp,
+			progress: up ? Math.max(0, Math.min(1, (have - now.xp) / (up.xp - now.xp))) : 1,
+			next: up ? {
+				rank: n + 1,
+				title: up.title,
+				xp: up.xp,
+				need: up.xp - have,
+				cents: rewardCents(n + 1)
+			} : null
+		};
+	}
+	/** The cash a driver gets on reaching rank `n`, in cents: nothing for rank 1, $100 rising to $500. */
+	function rewardCents(n) {
+		if (!(n >= 2) || n > MAX_RANK) return 0;
+		return (n <= 5 ? 100 : n <= 10 ? 150 : n <= 15 ? 200 : n <= 20 ? 300 : n <= 25 ? 400 : 500) * 100;
+	}
+	/** The cash for every rank after `from` up to `to` (one booking when several ranks come at once). */
+	function rewardBetween(from, to) {
+		let cents = 0;
+		for (let n = Math.max(1, from) + 1; n <= Math.min(MAX_RANK, to); n++) cents += rewardCents(n);
+		return cents;
+	}
+	//#endregion
+	//#region waterfront/career/xp.mjs
+	var XP = Object.freeze({
+		fare: 60,
+		farePerMetre: .04,
+		fareMaxMetres: 6e3,
+		rideAlong: 10,
+		raceFinish: 150,
+		raceThird: 220,
+		raceSecond: 300,
+		raceWin: 500,
+		raceTimeout: 50,
+		run: 15,
+		runBest: 40,
+		medals: Object.freeze([
+			0,
+			150,
+			250,
+			400
+		]),
+		postcard: 60,
+		daily: 400,
+		dailyAgain: 100,
+		streakStep: 25,
+		streakMax: 200,
+		flowPer: 20,
+		flowMax: 150,
+		block: 6,
+		street: 20,
+		district: 150,
+		districtDone: 300,
+		relic: 120,
+		gig: Object.freeze({
+			S: 120,
+			M: 300,
+			L: 700
+		}),
+		request: 50,
+		happening: Object.freeze({
+			least: 40,
+			most: 250,
+			plain: 100
+		}),
+		feat: Object.freeze({
+			least: 25,
+			most: 400,
+			plain: 100
+		}),
+		regular: Object.freeze({
+			least: 40,
+			most: 300,
+			plain: 120
+		}),
+		lost: Object.freeze({
+			least: 30,
+			most: 200,
+			plain: 80
+		}),
+		grip: Object.freeze({
+			least: 60,
+			most: 300,
+			plain: 150
+		}),
+		viewer: Object.freeze({
+			least: 30,
+			most: 200,
+			plain: 80
+		}),
+		angel: Object.freeze({
+			least: 25,
+			most: 250,
+			plain: 50
+		}),
+		coldchain: Object.freeze({
+			least: 60,
+			most: 300,
+			plain: 150
+		}),
+		mixer: Object.freeze({
+			least: 50,
+			most: 250,
+			plain: 120
+		}),
+		mission: Object.freeze({
+			least: 150,
+			most: 450,
+			plain: 150
+		})
+	});
+	var MEDAL_TIER = Object.freeze({
+		bronze: 1,
+		silver: 2,
+		gold: 3
+	});
+	var MEDAL_NAMES = Object.freeze([
+		"",
+		"Bronze",
+		"Silver",
+		"Gold"
+	]);
+	/** The district milestones (percent driven) and the bit each takes in `seen.districts[id]`. */
+	var MILESTONE_BIT = Object.freeze({
+		25: 1,
+		50: 2,
+		75: 4,
+		100: 8
+	});
+	/** The most ids kept of each kind: a guard, far above what the game has (50 relics, 40 postcards, 43 challenges, 41 districts). */
+	var MOST = Object.freeze({
+		medals: 400,
+		postcards: 400,
+		relics: 400,
+		districts: 200,
+		feats: 400
+	});
+	var COUNTERS = Object.freeze([
+		"fares",
+		"rideAlongs",
+		"fareMetres",
+		"races",
+		"wins",
+		"runs",
+		"dailies",
+		"chains",
+		"blocks",
+		"names",
+		"milestones",
+		"gigs",
+		"requests",
+		"happenings",
+		"feats",
+		"regulars",
+		"returns",
+		"grips",
+		"viewers",
+		"exits",
+		"deliveries",
+		"escapes",
+		"missions"
+	]);
+	/** What has been counted and paid so far: the part of the career record that award() reads and changes. */
+	function freshSeen() {
+		return {
+			medals: {},
+			postcards: {},
+			relics: {},
+			districts: {},
+			feats: {},
+			days: [],
+			counts: Object.fromEntries(COUNTERS.map((k) => [k, 0]))
+		};
+	}
+	var num = (v) => Number.isFinite(v) ? v : 0;
+	var clip = (text, most = 60) => typeof text === "string" && text.trim() ? text.trim().length > most ? text.trim().slice(0, most - 1) + "…" : text.trim() : null;
+	var full = (map, kind) => Object.keys(map).length >= MOST[kind];
+	var line$1 = (kind, xp, label, detail = null) => ({
+		kind,
+		xp,
+		label,
+		detail: clip(detail)
+	});
+	/** An XP amount an event names, kept between the least and the most of its kind (`plain` when it names none). */
+	var named$1 = (v, r) => Number.isFinite(v) && v > 0 ? Math.round(Math.min(r.most, Math.max(r.least, v))) : r.plain;
+	var PLACE = [
+		"",
+		"1st",
+		"2nd",
+		"3rd"
+	];
+	var placeText = (n) => PLACE[n] ?? n + "th";
+	/** The XP for raising a challenge's medal from tier `from` (0: none) to tier `to`: every step on the way counts. */
+	function medalXp(from, to) {
+		let xp = 0;
+		for (let t = Math.max(0, from) + 1; t <= Math.min(3, to); t++) xp += XP.medals[t];
+		return xp;
+	}
+	/**
+	* One game event into XP. `seen` (freshSeen(), kept in the career record) is changed: the counters go up and what
+	* can pay only once is marked. `env`: { limits: { blocks, names } (the city's totals: no more street XP than the
+	* city has streets), districtName(id), challengeName(id) }, all optional.
+	* Returns { kind, xp, label, detail, merge? } or null when the event is worth nothing (`merge`: lines of this kind
+	* that follow each other become one line in the log).
+	*/
+	function award(seen, type, e, env = {}) {
+		if (!seen || !e || typeof e !== "object") return null;
+		const c = seen.counts;
+		switch (type) {
+			case "fare": {
+				if (e.mode === "ride_along") {
+					c.rideAlongs++;
+					return line$1("fare", XP.rideAlong, "Ride-along fare");
+				}
+				const m = Math.min(XP.fareMaxMetres, Math.max(0, num(e.metres)));
+				c.fares++;
+				c.fareMetres += Math.round(m);
+				return line$1("fare", XP.fare + Math.round(m * XP.farePerMetre), "Fare", m >= 50 ? distanceText(m) : null);
+			}
+			case "race": {
+				if (e.how === "forfeit") return null;
+				c.races++;
+				if (e.won) {
+					c.wins++;
+					return line$1("race", XP.raceWin, "Race won", e.rematch ? "the rematch" : null);
+				}
+				if (e.how === "time") return line$1("race", XP.raceTimeout, "Race", "out of time");
+				const place = num(e.position), field = num(e.field);
+				if (field >= 4 && place === 2) return line$1("race", XP.raceSecond, "Race", "2nd place");
+				if (field >= 4 && place === 3) return line$1("race", XP.raceThird, "Race", "3rd place");
+				return line$1("race", XP.raceFinish, "Race finished", place >= 1 ? placeText(place) + " place" : null);
+			}
+			case "challenge": {
+				if (typeof e.id !== "string" || !e.id) return null;
+				c.runs++;
+				const name = env.challengeName?.(e.id) ?? null;
+				const had = seen.medals[e.id] ?? 0, got = MEDAL_TIER[e.medal] ?? 0;
+				const xp = e.isNew ? XP.runBest : XP.run;
+				if (got > had && (had > 0 || !full(seen.medals, "medals"))) {
+					seen.medals[e.id] = got;
+					return line$1("challenge", xp + medalXp(had, got), MEDAL_NAMES[got] + " medal", name);
+				}
+				return line$1("challenge", xp, e.isNew ? "New best" : "Challenge", name);
+			}
+			case "postcard":
+				if (typeof e.id !== "string" || !e.id || seen.postcards[e.id] || full(seen.postcards, "postcards")) return null;
+				seen.postcards[e.id] = 1;
+				return line$1("postcard", XP.postcard, "Postcard", e.found > 0 && e.total > 0 ? e.found + " of " + e.total : null);
+			case "daily": {
+				c.dailies++;
+				const day = typeof e.day === "string" && e.day ? e.day : null;
+				if (!day || seen.days.includes(day)) return line$1("daily", XP.dailyAgain, "Today's shift", "once more");
+				seen.days.push(day);
+				while (seen.days.length > 60) seen.days.shift();
+				const streak = Number.isSafeInteger(e.streak) && e.streak > 1 ? e.streak : 1;
+				return line$1("daily", XP.daily + Math.min(XP.streakMax, (streak - 1) * XP.streakStep), "Today's shift", streak > 1 ? streak + "-day streak" : null);
+			}
+			case "flow": {
+				c.chains++;
+				const xp = Math.min(XP.flowMax, Math.floor(Math.max(0, num(e.points)) / XP.flowPer));
+				return xp > 0 ? line$1("flow", xp, "Flow chain", e.moves > 0 ? e.moves + (e.moves === 1 ? " move" : " moves") : null) : null;
+			}
+			case "street": {
+				const most = env.limits ?? {};
+				if (c.blocks >= (most.blocks ?? Infinity)) return null;
+				c.blocks++;
+				const first = Boolean(e.newName) && c.names < (most.names ?? Infinity);
+				if (first) c.names++;
+				return {
+					...line$1("street", first ? XP.street : XP.block, "New streets", e.name),
+					merge: true
+				};
+			}
+			case "district": {
+				const bit = MILESTONE_BIT[e.percent], id = e.district;
+				if (!bit || typeof id !== "string" || !id) return null;
+				const had = seen.districts[id] ?? 0;
+				if (had & bit || !had && full(seen.districts, "districts")) return null;
+				seen.districts[id] = had | bit;
+				c.milestones++;
+				const done = e.percent === 100;
+				return line$1("district", done ? XP.districtDone : XP.district, env.districtName?.(id) ?? id, done ? "every street driven" : e.percent + " % driven");
+			}
+			case "relic":
+				if (typeof e.id !== "string" || !e.id || seen.relics[e.id] || full(seen.relics, "relics")) return null;
+				seen.relics[e.id] = 1;
+				return line$1("relic", XP.relic, "Relic found", e.name);
+			case "gig":
+				c.gigs++;
+				return line$1("gig", XP.gig[e.size] ?? XP.gig.S, "Gig done", e.title);
+			case "request":
+				if (!e.met) return null;
+				c.requests++;
+				return line$1("request", XP.request, "Rider's request", e.title);
+			case "happening":
+				c.happenings++;
+				return line$1("happening", named$1(e.xp, XP.happening), "Happening", e.title);
+			case "feat":
+				if (typeof e.id !== "string" || !e.id || seen.feats[e.id] || full(seen.feats, "feats")) return null;
+				seen.feats[e.id] = 1;
+				c.feats++;
+				return line$1("feat", named$1(e.xp, XP.feat), "Feat", e.title);
+			case "regular":
+				c.regulars++;
+				return line$1("regular", named$1(e.xp, XP.regular), "A regular's ride", e.title);
+			case "lost":
+				if (!e.returned) return null;
+				c.returns++;
+				return line$1("lost", named$1(e.xp, XP.lost), "Lost item returned", e.title);
+			case "grip":
+				c.grips++;
+				return line$1("grip", named$1(e.xp, XP.grip), "Cable car run", e.title);
+			case "viewer":
+				c.viewers++;
+				return line$1("viewer", named$1(e.xp, XP.viewer), "Coin viewer", e.title);
+			case "angel":
+				if (e.kind !== "exit" || !(num(e.cents) > 0)) return null;
+				c.exits++;
+				return line$1("angel", named$1(e.xp, XP.angel), "Angel exit", e.title);
+			case "coldchain":
+				if (!e.delivered) return null;
+				c.deliveries++;
+				return line$1("coldchain", named$1(e.xp, XP.coldchain), "Cold chain run", e.title);
+			case "mixer":
+				if (!e.escaped) return null;
+				c.escapes++;
+				return line$1("mixer", named$1(e.xp, XP.mixer), "Slipped the mixer", e.title);
+			case "mission":
+				if (!e.won) return null;
+				c.missions++;
+				return line$1("mission", named$1(e.xp, XP.mission), "Mission done", e.name);
+			default: return null;
+		}
+	}
+	Object.freeze([
+		["A fare", XP.fare + " XP, and about " + Math.round(XP.farePerMetre * MILE / 5) * 5 + " more for each mile"],
+		["A race", XP.raceFinish + " XP to finish, " + XP.raceSecond + " for second, " + XP.raceWin + " to win"],
+		["A challenge", XP.run + " XP, " + XP.runBest + " for a new best"],
+		["A first medal", "Bronze " + XP.medals[1] + ", silver " + (XP.medals[1] + XP.medals[2]) + ", gold " + (XP.medals[1] + XP.medals[2] + XP.medals[3]) + " XP, once for each challenge"],
+		["A postcard", XP.postcard + " XP"],
+		["Today's shift", XP.daily + " XP, more on a streak"],
+		["A new street", XP.street + " XP, and " + XP.block + " for each new block"],
+		["A district milestone", XP.district + " XP, " + XP.districtDone + " when every street is driven"],
+		["A flow chain", "Up to " + XP.flowMax + " XP when it is banked"],
+		["A gig", XP.gig.S + ", " + XP.gig.M + " or " + XP.gig.L + " XP by size"],
+		["A relic", XP.relic + " XP"],
+		["A rider's request met", XP.request + " XP"],
+		["A happening", XP.happening.least + " to " + XP.happening.most + " XP"],
+		["A feat", XP.feat.least + " to " + XP.feat.most + " XP, once for each"],
+		["A regular's ride", XP.regular.least + " to " + XP.regular.most + " XP"],
+		["A lost item returned", XP.lost.least + " to " + XP.lost.most + " XP"],
+		["A cable car run at the grip", XP.grip.least + " to " + XP.grip.most + " XP"],
+		["A coin viewer", XP.viewer.least + " to " + XP.viewer.most + " XP"],
+		["An angel exit that paid", XP.angel.least + " to " + XP.angel.most + " XP"],
+		["A cold chain delivery", XP.coldchain.least + " to " + XP.coldchain.most + " XP"],
+		["Out of the mixer uncornered", XP.mixer.least + " to " + XP.mixer.most + " XP"],
+		["A mission", XP.mission.least + " to " + XP.mission.most + " XP by its stars"]
+	]);
+	//#endregion
+	//#region waterfront/career/record.mjs
+	var STORE_KEY = "fog-city-career.v1";
+	var XP_MOST = 1e9;
+	function freshRecord() {
+		return {
+			v: 1,
+			xp: 0,
+			paid: 1,
+			backPay: null,
+			by: {},
+			...freshSeen(),
+			log: []
+		};
+	}
+	var count = (v, most = XP_MOST) => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, most) : 0;
+	var text = (v, most) => typeof v === "string" && v ? v.slice(0, most) : null;
+	var isMap$1 = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+	function idMap(raw, ok, most = 400) {
+		const out = {};
+		if (!isMap$1(raw)) return out;
+		for (const [id, v] of Object.entries(raw).slice(0, most)) if (id && id.length <= 80 && ok(v)) out[id] = v;
+		return out;
+	}
+	/** The record from stored text. Every field is checked; anything that cannot be read gives a fresh record. */
+	function parseRecord(stored) {
+		let raw = null;
+		try {
+			raw = JSON.parse(stored ?? "null");
+		} catch {
+			raw = null;
+		}
+		const out = freshRecord();
+		if (!isMap$1(raw) || raw.v !== 1) return out;
+		out.xp = count(raw.xp);
+		out.paid = Math.max(1, Math.min(MAX_RANK, count(raw.paid)));
+		if (isMap$1(raw.backPay)) out.backPay = {
+			xp: count(raw.backPay.xp),
+			at: Number.isFinite(raw.backPay.at) ? raw.backPay.at : null
+		};
+		if (isMap$1(raw.by)) {
+			for (const [k, v] of Object.entries(raw.by).slice(0, 20)) if (k.length <= 20 && count(v)) out.by[k] = count(v);
+		}
+		if (isMap$1(raw.counts)) for (const k of COUNTERS) out.counts[k] = count(raw.counts[k]);
+		out.medals = idMap(raw.medals, (v) => v === 1 || v === 2 || v === 3);
+		out.postcards = idMap(raw.postcards, (v) => v === 1);
+		out.relics = idMap(raw.relics, (v) => v === 1);
+		out.feats = idMap(raw.feats, (v) => v === 1);
+		out.districts = idMap(raw.districts, (v) => Number.isInteger(v) && v >= 1 && v <= 15, 200);
+		if (Array.isArray(raw.days)) out.days = raw.days.filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-60);
+		if (Array.isArray(raw.log)) for (const l of raw.log.slice(-30)) {
+			if (!isMap$1(l) || !text(l.k, 20) || !text(l.l, 60) || !(count(l.x) > 0)) continue;
+			out.log.push({
+				k: text(l.k, 20),
+				l: text(l.l, 60),
+				d: text(l.d, 60),
+				x: count(l.x),
+				n: Math.max(1, count(l.n))
+			});
+		}
+		return out;
+	}
+	/**
+	* The career on `storage` (localStorage, a fake with getItem and setItem, or null). `now` gives the time (ms)
+	* written with the back pay. Changes are kept in memory and written by save(): the caller saves seldom
+	* (waterfront/career/index.js: about once a second while something changed, and when the page is left).
+	*/
+	function createCareer(storage = null, { now = () => Date.now() } = {}) {
+		let data = freshRecord(), persistent = Boolean(storage), dirty = false;
+		if (persistent) try {
+			data = parseRecord(storage.getItem(STORE_KEY));
+		} catch {
+			persistent = false;
+		}
+		function save() {
+			dirty = false;
+			if (!persistent) return false;
+			try {
+				storage.setItem(STORE_KEY, JSON.stringify(data));
+				return true;
+			} catch {
+				persistent = false;
+				return false;
+			}
+		}
+		function add(a) {
+			data.xp = Math.min(XP_MOST, data.xp + a.xp);
+			data.by[a.kind] = (data.by[a.kind] ?? 0) + a.xp;
+			const last = data.log[data.log.length - 1];
+			if (a.merge && last && last.k === a.kind && last.l === a.label) {
+				last.x += a.xp;
+				last.n += 1;
+				if (a.detail) last.d = a.detail;
+			} else {
+				data.log.push({
+					k: a.kind,
+					l: a.label,
+					d: a.detail ?? null,
+					x: a.xp,
+					n: 1
+				});
+				if (data.log.length > 30) data.log.shift();
+			}
+		}
+		return {
+			/** The record itself (read it, do not change it). */
+			get: () => data,
+			/** One game event (xp.mjs award): its XP is added and its line kept. Returns the line or null. */
+			take(type, e, env) {
+				const a = award(data, type, e, env);
+				if (a && a.xp > 0) add(a);
+				dirty = true;
+				return a && a.xp > 0 ? a : null;
+			},
+			/**
+			* The back pay for a save made before the career (backpay.mjs), once: its XP, one line, and what it counted
+			* marked as paid so the same medal, postcard or day pays nothing when its event comes. Saved at once.
+			* Returns false when back pay was already given.
+			*/
+			backPay(pay) {
+				if (data.backPay) return false;
+				for (const [id, tier] of Object.entries(pay?.medals ?? {})) if (tier > (data.medals[id] ?? 0)) data.medals[id] = tier;
+				for (const id of pay?.postcards ?? []) data.postcards[id] = 1;
+				for (const day of pay?.days ?? []) if (!data.days.includes(day)) data.days.push(day);
+				data.days = data.days.sort().slice(-60);
+				for (const [k, v] of Object.entries(pay?.counts ?? {})) if (k in data.counts) data.counts[k] += count(v);
+				const xp = count(pay?.xp);
+				if (xp > 0) add({
+					kind: "backpay",
+					xp,
+					label: "Back pay",
+					detail: "your earlier driving"
+				});
+				data.backPay = {
+					xp,
+					at: now()
+				};
+				save();
+				return true;
+			},
+			/** The highest rank whose cash is booked. Saved at once: a rank never pays twice. */
+			setPaid(n) {
+				data.paid = Math.max(data.paid, Math.min(MAX_RANK, Math.round(n) || 1));
+				save();
+			},
+			save,
+			dirty: () => dirty,
+			persistent: () => persistent
+		};
+	}
+	//#endregion
+	//#region waterfront/career/backpay.mjs
+	/** The bounds of the back pay, and what an old fare is worth. */
+	var BACK = Object.freeze({
+		fare: 80,
+		fares: 500,
+		tries: 10,
+		bests: 100,
+		postcards: 100,
+		wins: 60,
+		races: 120,
+		rivals: 7
+	});
+	var isMap = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+	var whole = (v) => Number.isSafeInteger(v) && v > 0 ? v : 0;
+	var isDay = (d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
+	/**
+	* `old`: { rides, bests: { id: { medal, tries } }, postcards: [id], days: ['2026-12-01'], rivals: { id: { beats,
+	* rematch } }, opening: { runs, bestPlace } }, every part optional.
+	* Returns { xp, parts: [{ kind, label, count, xp }], medals: { id: tier }, postcards: [id], days: [day],
+	* counts: { fares, races, wins, runs, dailies } }.
+	*/
+	function backPay(old = {}) {
+		const parts = [], medals = {}, counts = {
+			fares: 0,
+			races: 0,
+			wins: 0,
+			runs: 0,
+			dailies: 0
+		};
+		const part = (kind, label, n, xp) => {
+			if (n > 0 && xp > 0) parts.push({
+				kind,
+				label,
+				count: n,
+				xp
+			});
+		};
+		old = isMap(old) ? old : {};
+		counts.fares = Math.min(BACK.fares, whole(old.rides));
+		part("fare", "Fares", counts.fares, counts.fares * BACK.fare);
+		let done = 0, runXp = 0, won = 0, wonXp = 0;
+		for (const [id, best] of Object.entries(isMap(old.bests) ? old.bests : {}).slice(0, BACK.bests)) {
+			if (!id || id.length > 80 || !isMap(best)) continue;
+			const tries = Math.max(1, whole(best.tries)), tier = MEDAL_TIER[best.medal] ?? 0;
+			done++;
+			counts.runs += Math.min(1e3, tries);
+			runXp += XP.runBest + Math.min(BACK.tries, tries - 1) * XP.run;
+			if (tier) {
+				medals[id] = tier;
+				won++;
+				wonXp += medalXp(0, tier);
+			}
+		}
+		part("challenge", "Challenges", done, runXp);
+		part("medal", "Medals", won, wonXp);
+		const postcards = [...new Set((Array.isArray(old.postcards) ? old.postcards : []).filter((id) => typeof id === "string" && id && id.length <= 80))].slice(0, BACK.postcards);
+		part("postcard", "Postcards", postcards.length, postcards.length * XP.postcard);
+		const days = [...new Set((Array.isArray(old.days) ? old.days : []).filter(isDay))].sort().slice(-60);
+		counts.dailies = days.length;
+		part("daily", "Daily shifts", days.length, days.length * XP.daily);
+		const rivals = Object.values(isMap(old.rivals) ? old.rivals : {}).filter(isMap).slice(0, BACK.rivals);
+		const rematches = rivals.filter((r) => r.rematch === "won").length;
+		const beats = rivals.map((r) => Math.max(0, whole(r.beats) - (r.rematch === "won" ? 1 : 0)));
+		const opening = isMap(old.opening) ? old.opening : {};
+		let wins = rivals.length >= BACK.rivals ? Math.min(...beats) : 0;
+		if (opening.bestPlace === 1) wins = Math.max(wins, 1);
+		wins = Math.min(BACK.wins, wins);
+		const finished = Math.min(BACK.races, Math.max(wins, whole(opening.runs), ...beats));
+		counts.wins = wins + rematches;
+		counts.races = finished + rematches;
+		part("race", "Races", counts.races, counts.wins * XP.raceWin + (finished - wins) * XP.raceFinish);
+		return {
+			xp: parts.reduce((sum, p) => sum + p.xp, 0),
+			parts,
+			medals,
+			postcards,
+			days,
+			counts
+		};
+	}
+	var OLD_KEYS = Object.freeze({
+		playground: "fog-city-playground.v1",
+		album: "fogcity.album.v1",
+		progress: "fog-city-progress.v1",
+		sticky: "fog-city-sticky.v1",
+		daily: "fog-city-daily.v1"
+	});
+	/**
+	* The game's older records, as backPay() reads them. `wallet`: the taximeter's read(); `hooks`: { playground
+	* (__fogPlayground), album (__album), progress (fogCityProgress), sticky (__sticky), daily (__daily) }, each may
+	* be missing or throw; `storage`: localStorage or null, asked only for a record whose hook gave nothing.
+	*/
+	function readOld({ wallet = null, hooks = {}, storage = null } = {}) {
+		const ask = (fn) => {
+			try {
+				return fn() ?? null;
+			} catch {
+				return null;
+			}
+		};
+		const stored = (key) => ask(() => {
+			const v = JSON.parse(storage?.getItem(key) ?? "null");
+			return isMap(v) ? v : null;
+		});
+		const bests = ask(() => hooks.playground?.state?.().bests) ?? stored(OLD_KEYS.playground)?.bests ?? {};
+		const found = ask(() => hooks.album?.info?.().found), kept = stored(OLD_KEYS.album)?.found;
+		const postcards = Array.isArray(found) ? found : isMap(kept) ? Object.keys(kept) : [];
+		const progress = ask(() => hooks.progress?.info?.().store) ?? stored(OLD_KEYS.progress);
+		const sticky = ask(() => hooks.sticky?.info?.().store) ?? stored(OLD_KEYS.sticky);
+		const opening = isMap(sticky?.opening) ? sticky.opening : Object.values(sticky ?? {}).find((v) => isMap(v) && "runs" in v && "bestPlace" in v) ?? null;
+		const daily = ask(() => hooks.daily?.info?.().record) ?? stored(OLD_KEYS.daily);
+		return {
+			rides: whole(ask(() => wallet?.rides)),
+			bests: isMap(bests) ? bests : {},
+			postcards,
+			days: isMap(daily?.days) ? Object.keys(daily.days) : [],
+			rivals: isMap(progress?.rivals) ? progress.rivals : {},
+			opening
+		};
+	}
+	//#endregion
+	//#region waterfront/relics/relics.mjs
+	/** The five sets, in the order of the booms. `tone` is a key of TONES (loops/ui.js). */
+	var SETS = Object.freeze([
+		{
+			id: "dotcom",
+			name: "Dot-com",
+			years: "1995–2001",
+			tone: "blue"
+		},
+		{
+			id: "web2",
+			name: "Web 2.0",
+			years: "2004–2010",
+			tone: "pink"
+		},
+		{
+			id: "apps",
+			name: "App Rush",
+			years: "2010–2016",
+			tone: "mint"
+		},
+		{
+			id: "crypto",
+			name: "Crypto Winter",
+			years: "2017–2022",
+			tone: "gold"
+		},
+		{
+			id: "ai",
+			name: "AI Gold Rush",
+			years: "2023–now",
+			tone: "violet"
+		}
+	].map(Object.freeze));
+	var RELICS = Object.freeze([
+		{
+			id: "launch-flutes",
+			set: "dotcom",
+			x: -22,
+			z: 1545,
+			foot: true,
+			district: "Financial District/South Beach",
+			name: "Launch Party Flutes",
+			line: "Two champagne flutes from a launch party in 1999. The party cost more than the company ever earned.",
+			hint: "In the middle of the oval park where the first web boom ate its lunch."
+		},
+		{
+			id: "superhighway-sign",
+			set: "dotcom",
+			x: -10073,
+			z: 5583,
+			district: "Sunset/Parkside",
+			name: "Information Superhighway Sign",
+			line: "An on-ramp sign for the Information Superhighway, 1996. Speed limit 56k. Expect delays.",
+			hint: "On the ocean side of the long straight highway down the western shore."
+		},
+		{
+			id: "kitchen-sink-portal",
+			set: "dotcom",
+			x: -6371,
+			z: 6032.6,
+			district: "West of Twin Peaks",
+			name: "Kitchen-Sink Portal",
+			line: "A home page from 1998 with news, weather, horoscopes, a stock ticker and nine banner ads. The search box is at the bottom.",
+			hint: "Behind the streetcar tunnel's western mouth, in the neighborhood named for it."
+		},
+		{
+			id: "big-game-ad",
+			set: "dotcom",
+			x: 497.8,
+			z: 9132,
+			district: "Bayview Hunters Point",
+			name: "Big Game Ad Tape",
+			line: "Thirty seconds in the big game, January 2000: two million dollars to say the company's name to the whole country. Nobody could spell it.",
+			hint: "On the hillside road above the empty ground where the windy old stadium stood."
+		},
+		{
+			id: "deal-toy",
+			set: "dotcom",
+			x: -4640.4,
+			z: 4554.7,
+			district: "Twin Peaks",
+			name: "IPO Deal Toy",
+			line: "A block of clear acrylic from an offering in March 2000. It marks the exact top of the market, so it was left on a summit.",
+			hint: "At the lookout just below the two bare peaks in the middle of the city."
+		},
+		{
+			id: "burn-chart",
+			set: "dotcom",
+			x: -1065.9,
+			z: -802.6,
+			district: "North Beach",
+			name: "Burn Rate Chart",
+			line: "Monthly spending, plotted in red. Shown to the board upside down, it looked like a wonderful year.",
+			hint: "Under the fluted white tower on the hill above North Beach."
+		},
+		{
+			id: "build-it-plan",
+			set: "dotcom",
+			x: -4866.6,
+			z: 1704.3,
+			district: "Lone Mountain/USF",
+			name: "Build-It Business Plan",
+			line: "Page one: build it and the users will come. Pages two to forty: the launch party. A ballpark tried that plan here in 1914. One foggy season.",
+			hint: "On a quiet loop of houses below the lone hill, where a ballpark once stood."
+		},
+		{
+			id: "gravel-by-mail",
+			set: "dotcom",
+			x: -3989.4,
+			z: 3492.6,
+			district: "Castro/Upper Market",
+			name: "Gravel by Mail Crate",
+			line: "From a site that sold gravel online with free shipping. They lost money on every pebble and planned to make it up in volume.",
+			hint: "At the end of the road up the old quarry hill, above the Castro."
+		},
+		{
+			id: "tunnel-memo",
+			set: "dotcom",
+			x: -2898.2,
+			z: -1401.3,
+			district: "Russian Hill",
+			name: "Path to Profitability Memo",
+			line: "'We can now see light at the end of the tunnel.' Dated one week before the office lights were sold at auction.",
+			hint: "Where the city's widest avenue runs out at the bay, by the curved pier."
+		},
+		{
+			id: "golden-parachute",
+			set: "dotcom",
+			x: -9389.1,
+			z: 8976.5,
+			district: "Lakeshore",
+			name: "Golden Parachute",
+			line: "Issued to one executive in 2001. It opened perfectly. The other four hundred staff were advised to flap.",
+			hint: "At the far end of the road on the southern bluffs, where the hang gliders step off."
+		},
+		{
+			id: "spare-vowels",
+			set: "web2",
+			x: -7964,
+			z: 5239.9,
+			district: "Sunset/Parkside",
+			name: "Box of Spare Vowels",
+			line: "Taken out of company names between 2005 and 2009 and never collected. Mostly E's.",
+			hint: "On Quintara Street, beside the big covered reservoir in the avenues."
+		},
+		{
+			id: "journey-post",
+			set: "web2",
+			x: -10178,
+			z: 3909.5,
+			district: "Sunset/Parkside",
+			name: "Incredible Journey Post",
+			line: "'Today our incredible journey begins a new chapter.' The service closed thirty days later. The export button was never found.",
+			hint: "At the last stop of the streetcar line, one block from the ocean."
+		},
+		{
+			id: "tag-cloud",
+			set: "web2",
+			x: -5504,
+			z: 4037.2,
+			district: "Inner Sunset",
+			name: "Tag Cloud",
+			line: "A sidebar where the most-used words were printed biggest. The biggest word is 'misc'.",
+			hint: "On the narrow road through the cloud forest on the hill behind the hospital."
+		},
+		{
+			id: "beta-pass",
+			set: "web2",
+			x: -4648,
+			z: 298.5,
+			district: "Presidio",
+			name: "Invite-Only Beta Pass",
+			line: "Admits one to a site that was exclusive in March and empty by June. The velvet rope outlasted the queue.",
+			hint: "At the top of the grand stairway on the city's grandest street."
+		},
+		{
+			id: "weather-widget",
+			set: "web2",
+			x: -6760,
+			z: 4342.8,
+			district: "Inner Sunset",
+			name: "Desktop Weather Widget",
+			line: "Stuck on 'Sunny, 72' since 2008. Recovered in fog you could lean on.",
+			hint: "Where Moraga Street gives up below the rocky hilltop park."
+		},
+		{
+			id: "sorry-404",
+			set: "web2",
+			x: -9561.6,
+			z: 1223.7,
+			district: "Lincoln Park",
+			name: "Apologetic Error Page",
+			line: "A page-not-found page with a sad cartoon toaster. The toaster has been very sorry since 2006. The road past it is also not found.",
+			hint: "Where the scenic road above the cliffs simply stops, west of the golf course."
+		},
+		{
+			id: "loading-spinner",
+			set: "web2",
+			x: -2423.6,
+			z: -1228.6,
+			district: "Russian Hill",
+			name: "Loading Spinner",
+			line: "It has been going round since a page was opened in 2009. Nobody dares close the tab.",
+			hint: "On Beach Street, by the turntable where the cable cars are spun around by hand."
+		},
+		{
+			id: "founder-podcast",
+			set: "web2",
+			x: -5179.2,
+			z: 4438.4,
+			district: "Twin Peaks",
+			name: "Founder's Podcast, Episode 1",
+			line: "Ninety minutes on morning routines. There is no episode 2. Broadcast range: the founder's own apartment.",
+			hint: "Up the dead-end road under the three-legged antenna tower."
+		},
+		{
+			id: "legacy-system",
+			set: "web2",
+			x: -7301,
+			z: -1682.1,
+			district: "Presidio",
+			name: "Legacy System",
+			line: "Built in 1861, obsolete on delivery, still in production. The new platform was designed around it because nobody dared switch it off.",
+			hint: "At the end of the shoreline road, by the brick fort under the bridge."
+		},
+		{
+			id: "glossy-logo",
+			set: "web2",
+			x: -7136.2,
+			z: 2858.2,
+			district: "Golden Gate Park",
+			name: "Glossy Logo With Reflection",
+			line: "Rounded corners, a gradient, and its own reflection underneath, as was the law in 2006. Found by a lake, admiring itself.",
+			hint: "On the drive around the lake with the island, in the big park."
+		},
+		{
+			id: "phone-mount",
+			set: "apps",
+			x: 160.4,
+			z: 3765.6,
+			district: "Potrero Hill",
+			name: "Dashboard Phone Mount",
+			line: "From an app that was going to make the taxi extinct. Recovered by a taxi.",
+			hint: "Where 19th Street stops dead beside the elevated freeway."
+		},
+		{
+			id: "unicorn-pinata",
+			set: "apps",
+			x: -9198,
+			z: 2955.1,
+			district: "Golden Gate Park",
+			name: "Unicorn Piñata",
+			line: "Valued at one billion dollars. Nobody was allowed to open it and check.",
+			hint: "On the park drive beside the bison paddock."
+		},
+		{
+			id: "bootcamp-diploma",
+			set: "apps",
+			x: -3176.9,
+			z: -1353.7,
+			district: "Marina",
+			name: "Twelve-Week Boot Camp Diploma",
+			line: "Zero to senior engineer in twelve weeks. In week thirteen the camp hired its best graduate, to teach the next twelve.",
+			hint: "At the end of the lower road, among the long pier sheds of the old fort."
+		},
+		{
+			id: "pivot-roadmap",
+			set: "apps",
+			x: -2147.3,
+			z: -741.8,
+			district: "Russian Hill",
+			name: "Roadmap With Eight Pivots",
+			line: "Photo sharing, then payments, then drones, then photo sharing again. Investors were shown a straight line.",
+			hint: "Near the bottom of the crookedest block in town."
+		},
+		{
+			id: "hockey-stick",
+			set: "apps",
+			x: -3090,
+			z: 4513.4,
+			district: "Noe Valley",
+			name: "Hockey Stick Chart",
+			line: "Slide nine. Flat for three years, then straight up, starting next quarter. It has been next quarter since 2014.",
+			hint: "At the top of 22nd Street's steepest block."
+		},
+		{
+			id: "dog-food",
+			set: "apps",
+			x: -2001,
+			z: 5937.3,
+			district: "Bernal Heights",
+			name: "Can of Our Own Dog Food",
+			line: "Staff were told to eat it daily, to feel what the customer feels. The can is unopened.",
+			hint: "On the road around the bare hill where the whole south side walks its dogs."
+		},
+		{
+			id: "rebrand-kit",
+			set: "apps",
+			x: -3500,
+			z: 2146,
+			foot: true,
+			district: "Hayes Valley",
+			name: "Rebrand Kit",
+			line: "A new color, a new logo and a new name with the vowels put back. Same product underneath. To be fair, it worked on these houses.",
+			hint: "On the park lawn facing the famous row of painted houses."
+		},
+		{
+			id: "last-mile",
+			set: "apps",
+			x: -9782,
+			z: 6586.5,
+			district: "Sunset/Parkside",
+			name: "Last-Mile Solution",
+			line: "A folding scooter, a drone and a locker, each one announced as the answer. Found at the end of the line. The last mile is still out there.",
+			hint: "Where the streetcar from downtown runs out of track, by the zoo."
+		},
+		{
+			id: "expansion-plan",
+			set: "apps",
+			x: -2744.9,
+			z: 8154.6,
+			district: "Excelsior",
+			name: "Global Expansion Plan",
+			line: "London, Paris, Munich and Prague by the fourth quarter. They got as far as the streets.",
+			hint: "At the dead end of Prague Street, a block from Munich Street."
+		},
+		{
+			id: "vesting-cliff",
+			set: "apps",
+			x: -8574.3,
+			z: 937.9,
+			district: "Seacliff",
+			name: "One-Year Vesting Cliff",
+			line: "Stock that becomes yours at twelve months. Staff tended to be let go at eleven. They kept the tote bag.",
+			hint: "At the far end of Seacliff Avenue."
+		},
+		{
+			id: "yacht-wristband",
+			set: "crypto",
+			x: -4421.7,
+			z: -1338.3,
+			district: "Marina",
+			name: "Yacht Party Wristband",
+			line: "Admits one to a token launch party. The yacht was rented, the token was never listed, and the DJ was paid in it.",
+			hint: "At the tip of the harbor jetty, past the yacht clubs."
+		},
+		{
+			id: "pelican-receipt",
+			set: "crypto",
+			x: -4699,
+			z: -842,
+			foot: true,
+			district: "Marina",
+			name: "Receipt for a Cartoon Pelican",
+			line: "Paid: eighty coins. Received: a link to a drawing of a pelican in sunglasses. The link is broken. The receipt is permanent.",
+			hint: "On the lawn across the lagoon from the great domed rotunda."
+		},
+		{
+			id: "liquidity-pool",
+			set: "crypto",
+			x: -10397.8,
+			z: 1633,
+			district: "Outer Richmond",
+			name: "Liquidity Pool",
+			line: "Deep in the brochure, ankle-high on the day everyone wanted out. The baths down the hill still hold water.",
+			hint: "At the end of the parking road above the old baths at Lands End."
+		},
+		{
+			id: "tulip-bulb",
+			set: "crypto",
+			x: -10196,
+			z: 2794.7,
+			district: "Golden Gate Park",
+			name: "One Tulip Bulb",
+			line: "Kept on a trader's desk as a warning from 1637. In 2021 he sold it as a collectible. For coins.",
+			hint: "Beside the old windmill at the ocean end of the big park."
+		},
+		{
+			id: "moon-rocket",
+			set: "crypto",
+			x: 646,
+			z: 2688,
+			foot: true,
+			district: "Mission Bay",
+			name: "'To the Moon' Model Rocket",
+			line: "Launched in November 2021 to great applause. Recovered forty feet from the pad.",
+			hint: "On the shore by the public boat launch, south of the ballpark."
+		},
+		{
+			id: "diamond-hands",
+			set: "crypto",
+			x: -4199.5,
+			z: 5433.9,
+			district: "Noe Valley",
+			name: "Foam Diamond Hands",
+			line: "For holding on, no matter what. The owner held on, no matter what. That is the whole story.",
+			hint: "At the dead end on the hill where the streets are named for gemstones."
+		},
+		{
+			id: "minted-token",
+			set: "crypto",
+			x: -2863,
+			z: 2749,
+			district: "Hayes Valley",
+			name: "Self-Minted Token",
+			line: "Its founder issued a billion of these and kept nine hundred million, for alignment. The building up the rock does this properly.",
+			hint: "On Hermann Street, below the windowless mint on the rock."
+		},
+		{
+			id: "mining-rig",
+			set: "crypto",
+			x: 845.9,
+			z: 4574.1,
+			district: "Potrero Hill",
+			name: "Six-Fan Mining Rig",
+			line: "Ran for fourteen months in a garage and earned eleven dollars. The power bill is kept elsewhere, as it needs its own room.",
+			hint: "Where 24th Street ends at the bay."
+		},
+		{
+			id: "chain-lettuce",
+			set: "crypto",
+			x: -1442,
+			z: 6650,
+			foot: true,
+			district: "Bernal Heights",
+			name: "Blockchain-Verified Lettuce",
+			line: "Every leaf traceable on a ledger that can never be changed. The lettuce wilted in a week. The ledger is forever.",
+			hint: "In the yard of the city's oldest farmers' market, under the freeway tangle."
+		},
+		{
+			id: "beach-deed",
+			set: "crypto",
+			x: -7913.6,
+			z: 356,
+			district: "Presidio",
+			name: "Deed to a Virtual Beach House",
+			line: "Oceanfront, in a world that was going to replace this one. The ocean never loaded. The real one is behind you.",
+			hint: "At the end of the road down to the beach, west of the bridge."
+		},
+		{
+			id: "agi-clock",
+			set: "ai",
+			x: -6611,
+			z: 7858,
+			foot: true,
+			district: "West of Twin Peaks",
+			name: "'AGI in 18 Months' Clock",
+			line: "Counts down from eighteen months. It starts again every time someone reads it. It just did.",
+			hint: "In the middle of the ring road built around a giant sundial."
+		},
+		{
+			id: "small-model",
+			set: "ai",
+			x: -8877,
+			z: 2634.1,
+			district: "Golden Gate Park",
+			name: "Small Language Model",
+			line: "Runs on a phone, knows forty words and is confident about all of them. Found where the other small models sail.",
+			hint: "On the road beside the model-boat lake in the big park."
+		},
+		{
+			id: "circular-deal",
+			set: "ai",
+			x: -7461.2,
+			z: 8637.8,
+			district: "Lakeshore",
+			name: "Circular Deal Term Sheet",
+			line: "A invests in B, B buys chips from C, C invests in A. Everyone books revenue. Follow the money and you arrive back here.",
+			hint: "On the wide circle where six streets meet, south of the university."
+		},
+		{
+			id: "sticker-deck",
+			set: "ai",
+			x: -4059.8,
+			z: 4159.6,
+			district: "Twin Peaks",
+			name: "Re-Stickered Pitch Deck",
+			line: "The cover sticker says AI. Under it: crypto. Under that: mobile. Under that: dot-com. The slides have not changed.",
+			hint: "On Seward Street, at the foot of the two concrete slides."
+		},
+		{
+			id: "pickaxe",
+			set: "ai",
+			x: -3780.7,
+			z: 5727,
+			district: "Noe Valley",
+			name: "Commemorative Pickaxe",
+			line: "In a gold rush, sell pickaxes. This one is back-ordered until spring and the miners are paying double.",
+			hint: "At the dead end of Gold Mine Drive."
+		},
+		{
+			id: "context-window",
+			set: "ai",
+			x: -1621,
+			z: 377,
+			foot: true,
+			district: "Nob Hill",
+			name: "Context Window",
+			line: "Holds four thousand words, then quietly forgets the first ones. The rose window next door has told the same story for sixty years.",
+			hint: "In the little park on top of Nob Hill, beside the cathedral."
+		},
+		{
+			id: "stealth-startup",
+			set: "ai",
+			x: -4563,
+			z: 3574,
+			foot: true,
+			district: "Haight Ashbury",
+			name: "Stealth Startup",
+			line: "We cannot tell you what this is. Neither can the founders. Seed round: forty million.",
+			hint: "In the middle of the little loop at the very top of Upper Terrace."
+		},
+		{
+			id: "runway",
+			set: "ai",
+			x: -6012,
+			z: -858,
+			foot: true,
+			district: "Presidio",
+			name: "Eighteen Months of Runway",
+			line: "Measured in March. Measured again in April, after the compute bill: nine weeks. It is grass now.",
+			hint: "Out on the grass of the old airfield by the bay."
+		},
+		{
+			id: "twin-agents",
+			set: "ai",
+			x: -2232,
+			z: 8532,
+			foot: true,
+			district: "McLaren Park",
+			name: "Two Negotiating Agents",
+			line: "Each was told to get the best price and never give way. This is day 412. They remain very polite.",
+			hint: "Uphill from Mansell Street, in front of the two big round water tanks."
+		},
+		{
+			id: "prompt-diploma",
+			set: "ai",
+			x: -2071.2,
+			z: 7690,
+			district: "Portola",
+			name: "Master of Prompt Engineering",
+			line: "Awarded in 2023 for asking nicely. The job it led to was automated in 2024 by a model that asks itself.",
+			hint: "At the dead end of Yale Street, among the streets named for colleges."
+		}
+	].map(Object.freeze));
+	Object.freeze([
+		25,
+		50,
+		75,
+		100
+	]);
+	Object.freeze([
+		1,
+		5,
+		10,
+		25,
+		50,
+		75,
+		100
+	]);
+	Object.freeze({
+		1: 5e3,
+		5: 1e4,
+		10: 2e4,
+		25: 4e4,
+		50: 6e4,
+		75: 8e4,
+		100: 1e5
+	});
+	Object.freeze({
+		25: .1,
+		50: .2,
+		75: .3,
+		100: 1
+	});
+	Object.freeze({
+		centsPerKm: 1e3,
+		min: 1e4,
+		max: 1e5,
+		round: 5e3
+	});
+	Object.freeze({
+		blocks: 3,
+		metres: 300
+	});
+	//#endregion
+	//#region waterfront/career/rewards.mjs
+	/** The order a driver meets the prizes in: the ranks, then the city, then the relic sets by era, then all. */
+	var RULE_ORDER = Object.freeze({
+		rank: 0,
+		city: 1,
+		"relic-set": 2,
+		"relic-all": 3
+	});
+	var SET_ORDER = new Map(SETS.map((s, i) => [s.id, i]));
+	var step = (it) => it.earn.by === "rank" ? it.earn.rank : it.earn.by === "city" ? it.earn.percent : it.earn.by === "relic-set" ? SET_ORDER.get(it.earn.set) ?? 99 : 0;
+	/** Every prize, in the order a driver meets them. */
+	var PRIZES = Object.freeze([...EARNED].sort((a, b) => RULE_ORDER[a.earn.by] - RULE_ORDER[b.earn.by] || step(a) - step(b)));
+	/** The rank prizes after rank `from`, up to and with rank `to` (several ranks at once, as back pay brings them). */
+	var rankPrizes = (from, to) => PRIZES.filter((it) => it.earn.by === "rank" && it.earn.rank > from && it.earn.rank <= to);
+	/** The relic sets done for the relics found (`found`: any iterable of relic ids): { sets: Set of set ids, all }. */
+	function relicSets(found) {
+		const have = found instanceof Set ? found : new Set(found ?? []);
+		const sets = /* @__PURE__ */ new Set();
+		let all = RELICS.length > 0;
+		for (const s of SETS) {
+			let done = false;
+			for (const r of RELICS) {
+				if (r.set !== s.id) continue;
+				if (!have.has(r.id)) {
+					done = false;
+					break;
+				}
+				done = true;
+			}
+			if (done) sets.add(s.id);
+		}
+		for (const r of RELICS) if (!have.has(r.id)) {
+			all = false;
+			break;
+		}
+		return {
+			sets,
+			all
+		};
+	}
+	/**
+	* Whether the rule of prize `it` holds for `facts`: { rank (the highest rank settled), relics ({ sets, all } from
+	* relicSets, or the found ids), city (the percent of the city's streets driven, or null when not known) }.
+	*/
+	function holds(it, facts = {}) {
+		const e = it?.earn;
+		if (!e) return false;
+		const relics = facts.relics && typeof facts.relics === "object" && "sets" in facts.relics ? facts.relics : relicSets(facts.relics ?? []);
+		switch (e.by) {
+			case "rank": return Number.isFinite(facts.rank) && facts.rank >= e.rank;
+			case "relic-set": return relics.sets.has(e.set);
+			case "relic-all": return relics.all;
+			case "city": return Number.isFinite(facts.city) && facts.city >= e.percent;
+			default: return false;
+		}
+	}
+	/** "Marine layer pearl paint", "Dial-up horn". */
+	var prizeName = (it) => it.name + " " + it.kind;
+	/** Where a prize is: the garage, on its tab. */
+	var whereText = (it) => "In the garage, " + (it.kind === "paint" ? "Paint" : "Horn");
+	var nb = (text) => String(text).replace(/ /g, "\xA0");
+	/**
+	* What the note of a new rank says, one line and at most six words (issue 489): "Rank 4 · +$100", with a prize
+	* "Rank 6 · +$150 · New paint", with several "Rank 12 · +$450 · 4 prizes" (`cash`: the rank's cash as text, or '').
+	* A narrow card breaks it only after a dot.
+	*/
+	function rankText(rank, items = [], cash = "") {
+		const prize = items.length > 1 ? items.length + " prizes" : items.length ? "New " + items[0].kind : "";
+		return [
+			"Rank " + rank,
+			cash,
+			prize
+		].filter(Boolean).map(nb).join(" · ");
+	}
+	/**
+	* The note for prizes from a relic set, the city or the catch-up at the start: { label, title, line }.
+	* `why`: { by: 'relic-set', name } | { by: 'relic-all' } | { by: 'city', percent } | { by: 'catch-up' }.
+	*/
+	function prizeNote(items, why = { by: "catch-up" }) {
+		if (!items.length) return null;
+		const one = items.length === 1 ? items[0] : null;
+		return {
+			label: why.by === "relic-set" ? why.name + " set · prize" : why.by === "relic-all" ? "Every relic · prize" : why.by === "city" ? why.percent + "% of the city · prize" : "Career · " + (one ? "a prize" : "prizes"),
+			title: one ? prizeName(one) + " is yours" : items.length + " prizes are yours",
+			line: one ? whereText(one) : why.by === "catch-up" ? "For what you have done so far · in the garage" : "In the garage"
+		};
+	}
+	//#endregion
+	//#region waterfront/career/prizes.mjs
+	/** Ticks between two looks at the city after a new street, and between two looks while the count is not ready. */
+	var CITY_EVERY = 30;
+	var CITY_POLL = 120;
+	/** Ticks between two tries of the catch-up while the garage's door is missing; it stops trying after this many. */
+	var RETRY_EVERY = 300;
+	var RETRIES = 40;
+	/** How long a prize's note stays (ms): long enough to read its name and where it is. */
+	var PRIZE_NOTE_MS = 5600;
+	/**
+	* door()        the progress hook (globalThis.fogCityProgress) or null
+	* rank()        the highest rank whose cash is paid (the career record's `paid`)
+	* relicIds()    the relic ids found (the career record's and the relics' own record)
+	* city()        the percent of the city's streets driven, or null while it is not known
+	* note(n)       a HUD note (ctx.notes.note)
+	* sets          the relic sets (relics.mjs SETS), for the words and the tone of a set's note
+	*/
+	function createPrizes({ door = () => null, rank = () => 1, relicIds = () => [], city = () => null, note = () => {}, sets = [] }) {
+		const done = /* @__PURE__ */ new Set();
+		const granted = [];
+		let relicDirty = false, streetDirty = false, cityKnown = false, cityDone = false, cityWait = 0, waiting = false, retryWait = 0, retries = 0;
+		const CITY = PRIZES.filter((it) => it.earn.by === "city");
+		const setOf = new Map(sets.map((s) => [s.id, s]));
+		/** Grant each of `items` through the door: the ones that were new. Without a door nothing, and the catch-up waits. */
+		function grant(items) {
+			const out = [];
+			for (const it of items) {
+				if (done.has(it.id)) continue;
+				const d = door();
+				if (!d?.grant) {
+					waiting = true;
+					break;
+				}
+				let added = false;
+				try {
+					added = d.grant(it.kind, it.id, "career") === true;
+				} catch {
+					waiting = true;
+					break;
+				}
+				done.add(it.id);
+				if (added) {
+					out.push(it);
+					granted.push(it.id);
+				}
+			}
+			return out;
+		}
+		const cityNow = () => {
+			try {
+				const c = city();
+				return Number.isFinite(c) ? c : null;
+			} catch {
+				return null;
+			}
+		};
+		const relicsNow = () => {
+			try {
+				return relicSets(relicIds() ?? []);
+			} catch {
+				return relicSets([]);
+			}
+		};
+		function say(items, why, tone) {
+			const words = prizeNote(items, why);
+			if (!words) return;
+			try {
+				note({
+					kind: "rank",
+					key: "prize:" + items.map((it) => it.id).join("+"),
+					...words,
+					glyph: "★",
+					tone,
+					priority: why.by === "city" && why.percent < 25 ? 1 : 2,
+					ms: PRIZE_NOTE_MS
+				});
+			} catch {}
+		}
+		/** What a save already earned (see the header). Returns the new grants. */
+		function catchUp() {
+			waiting = false;
+			const c = cityNow();
+			if (c !== null) cityKnown = true;
+			const facts = {
+				rank: rank(),
+				relics: relicsNow(),
+				city: c
+			};
+			const fresh = grant(PRIZES.filter((it) => !done.has(it.id) && holds(it, facts)));
+			say(fresh, { by: "catch-up" }, "gold");
+			cityDone = CITY.every((it) => done.has(it.id));
+			return fresh;
+		}
+		/** The prizes of ranks after `from` up to `to`, granted now: the new ones, for the rank-up note. */
+		const forRanks = (from, to) => grant(rankPrizes(from, to));
+		function checkRelics() {
+			const facts = { relics: relicsNow() };
+			for (const it of PRIZES) {
+				if (done.has(it.id) || it.earn.by !== "relic-set" && it.earn.by !== "relic-all" || !holds(it, facts)) continue;
+				const fresh = grant([it]);
+				if (!fresh.length) continue;
+				const set = setOf.get(it.earn.set);
+				say(fresh, it.earn.by === "relic-set" ? {
+					by: "relic-set",
+					name: it.earn.name
+				} : { by: "relic-all" }, set?.tone ?? "gold");
+			}
+		}
+		function checkCity() {
+			const c = cityNow();
+			if (c === null) return false;
+			cityKnown = true;
+			for (const it of CITY) {
+				if (done.has(it.id) || !holds(it, { city: c })) continue;
+				const fresh = grant([it]);
+				if (fresh.length) say(fresh, {
+					by: "city",
+					percent: it.earn.percent
+				}, "mint");
+			}
+			cityDone = CITY.every((it) => done.has(it.id));
+			return true;
+		}
+		/** Once a frame with the sim ticks since the last one. Cheap when nothing happened: a few flags. */
+		function frame(ticks = 0) {
+			if (relicDirty) {
+				relicDirty = false;
+				checkRelics();
+			}
+			if (!cityDone && (streetDirty || !cityKnown)) {
+				cityWait += ticks;
+				if (cityWait >= (streetDirty && cityKnown ? CITY_EVERY : CITY_POLL)) {
+					cityWait = 0;
+					if (checkCity()) streetDirty = false;
+				}
+			}
+			if (waiting && retries < RETRIES) {
+				retryWait += ticks;
+				if (retryWait >= RETRY_EVERY) {
+					retryWait = 0;
+					retries++;
+					if (door()?.grant) catchUp();
+				}
+			}
+		}
+		return {
+			catchUp,
+			forRanks,
+			frame,
+			relicFound() {
+				relicDirty = true;
+			},
+			streetDriven() {
+				streetDirty = true;
+			},
+			/** For tests and pictures. */
+			info: () => ({
+				granted: [...granted],
+				owned: [...done],
+				cityKnown,
+				cityDone,
+				waiting,
+				retries
+			})
+		};
+	}
+	/**
+	* The relic ids found, from the relics' own record in storage ('fog-city-relics.v1': { v: 1, found: { id: time } }),
+	* read only when asked (a relic found, the catch-up). Anything unreadable gives none.
+	*/
+	function storedRelicIds(storage) {
+		try {
+			const raw = JSON.parse(storage?.getItem("fog-city-relics.v1") ?? "null");
+			return raw && raw.v === 1 && raw.found && typeof raw.found === "object" && !Array.isArray(raw.found) ? Object.keys(raw.found) : [];
+		} catch {
+			return [];
+		}
+	}
+	//#endregion
+	//#region visionos/core/career-session.mjs
+	/**
+	* index.js `const EARNING = Object.freeze([...])` (every event on the bus but the career's own `rank`) and
+	* `const SAVE_EVERY = 1.2;`; chip.js's gain shows for 1900 ms (`gainUntil = now + 1900`) and its bar moves in
+	* steps of 1/200 (`Math.round(s.progress * 200) / 200`).
+	*/
+	var CAREER = Object.freeze({
+		earning: Object.freeze([
+			"fare",
+			"race",
+			"challenge",
+			"postcard",
+			"daily",
+			"flow",
+			"street",
+			"district",
+			"relic",
+			"gig",
+			"request",
+			"happening",
+			"feat",
+			"regular",
+			"lost",
+			"grip",
+			"viewer",
+			"angel",
+			"coldchain",
+			"mixer",
+			"mission"
+		]),
+		saveEvery: 1.2,
+		gainMs: 1900,
+		barSteps: 200
+	});
+	/**
+	* chip.js createChip without its page: what it shows (the rank, the bar), the gain beside it and the glows, timed on
+	* `ms()`. `version` moves when anything the app draws changes; `gains` and `celebrations` count the gain's and the
+	* glow's animations (the page's `gainEl.animate`, `glow.animate`).
+	*/
+	function createCareerChip(ms) {
+		let shown = {
+			rank: 0,
+			title: "",
+			p: -1
+		}, pending = 0, gainUntil = 0, ups = 0, gains = 0, version = 0, aria = "";
+		/** chip.js set(s): writes only what changed. */
+		function set(s) {
+			if (s.rank !== shown.rank || s.title !== shown.title) {
+				aria = "Career: rank " + s.rank + ", " + s.title + (s.next ? ", " + count$1(s.next.need) + " XP to the next rank" : "") + ".";
+				version++;
+			}
+			const p = Math.round(s.progress * CAREER.barSteps) / CAREER.barSteps;
+			if (p !== shown.p) version++;
+			shown = {
+				rank: s.rank,
+				title: s.title,
+				p
+			};
+		}
+		/** chip.js gain(xp): "+120" beside the box for a moment; gains that follow each other add up while it shows. */
+		function gain(xp) {
+			if (!(xp > 0)) return;
+			const now = ms();
+			pending = now < gainUntil ? pending + xp : xp;
+			gainUntil = now + CAREER.gainMs;
+			gains++;
+			version++;
+		}
+		/** chip.js celebrate(): a new rank, the star turns and the box glows gold, once. */
+		function celebrate() {
+			ups++;
+			version++;
+		}
+		return {
+			set,
+			gain,
+			celebrate,
+			version: () => version,
+			/** chip.js info(), with the gain's words and time left (ms), the animations' counts and the chip's spoken words (its aria-label). */
+			info: () => {
+				const now = ms();
+				const showing = now < gainUntil;
+				return {
+					rank: shown.rank,
+					title: shown.title,
+					progress: shown.p,
+					gain: showing ? pending : 0,
+					gainText: showing ? "+" + count$1(pending) : "",
+					gainLeft: Math.max(0, gainUntil - now),
+					gains,
+					celebrations: ups,
+					aria
+				};
+			}
+		};
+	}
+	/**
+	* The career on the drive, made as loops/index.js attaches it. `host`: { storage (the drive's store), meter ({ adjust(id,
+	* cents), read() }: the wallet), on(fn, types) (the bus), emit(type, detail) (the bus), note(n) (the notes: ctx.notes.note),
+	* door() (the garage's progress door: { grant(kind, id, source) }, fogCityProgress), challenges() (the Playground's list:
+	* [{ id, name }]), roads (the drive's street graph), ms() (the drive's clock, ms), now() (the wall clock written with the
+	* back pay) }.
+	*/
+	function createCareerSession(host) {
+		const career = createCareer(host.storage ?? null, { now: host.now ?? (() => 0) });
+		const districts = /* @__PURE__ */ new Map();
+		let challenges = null;
+		const env = {
+			limits: {
+				blocks: Infinity,
+				names: Infinity
+			},
+			districtName: (id) => districts.get(id) ?? null,
+			challengeName(id) {
+				if (!challenges?.has(id)) try {
+					challenges = new Map(host.challenges().map((c) => [c.id, c.name]));
+				} catch {
+					challenges ??= /* @__PURE__ */ new Map();
+				}
+				return challenges.get(id) ?? null;
+			}
+		};
+		const countCity = () => {
+			const edges = host.roads?.edges ?? [];
+			if (!edges.length) return;
+			const names = /* @__PURE__ */ new Set();
+			for (const e of edges) if (e.name) names.add(e.name);
+			env.limits = {
+				blocks: edges.length,
+				names: Math.max(1, names.size)
+			};
+		};
+		countCity();
+		const say = (n) => host.note?.(n);
+		const prizes = createPrizes({
+			door: () => host.door?.() ?? null,
+			rank: () => career.get().paid,
+			relicIds: () => [...Object.keys(career.get().relics ?? {}), ...storedRelicIds(host.storage ?? null)],
+			city: () => null,
+			note: (n) => say(n),
+			sets: SETS
+		});
+		const chip = createCareerChip(host.ms ?? (() => 0));
+		chip.set(standing(career.get().xp));
+		let changed = false, party = 0, sinceSave = 0, lastUp = null, last = null;
+		host.on((e) => {
+			const got = career.take(e.type, e, env);
+			if (e.type === "relic") prizes.relicFound();
+			else if (e.type === "street") prizes.streetDriven();
+			if (!got) return;
+			chip.gain(got.xp);
+			last = got;
+			changed = true;
+		}, CAREER.earning);
+		let paidBack = null;
+		if (!career.get().backPay) {
+			try {
+				paidBack = backPay(readOld({
+					wallet: host.meter?.read?.() ?? null,
+					storage: host.storage ?? null,
+					hooks: {}
+				}));
+			} catch {
+				paidBack = null;
+			}
+			career.backPay(paidBack ?? { xp: 0 });
+			if (paidBack?.xp > 0) {
+				say({
+					kind: "rank",
+					title: "Back pay: " + count$1(paidBack.xp) + " XP",
+					line: "For your earlier driving",
+					glyph: "★",
+					tone: "gold",
+					priority: 2
+				});
+				changed = true;
+			}
+		}
+		if (standing(career.get().xp).rank > career.get().paid) changed = true;
+		try {
+			prizes.catchUp();
+		} catch {}
+		/** One or more new ranks: the cash, the events, the note. The chip's glow waits for a calm moment (frame). */
+		function settle(s) {
+			const from = career.get().paid, to = s.rank;
+			const cents = rewardBetween(from, to);
+			career.setPaid(to);
+			for (let n = from + 1; n <= to; n++) {
+				try {
+					Promise.resolve(host.meter?.adjust?.("rank:" + n, rewardCents(n))).catch(() => {});
+				} catch {}
+				host.emit?.("rank", {
+					rank: n,
+					title: titleOf(n),
+					xp: s.xp
+				});
+			}
+			let won = [];
+			try {
+				won = prizes.forRanks(from, to);
+			} catch {
+				won = [];
+			}
+			say({
+				kind: "rank",
+				label: "",
+				title: rankText(to, won, cents ? "+" + money(cents) : ""),
+				glyph: String(to),
+				tone: "gold",
+				priority: 2
+			});
+			party = to;
+			lastUp = {
+				from,
+				to,
+				cents,
+				prizes: won.map((it) => it.id)
+			};
+		}
+		/** index.js frame(f): `f` { dt, ticks, state } as loops/index.js hands it (the loops' state of this frame). */
+		function frame(f) {
+			if (changed) {
+				changed = false;
+				const s = standing(career.get().xp);
+				chip.set(s);
+				if (s.rank > career.get().paid) settle(s);
+			}
+			if (party && !f.state.hold) {
+				party = 0;
+				chip.celebrate();
+			}
+			prizes.frame(f.ticks);
+			sinceSave += f.dt;
+			if (sinceSave >= CAREER.saveEvery && career.dirty()) {
+				sinceSave = 0;
+				career.save();
+			}
+		}
+		const saveNow = () => {
+			if (career.dirty()) career.save();
+		};
+		return {
+			frame,
+			flush: saveNow,
+			chip: () => chip.info(),
+			version: () => chip.version(),
+			/** index.js summary(): the rank and the XP. */
+			summary() {
+				const s = standing(career.get().xp);
+				return [{
+					id: "rank",
+					label: "Rank",
+					value: s.rank,
+					of: MAX_RANK,
+					detail: s.title
+				}, {
+					id: "xp",
+					label: "XP",
+					value: s.xp,
+					detail: s.next ? count$1(s.next.need) + " to " + s.next.title : "The top rank"
+				}];
+			},
+			/** index.js info(), less the page's chip, panel and menu button; with the last XP line taken. */
+			info() {
+				const r = career.get(), s = standing(r.xp);
+				return {
+					xp: s.xp,
+					rank: s.rank,
+					title: s.title,
+					next: s.next,
+					progress: s.progress,
+					log: r.log.map((l) => ({
+						kind: l.k,
+						label: l.l,
+						detail: l.d,
+						xp: l.x,
+						count: l.n
+					})).reverse(),
+					paid: r.paid,
+					backPay: r.backPay ? {
+						...r.backPay,
+						parts: paidBack?.parts ?? null
+					} : null,
+					counts: { ...r.counts },
+					by: { ...r.by },
+					lastUp,
+					storage: career.persistent(),
+					limits: { ...env.limits },
+					prizes: prizes.info(),
+					last
+				};
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/hud-notes/queue.mjs
+	var NOTE_MS = Object.freeze([
+		2600,
+		3400,
+		5200
+	]);
+	var clampPriority = (p) => Math.max(0, Math.min(2, Number.isFinite(p) ? Math.round(p) : 1));
+	function createNoteQueue() {
+		let waiting = [], showing = null, seq = 0;
+		/** Add a note at time `t`. Returns the note as queued (with its defaults), or null when it has no title. */
+		function push(note, t) {
+			if (!note || typeof note.title !== "string" || !note.title.trim()) return null;
+			const priority = clampPriority(note.priority ?? 1);
+			const n = {
+				kind: "info",
+				tone: "gold",
+				line: "",
+				glyph: "",
+				...note,
+				priority,
+				ms: Math.max(800, note.ms ?? NOTE_MS[priority]),
+				since: t,
+				count: 1,
+				seq: seq++
+			};
+			if (n.key) {
+				const same = waiting.findIndex((w) => w.key === n.key);
+				if (same >= 0) {
+					n.count = waiting[same].count + 1;
+					n.since = waiting[same].since;
+					n.seq = waiting[same].seq;
+					waiting[same] = n;
+					return n;
+				}
+			}
+			waiting.push(n);
+			while (waiting.length > 8) {
+				const low = Math.min(...waiting.map((w) => w.priority));
+				waiting.splice(waiting.findIndex((w) => w.priority === low), 1);
+			}
+			return n;
+		}
+		/**
+		* The note to show at time `t`: the one on screen until its time is up, then the next by priority and age.
+		* `hold` (the game is busy): the note on screen stays its time, nothing new starts.
+		* `covered`: a card or a caption stands in the note's place. A note that was not read yet waits for its turn again (one
+		* that was only good at its moment does not).
+		*/
+		function tick(t, { hold = false, covered = false } = {}) {
+			if (showing && t >= showing.until) showing = null;
+			if (showing && covered && t - showing.shown < 1500) {
+				if (!showing.moment) waiting.push(showing);
+				showing = null;
+			}
+			waiting = waiting.filter((w) => w.priority > 0 || t - w.since < 2e4);
+			if (!showing && !hold && !covered && waiting.length) {
+				waiting.sort((a, b) => b.priority - a.priority || a.seq - b.seq);
+				const next = waiting.shift();
+				showing = {
+					...next,
+					shown: t,
+					until: t + next.ms
+				};
+			}
+			return showing;
+		}
+		/** The player has done what the notes with this key say, or it is no longer so: they go, from the screen too. */
+		function drop(key) {
+			if (!key) return;
+			waiting = waiting.filter((w) => w.key !== key);
+			if (showing?.key === key) dismiss();
+		}
+		/** Take the note off the screen now (the player tapped it, or the HUD went away). */
+		function dismiss() {
+			showing = null;
+		}
+		const clear = () => {
+			waiting = [];
+			dismiss();
+		};
+		return {
+			push,
+			tick,
+			drop,
+			dismiss,
+			clear,
+			size: () => waiting.length,
+			current: () => showing
+		};
+	}
+	//#endregion
+	//#region visionos/core/loop-notes.mjs
+	/** hud-notes/index.js `const TONES = Object.freeze({ gold: '#f7c774', ... })`, the card's accent by the note's tone. */
+	var NOTE_TONES = Object.freeze({
+		gold: "#f7c774",
+		mint: "#96f3d1",
+		violet: "#b99bff",
+		blue: "#62b8ff",
+		coral: "#ff8a6b",
+		pink: "#ff5fb4"
+	});
+	/** hud-notes/index.js `const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', ... })`, the small line over the title. */
+	var NOTE_LABELS = Object.freeze({
+		rank: "Career",
+		gig: "Gig",
+		street: "Streets",
+		district: "Streets",
+		relic: "Relic",
+		flow: "Flow",
+		challenge: "Challenge",
+		info: ""
+	});
+	/**
+	* The notes: note(n, ms) queues (hud-notes/index.js `note(n)`: `queue.push(n, performance.now())`); frame(ms, { hold,
+	* covered }) is its layer's frame; card() is what the card shows now, or null; version moves each time another note
+	* comes up or the card goes.
+	*/
+	function createLoopNotes() {
+		const queue = createNoteQueue();
+		let shownSeq = -1, version = 0, shown = 0;
+		let card = null;
+		function draw(n) {
+			if (!n) {
+				if (card) {
+					card = null;
+					version++;
+				}
+				shownSeq = -1;
+				return;
+			}
+			if (n.seq === shownSeq) return;
+			shownSeq = n.seq;
+			const label = n.label ?? NOTE_LABELS[n.kind] ?? "";
+			card = {
+				seq: n.seq,
+				kind: n.kind,
+				label,
+				title: n.title,
+				line: n.line ?? "",
+				glyph: n.glyph ?? "",
+				tone: NOTE_TONES[n.tone] ?? NOTE_TONES.gold,
+				count: n.count,
+				ms: n.ms
+			};
+			shown++;
+			version++;
+		}
+		return {
+			note: (n, ms) => queue.push(n, ms),
+			/** hud-notes/index.js `const frame = (ms) => { ...; draw(queue.tick(ms, { hold, covered: under })); ... }` */
+			frame(ms, { hold = false, covered = false } = {}) {
+				draw(queue.tick(ms, {
+					hold: Boolean(hold),
+					covered: Boolean(covered)
+				}));
+			},
+			card: () => card,
+			version: () => version,
+			drop: (key) => queue.drop(key),
+			dismiss: () => queue.dismiss(),
+			clear: () => queue.clear(),
+			/** hud-notes/index.js api.info(), and how many notes have come up. */
+			info: () => ({
+				showing: queue.current() ? {
+					title: queue.current().title,
+					line: queue.current().line,
+					kind: queue.current().kind,
+					count: queue.current().count
+				} : null,
+				waiting: queue.size(),
+				shown
+			})
+		};
+	}
+	Object.freeze([
+		"fare",
+		"race",
+		"challenge",
+		"postcard",
+		"daily",
+		"flow",
+		"street",
+		"district",
+		"relic",
+		"gig",
+		"rank",
+		"request",
+		"happening",
+		"feat",
+		"regular",
+		"lost",
+		"grip",
+		"viewer",
+		"angel",
+		"coldchain",
+		"mixer",
+		"mission"
+	]);
+	var KEEP = 60;
+	/** A bus of its own (tests); the game uses the shared one below. `now` gives the event's time. */
+	function createGameEvents(now = () => Date.now()) {
+		const listeners = /* @__PURE__ */ new Set();
+		const recent = [];
+		function emit(type, detail = {}) {
+			if (typeof type !== "string" || !type) return null;
+			const event = Object.freeze({
+				...detail,
+				type,
+				at: now()
+			});
+			recent.push(event);
+			if (recent.length > KEEP) recent.shift();
+			for (const fn of [...listeners]) try {
+				fn(event);
+			} catch (error) {
+				console.warn("[game-events] listener", type, error);
+			}
+			return event;
+		}
+		/** Listen to every event (or only `types`). Returns the function that stops it. */
+		function on(fn, types = null) {
+			if (typeof fn !== "function") return () => {};
+			const wanted = types ? new Set([].concat(types)) : null;
+			const wrapped = wanted ? (e) => {
+				if (wanted.has(e.type)) fn(e);
+			} : fn;
+			listeners.add(wrapped);
+			return () => listeners.delete(wrapped);
+		}
+		return {
+			emit,
+			on,
+			recent: (n = KEEP) => recent.slice(-n),
+			count: () => listeners.size
+		};
+	}
+	var shared = createGameEvents();
+	shared.emit;
+	shared.on;
+	shared.recent;
 	//#endregion
 	//#region waterfront/tire-feedback.mjs
 	var clamp01$1 = (value) => Math.max(0, Math.min(1, value));
@@ -175217,7 +177319,7 @@ off: 1200 });
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 95;
+	var CORE_VERSION = 96;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -175643,7 +177745,10 @@ off: 1200 });
 		"garage",
 		"garageVersion",
 		"flow",
-		"flowVersion"
+		"flowVersion",
+		"rank",
+		"careerVersion",
+		"noteVersion"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -178003,6 +180108,7 @@ off: 1200 });
 		let padDriving = false, nextPulse = 0;
 		let handsOn = "keys";
 		const deviceKept = {};
+		for (const [key, text] of Object.entries(options.kept ?? {})) if (typeof text === "string") deviceKept[key] = text;
 		const hintStore = {
 			getItem: (k) => deviceKept[k] ?? null,
 			setItem: (k, text) => {
@@ -178078,25 +180184,35 @@ off: 1200 });
 			storage: hintStore,
 			meter: walletMeter
 		}) : null;
-		let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null;
+		const bus = createGameEvents(() => playgroundWall);
+		const loopMs = () => runMs(tick ?? 0, DT$1);
+		const notes = harness || options.notes === false ? null : createLoopNotes();
+		let loopSounds = null, loopsNow = null, loopPad = null, loopsTick = null, loopsRaced = false, finishShowEnd = -1, parkNoteEnd = -1;
+		const career = harness || options.career === false ? null : createCareerSession({
+			storage: hintStore,
+			meter: ownMeter ? walletMeter : null,
+			on: bus.on,
+			emit: bus.emit,
+			note: (n) => notes?.note(n, loopMs()),
+			door: () => garage,
+			challenges: () => playground?.markers() ?? [],
+			roads,
+			ms: loopMs,
+			now: () => playgroundWall
+		});
 		const flow = harness || options.flow === false ? null : createFlowSession({
 			roads,
 			storage: hintStore,
 			meter: ownMeter ? walletMeter : null,
 			now: () => playgroundWall,
-			emit: (type, detail) => {
-				loopSounds?.on({
-					...detail,
-					type
-				});
-				options.flowEmit?.(type, detail);
-			}
+			emit: bus.emit
 		});
 		loopSounds = flow && options.loopSounds !== false ? createLoopSounds({
 			chain: () => flow.chain(),
 			line: () => Boolean(bayFm?.line),
 			pad: () => loopPad
 		}) : null;
+		if (loopSounds) bus.on((e) => loopSounds.on(e), LOOP_EVENTS);
 		let getawayDice = 2654435769;
 		const getawayRand = () => {
 			getawayDice = getawayDice + 2654435769 | 0;
@@ -178476,6 +180592,7 @@ off: 1200 });
 				street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),
 				traffic,
 				progress: garage,
+				emit: (type, detail) => bus.emit(type, detail),
 				onEnd: () => {
 					if (navigation !== route) legTo(route);
 				}
@@ -178556,7 +180673,9 @@ off: 1200 });
 				streets: (at, look) => streetMap?.streets(at, look) ?? null,
 				place: (at) => streetMap?.placeAt(at) ?? null,
 				signalWait: () => guide?.signalWait ?? null,
-				hands: () => handsOn
+				hands: () => handsOn,
+				emit: (type, detail) => bus.emit(type, detail),
+				tour: () => fareGuided
 			};
 		}
 		/**
@@ -178601,6 +180720,7 @@ off: 1200 });
 				pay: payLine(cents),
 				seconds: SHOW_S
 			});
+			finishShowEnd = tick + Math.round(SHOW_S / DT$1);
 			easeUntil = tick + 360;
 		}
 		/**
@@ -178620,6 +180740,7 @@ off: 1200 });
 			return eased;
 		}
 		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
+		let fareGuided = false;
 		/** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
 		const onLeg = () => parkBooked && navigation !== route;
 		/**
@@ -178672,6 +180793,7 @@ off: 1200 });
 				seconds: PARK_NOTE.againSeconds,
 				name: PARK_NOTE.againCourse
 			});
+			parkNoteEnd = tick + Math.round(PARK_NOTE.againSeconds / DT$1);
 		}
 		/**
 		* sticky/index.js leaveRace at the banner or the result (race/index.js stop, its 'end': the
@@ -178739,6 +180861,7 @@ off: 1200 });
 				seconds: PARK_NOTE.seconds,
 				name: PARK_NOTE.course
 			});
+			parkNoteEnd = tick + Math.round(PARK_NOTE.seconds / DT$1);
 			getaway?.afterLine({
 				place: r.place,
 				of: r.of,
@@ -178862,6 +180985,7 @@ off: 1200 });
 			for (const e of run.takeEvents()) events.push(e);
 		}
 		function shiftBefore(guided) {
+			fareGuided = Boolean(guided);
 			shift.pullOver(car, guided, guide.waitingFor, tick);
 			const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
 			const ask = guided && !parkBooked && run?.state() !== FARE_RUN_STATES.over;
@@ -178974,11 +181098,23 @@ off: 1200 });
 				ms: runMs(tick, DT$1)
 			};
 			playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
-			for (const e of playground.takeEvents()) events.push({
-				...e,
-				type: "playground",
-				what: e.type
-			});
+			for (const e of playground.takeEvents()) {
+				if (e.type === "result") bus.emit("challenge", {
+					id: e.id,
+					kind: e.kind,
+					district: e.district ?? null,
+					score: e.score,
+					medal: e.medal ?? null,
+					previousMedal: e.previousMedal ?? null,
+					medalUp: Boolean(e.medalUp),
+					isNew: Boolean(e.isNew)
+				});
+				events.push({
+					...e,
+					type: "playground",
+					what: e.type
+				});
+			}
 		}
 		/**
 		* One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then
@@ -179461,7 +181597,7 @@ off: 1200 });
 		* missions, the race, the Playground and the shift (the ten-minute quiet and the calm screen are not carried: never on).
 		*/
 		function stepFlow(guided) {
-			if (!flow) return;
+			if (!flow && !career && !notes) return;
 			const g = {
 				mode: guided ? "tour" : "driver",
 				car,
@@ -179485,8 +181621,39 @@ off: 1200 });
 				quiet: false,
 				calm: false
 			};
-			loopsNow = flow.step(g, look);
+			const notesHold = notes ? notesBusy() : false;
+			if (notes) notes.frame(loopMs(), {
+				hold: notesHold,
+				covered: false
+			});
+			loopsNow = loopState(g, look);
+			if (loopsNow.racing && !loopsRaced) notes?.dismiss();
+			loopsRaced = loopsNow.racing;
+			const f = {
+				dt: DT$1,
+				ticks: 1,
+				g,
+				state: loopsNow
+			};
+			if (career) career.frame(f);
+			if (options.careerGame) options.careerGame(f, {
+				ms: loopMs(),
+				notesHold
+			});
+			if (flow) flow.frame(g, loopsNow);
 			if (options.flowGame) options.flowGame(g, look);
+		}
+		/**
+		* loops/index.js attachNotes `busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') ||
+		* ...contains('finish-show') || ...contains('story-end') || Boolean(document.getElementById('sticky-finish-note')) ||
+		* Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered()`: on the drive the
+		* loops' hold (the calm screen is never on), the finish show's SHOW_S, the opening run's note (the 'park' event's seconds),
+		* the fare run's note at the top and its rating. No album, story end or card in the notes' place on the headset.
+		*/
+		function notesBusy() {
+			if (loopsNow?.hold || tick < finishShowEnd || tick < parkNoteEnd) return true;
+			const lively = run?.shown();
+			return Boolean(lively?.note) || Boolean(lively?.rating);
 		}
 		/** A controller that lies still (loop-sounds/pad.js padActive: nothing moved). */
 		const PAD_AT_REST = Object.freeze({
@@ -180390,7 +182557,10 @@ off: 1200 });
 				garageVersion: garage ? garage.version() : 0,
 				soil: trails ? trails.soilVersion() : 0,
 				flow: flow ? flow.cardState() : 0,
-				flowVersion: flow ? flow.version() : 0
+				flowVersion: flow ? flow.version() : 0,
+				rank: career ? career.chip().rank : 0,
+				careerVersion: career ? career.version() : 0,
+				noteVersion: notes ? notes.version() : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -180420,7 +182590,7 @@ off: 1200 });
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 95,
+				coreVersion: 96,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -181001,10 +183171,43 @@ off: 1200 });
 			loopSoundsState: () => loopsNow,
 			/** Flow's live chain (flow/index.js chain(): read only), or null. */
 			flowChain: () => flow ? flow.chain() : null,
-			/** Write what the flow's record has not written yet (index.js on pagehide and a hidden tab: the app has left sight). */
+			/**
+			* Write what the loops' records have not written yet (flow/index.js and career/index.js on pagehide and a hidden tab: the app
+			* has left sight): the flow's and the career's.
+			*/
 			flowFlush: () => {
 				if (flow) flow.flush();
+				if (career) career.flush();
 			},
+			/**
+			* The career's chip as the game's chip.js shows it now (career-session.mjs chip: { rank, title, progress (0 to 1, in 1/200
+			* steps), gain (the XP shown beside it, 0 when none), gainText ("+120"), gainLeft (ms it still shows), gains, celebrations
+			* (the gain's and the glow's animations so far), aria (its spoken words) }), with its version, or null without the career.
+			*/
+			careerText: () => career ? {
+				version: career.version(),
+				...career.chip()
+			} : null,
+			/** What the career knows (career/index.js info(), less the page's chip, panel and menu button), or null. */
+			careerInfo: () => career ? career.info() : null,
+			/** The career's rows (career/index.js summary(): the rank and the XP), or null. */
+			careerSummary: () => career ? career.summary() : null,
+			/**
+			* The note the game's HUD shows now (loop-notes.mjs card: { seq, kind, label, title, line, glyph, tone (its colour), count,
+			* ms }), with the notes' version, or null without the notes. `card` is null while no note is up.
+			*/
+			noteText: () => notes ? {
+				version: notes.version(),
+				card: notes.card()
+			} : null,
+			/** What the notes know (hud-notes/index.js info(): the note up and how many wait), or null. */
+			notesInfo: () => notes ? notes.info() : null,
+			/** The drive's bus's last events (game-events.mjs recent(): `{ ...detail, type, at }`, the oldest first). */
+			gameEvents: (n = 60) => bus.recent(n),
+			/** Hear the game's bus as the page's modules hear it (game-events.mjs onGameEvent: `fn(e)` for each event of `types`). */
+			onGameEvent: (fn, types) => bus.on(fn, types),
+			/** The loops' clock now, in ms (the page's performance.now() for the career, the notes and the loops' sounds). */
+			loopsMs: () => loopMs(),
 			/** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
 			garageKey: (k) => Boolean(garage?.key(String(k))),
 			/** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */
@@ -181984,10 +184187,17 @@ off: 1200 });
 			garageText: () => JSON.stringify(core.garageText()),
 			/** The free-roam flow's card (core/flow-session.mjs card), as JSON text or "null"; read when the frame's flowVersion moves. */
 			flowText: () => JSON.stringify(core.flowText()),
-			/** The flow's record written now (flow/index.js on pagehide): the app has left sight. */
+			/** The flow's and the career's records written now (flow/index.js and career/index.js on pagehide): the app has left sight. */
 			flowFlush: () => {
 				core.flowFlush();
 			},
+			/**
+			* The career's chip (core/career-session.mjs chip: rank, title, progress, gain, gainText, celebrations, aria, with its
+			* version), as JSON text or "null"; read when the frame's careerVersion moves.
+			*/
+			careerText: () => JSON.stringify(core.careerText()),
+			/** The note the HUD shows (core/loop-notes.mjs card, or null, with the notes' version), as JSON text or "null"; read when the frame's noteVersion moves. */
+			noteText: () => JSON.stringify(core.noteText()),
 			/** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
 			garageKey: (k) => core.garageKey(String(k)),
 			/** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */

@@ -35,6 +35,7 @@ import { gameSideCurbs } from './game-side-curbs.mjs';
 import { gameSouthDeck } from './game-tyre.mjs';
 import { gamePublicArt } from '../tools/game-public-art.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
+import { rewardCents as rankCents } from '../../waterfront/career/ranks.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(json);
@@ -777,7 +778,8 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
 test('the line pays into the taxi\'s wallet as the game books it: the opening race\'s $1,000 once, then the purse by place, each its own booking, which a shift then takes up', () => {
   const WALLET = 'fog-city-waterfront.wallet.v2';
   const race = (kept, rivals) => {
-    const core = createDriveCore(json);
+    // (the drive made with what the device kept, as the app makes it, so that the career goes on from its record)
+    const core = createDriveCore(json, { kept });
     core.startRace({ rivals, seed: 7, kept });
     const stores = [];
     let f, t = 0, finish = null;
@@ -789,15 +791,21 @@ test('the line pays into the taxi\'s wallet as the game books it: the opening ra
       }
       t++;
     } while (f.racePhase < RACE_PHASES.banner && t < 60 * 200);
-    return { finish, stores, kept: core.race.kept() };
+    return { finish, stores, kept: core.race.kept(), paid: core.careerInfo().paid };
   };
+  // (and the cash of the ranks a race's XP brings, the career's, into the same wallet in the same tick as the line's, each its
+  // own booking: career/index.js settle, `meter.adjust('rank:' + n, rewardCents(n))`)
+  const rankLines = (to) => Object.fromEntries(Array.from({ length: Math.max(0, to - 1) }, (_, i) => ['rank:' + (i + 2), rankCents(i + 2)]));
+  const cash = (lines) => Object.values(lines).reduce((sum, cents) => sum + cents, 0);
   // (race/index.js 'finish': settle.mjs, then `meter.adjust(award.id, award.cents)`; the opening run pays at the line, in any place)
   const a = race({}, 1);
   assert.equal(a.finish.how, 'line');
   assert.equal(a.finish.cents, OPENING_REWARD_CENTS);
-  assert.deepEqual(a.stores.map((e) => [e.key, e.tick]), [[RACES_KEY, a.finish.tick], [WALLET, a.finish.tick]], 'kept as the line is crossed');
+  assert.ok(a.paid >= 2, 'the race brings a new rank');
+  const ranksA = rankLines(a.paid);
+  assert.deepEqual(a.stores.map((e) => [e.key, e.tick]), [[RACES_KEY, a.finish.tick], [WALLET, a.finish.tick], ...Object.keys(ranksA).map(() => [WALLET, a.finish.tick])], 'kept as the line is crossed');
   assert.equal(a.kept[RACES_KEY], '1');
-  assert.deepEqual(JSON.parse(a.kept[WALLET]), { cents: OPENING_REWARD_CENTS, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS } });
+  assert.deepEqual(JSON.parse(a.kept[WALLET]), { cents: OPENING_REWARD_CENTS + cash(ranksA), rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, ...ranksA } });
   // (opening-prize.mjs: the $1,000 is paid once per player, kept on the device)
   assert.deepEqual(JSON.parse(a.kept[OPENING_PRIZE_KEY]), { paid: true });
   // the next opening run on the device pays the purse by place (settle.mjs), a booking of its own (the game's page session:
@@ -805,12 +813,13 @@ test('the line pays into the taxi\'s wallet as the game books it: the opening ra
   const b = race(a.kept, 3);
   assert.equal(b.kept[RACES_KEY], '2');
   assert.equal(b.finish.rewardCents, 0, 'no second $1,000');
-  const purse = purseFor(b.finish.place);
-  assert.deepEqual(JSON.parse(b.kept[WALLET]), { cents: OPENING_REWARD_CENTS + purse, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, ...(purse ? { 'race:vision-2:1:purse': purse } : {}) } });
+  const purse = purseFor(b.finish.place), ranksB = rankLines(b.paid);
+  assert.ok(b.paid >= a.paid, 'the career goes on from the first race\'s record');
+  assert.deepEqual(JSON.parse(b.kept[WALLET]), { cents: OPENING_REWARD_CENTS + purse + cash(ranksB), rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, ...(purse ? { 'race:vision-2:1:purse': purse } : {}), ...ranksB } });
   // and a taxi shift takes up the wallet the races filled, as the game's taximeter reads its one balance
-  const shift = createDriveCore(json, { traffic: true });
+  const shift = createDriveCore(json, { traffic: true, kept: b.kept });
   shift.startShift({ kept: b.kept });
-  assert.deepEqual(shift.shiftInfo().wallet, { cents: OPENING_REWARD_CENTS + purse, rides: 0 });
+  assert.deepEqual(shift.shiftInfo().wallet, { cents: OPENING_REWARD_CENTS + purse + cash(ranksB), rides: 0 });
   // (a wallet that cannot be read is left as it is, as taximeter.mjs restore() leaves it: the game
   // stops keeping its balance rather than write over a record it cannot read)
   const c = race({ [WALLET]: '{broken', [RACES_KEY]: 'x' }, 0);

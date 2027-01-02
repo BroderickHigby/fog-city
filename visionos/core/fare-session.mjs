@@ -322,6 +322,9 @@ export function createFareSession(host, options = {}) {
         damage: fare.damageCents ?? 0, late: Math.floor((fare.overdue ?? 0) * LATE_CENTS_PER_S + 1e-7) };
       // (main.js: `if (lastReceipt.amount > 0) streetAudio?.effect('reward');` the sound bank's reward, street-audio.js effect)
       if (lastReceipt.amount > 0) events.push({ type: 'effect', id: 'reward' });
+      // (main.js: `emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});`:
+      // the drive's bus, host.emit; host.tour() whether the guided cab drives)
+      host.emit?.('fare', { mode: host.tour?.() ? 'ride_along' : 'drive', cents: lastReceipt.amount, quote: lastReceipt.quote, metres: lastReceipt.metres, tripId: fare.tripId });
       // (taximeter.mjs settle books at once where there are no Web Locks: JavaScriptCore, Node 22)
       meter.settle(fare);
       stats.paid++;

@@ -156,7 +156,12 @@ final class FogCityVisionTests: XCTestCase {
         let file = try FigureFile(contentsOf: scene.appendingPathComponent(listed.file))
         let core = try DriveCore(bundleURL: Bundle.main.url(forResource: "DriveCore", withExtension: "js")!,
                                  sliceURL: Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json")!, traffic: true)
-        XCTAssertEqual(try core.populate(people: try String(contentsOf: record, encoding: .utf8)), 606)
+        // (everyone the record has: its own count, as export-people.mjs wrote it; the first run on an Apple silicon simulator,
+        // Jan 2, found the 606 of an older record here)
+        let text = try String(contentsOf: record, encoding: .utf8)
+        let head = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let counted = try XCTUnwrap(head["count"] as? Int, "the record's count")
+        XCTAssertEqual(try core.populate(people: text), counted)
         let info = try XCTUnwrap(core.figures())
         for shape in info.shapes {
             for lod in 0..<file.header.lods.count { XCTAssertNotNil(file.shape(named: shape, lod: lod), "\(shape) at level \(lod)") }

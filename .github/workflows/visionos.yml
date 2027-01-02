@@ -444,17 +444,20 @@ jobs:
             cat "$RUNNER_TEMP/$name.err" "$RUNNER_TEMP/$name.out" | grep -E "sky|loaded|t [0-9]+ s" | tail -12 | cut -c1-700 || true
           }
           drive drive
-          # (should it stop: on b7be1a0 the tyres' marks alone drove the whole race, and the race's
-          # effects stopped it within seconds of the start, with only the smoke or only the rubber
-          # drawn too, before either was drawn: what the effects make at the start. The flames' 64
-          # colour pictures were the app's only sRGB pictures with a straight alpha (now they have
-          # none, and -raceFxFlames NO makes no flames at all). So: the effects without the flames, and
-          # the flames alone)
+          # (should it stop: the first drive on an Apple silicon runner, Jan 2 on 38009351, an "Apple M1
+          # (Virtual)" of 3 cores and 7.5 GB, loaded the whole scene and drove 9 to 12 s; then the
+          # simulator's compositor waited over a second for a drawable and backboardd, which draws every
+          # app's RealityKit content, aborted in RealitySimulation's render-thread check-in (the app went
+          # with it), as it did again with the race's effects off or the flames off. So: the drive with
+          # the heaviest drawing off (the grass blades, the far city, land and trees, the groves, the
+          # near trees, the bay's water, the road's patches), then with everything that can be turned
+          # off off, to see what the virtual Mac's simulator holds. The headset is not a virtual Mac.)
           # (the sky's dome, late in the first pictures on 17 Dec, stood whole in every picture taken
           # 30 s after a load on cabb64c, so the launch with a 900 m dome is no longer made)
           if [ -n "$stopped" ]; then
-            drive noflames -tyreMarks NO -raceFxFlames NO
-            drive flames -tyreMarks NO -raceFxSmoke NO -raceFxRubber NO -raceFxSparks NO
+            light="-grassBlades NO -thatchShade NO -farCity NO -farLand NO -farTrees NO -groveTrees NO -heroTrees NO -nearTrees NO -bayWater NO -roadPatches NO"
+            drive light $light
+            drive bare $light -people NO -nearPeople NO -crowdBodies NO -fans NO -racePeople NO -traffic NO -nearCars NO -parkLife NO -parkProps NO -boats NO -airTaxis NO -animals NO -cableCars NO -kites NO -trailKites NO -trailRiders NO -raceFx NO -tyreMarks NO -tyreSoil NO -publicArt NO -streetMap NO -lampGlow NO -cellGlow NO
           fi
           echo "---- crash reports since the drive began ----"
           ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -12
@@ -478,7 +481,7 @@ jobs:
                   print('  %s %s +%s %s:%s' % (image, fr.get('symbol', '?'), fr.get('symbolLocation', fr.get('imageOffset')), fr.get('sourceFile', ''), fr.get('sourceLine', '')))
           PY
           done
-          for shot in drive noflames flames; do
+          for shot in drive light bare; do
             if [ -f "$RUNNER_TEMP/$shot.png" ]; then
               sips -Z 480 -s format jpeg -s formatOptions 70 "$RUNNER_TEMP/$shot.png" --out "$RUNNER_TEMP/$shot.jpg" >/dev/null
               echo "---- BEGIN $shot.jpg base64 ----"; base64 -i "$RUNNER_TEMP/$shot.jpg"; echo "---- END $shot.jpg ----"

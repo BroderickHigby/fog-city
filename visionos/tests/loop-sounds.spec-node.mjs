@@ -38,7 +38,7 @@ const ticksBy = (k) => Math.floor((k * 60) / DISPLAY);
 /** A core cue as index.js logs a played one. */
 const logged = (c) => ({ id: c.id, p: c.p, at: +c.at.toFixed(3) });
 /** A core pulse as the game's pad plays it (at 0: now; the flow's bank has no later beat). */
-const played = (p) => ({ type: 'dual-rumble', ms: p.ms, strong: p.strong, weak: p.weak, delay: 0 });
+const played = (p) => ({ type: 'dual-rumble', ms: p.ms, strong: p.strong, weak: p.weak, delay: 0, at: p.at });
 
 async function withClock(fn) {
   const real = Date.now;
@@ -123,7 +123,9 @@ test('a made-up run on Marina Green Dr at 90 frames a second: the cues, their ti
 test('a drive by hand in the traffic: the core\'s loop sounds beside the game\'s, on the core\'s flow, state and controller', async (t0) => {
   await withClock(async () => {
     let sounds = null;
-    const core = createDriveCore(sliceText, { traffic: true, flowEmit: (type, r) => sounds?.emit(type, r) });
+    const core = createDriveCore(sliceText, { traffic: true });
+    // (the game's sounds hear the core's bus, as index.js hears the page's: the flow's banks and the career's new rank)
+    core.onGameEvent((e) => sounds?.emit(e.type, e), LOOP_EVENTS);
     core.playgroundClock(NOW);
     // (no controller until the first tick that drives with one, which connects it)
     sounds = gameLoopSounds({ chain: () => core.flowChain(), padConnected: false });
@@ -165,9 +167,11 @@ test('a drive by hand in the traffic: the core\'s loop sounds beside the game\'s
     assert.deepEqual(info.played, gameInfo.played);
     assert.deepEqual(info.dropped, gameInfo.dropped);
     assert.ok(['tick', 'lift', 'loss', 'bank'].every((id) => all.cues.includes(id)), `the chain's cues: ${[...new Set(all.cues)].join(', ')}`);
+    // (and the career's new rank, which the last bank brings: its brass)
+    assert.ok(all.cues.includes('rank'), 'the new rank\'s cue');
     // (the banks as the guided cab takes over are not pulsed, its look and pinch having put the controller down; the
-    // bank at the stand is, the controller driving)
-    assert.equal(all.pulses, 1, 'the bank at the stand pulses the controller');
+    // bank at the stand is, the controller driving, and the new rank it brings in two beats, pad.mjs PULSES.rank)
+    assert.equal(all.pulses, 3, 'the bank at the stand and the new rank pulse the controller');
     assert.ok(pads > 1000, `${pads} ticks with the controller`);
     assert.equal(info.pad.pulses, gameInfo.pad.pulses, 'the pulses');
     t0.diagnostic(`${k} frames, ${ticks} ticks; played ${JSON.stringify(info.played)}, dropped ${JSON.stringify(info.dropped)}, pulses ${all.pulses}`);

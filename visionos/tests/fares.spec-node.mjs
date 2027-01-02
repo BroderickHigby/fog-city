@@ -25,6 +25,8 @@ import { createDriveCore, FRAME_FIELDS, PEOPLE_ROW, PEOPLE_VIEW, FARE_RIDER_IDS 
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { FARES, FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, FARE_WORDS, TRIPS_KEY, courseStreets, curtainTurn, poolLight } from '../core/fare-session.mjs';
 import { KEY as PROGRESS_KEY } from '../../waterfront/progress/store.mjs';
+import { STORE_KEY as CAREER_KEY } from '../../waterfront/career/record.mjs';
+import { rewardBetween } from '../../waterfront/career/ranks.mjs';
 import { MathUtils } from '../core/no-three.mjs';
 import { FARE_RUN_STATES } from '../core/fare-run.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
@@ -428,7 +430,8 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   // (on top of what the drive's one store held as the shift began: the garage's progress, which the
   // game's page writes as it starts, progress/index.js startProgress `shop.recover()`)
   assert.deepEqual({ ...startKept, ...stored }, core.shift.kept());
-  assert.deepEqual(Object.keys(startKept), [PROGRESS_KEY]);
+  // (and the career's record, which career/index.js's back pay writes once at its start: record.mjs backPay, `save()`)
+  assert.deepEqual(Object.keys(startKept), [PROGRESS_KEY, CAREER_KEY]);
   assert.equal(stored[TRIPS_KEY], String(booked.length));
   const wallet = JSON.parse(stored[WALLET_KEY]);
   assert.equal(wallet.cents, cents);
@@ -597,7 +600,10 @@ test('by hand: the player asks for a ride, drives it and is paid the game\'s pri
   assert.equal(pays[0].tick, paid.tick);
   assert.equal(pays[0].fare, paid.amount);
   assert.equal(pays[0].fare + pays[0].extra, pays[0].total);
-  assert.equal(core.frame().shiftCents, paid.amount + pays[0].extra);
+  // (and the cash of the rank the ride's XP brings, the career's, into the same taximeter: career/index.js settle,
+  // `meter.adjust('rank:' + n, rewardCents(n))`)
+  assert.equal(core.careerInfo().paid, 2, 'the first ride by hand brings rank 2');
+  assert.equal(core.frame().shiftCents, paid.amount + pays[0].extra + rewardBetween(1, core.careerInfo().paid));
   text = core.fareText();
   // (fare-receipt.mjs: a note only for a fare not paid in full; a light's wait may stand there instead)
   const owed = receiptText(paid);
